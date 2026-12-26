@@ -1,0 +1,12 @@
+name: librofm
+description: An independent Dart client for Libro.fm.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.3
+
+resolution: workspace
+
+dev_dependencies:
+  lints: ^6.1.0
