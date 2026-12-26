@@ -201,8 +201,9 @@ again.
 - Offer book details, download/remove-download controls, and playback controls.
   Removing a download must not remove the book from the library or its progress.
 - Show available chapters with titles and ordering, and let listeners navigate
-  between chapters from book details and playback controls. Handle books without
-  chapter metadata with a continuous-playback fallback.
+  between chapters from book details and playback controls. About half of the books
+  have no chapter titles, so number their tracks instead, and design for that as a
+  common case.
 - Provide author and series views with links from each book. In v1 these cover
   owned books only: a Mistborn page orders the owned entries by series number and
   makes unstarted, in-progress, and finished books easy to scan. Libro.fm appears
@@ -263,9 +264,11 @@ launch or after removing the account.
 - Sync progress the way the Libro.fm API supports it, and no further. Use its
   position format, finished state, timestamps, and conflict rule, so LibroAM behaves
   like Libro.fm's own apps. Do not add a separate conflict system or prompts.
-  - Unofficial clients suggest the API stores a track number, seconds, and
-    timestamps for each book, and keeps the latest write. Confirm this in the
-    feasibility step.
+  - The API stores a track index, seconds, timestamps, and a finished state for each
+    book, and keeps the latest change. See
+    [docs/libro-fm-api.md](docs/libro-fm-api.md#save-positions).
+  - A stored track can be beyond the last one, when Libro.fm replaced the audio.
+    Keep the position, and let the listener choose where to continue.
   - Queue only the latest position for each book. Send the time the listening
     happened, not the time of the upload, so that older offline progress does not
     look new.
@@ -309,8 +312,9 @@ offline.
   track boundaries.
 - **Bookmarks:** save the current position with an optional note; list bookmarks
   by book with chapter and time; and jump to, edit, or delete them. Store them in
-  SQL and keep them when a download is removed. Keep them local unless the
-  feasibility work confirms that Libro.fm supports bookmark sync.
+  SQL and keep them when a download is removed. Libro.fm returns the bookmarks of
+  its own apps, so import those. Keep new ones local until it is known how to save
+  them there.
 
 ## Delivery
 
@@ -324,9 +328,11 @@ offline.
    in, list books, download one, play it offline, and resume after a restart.
    - Include only what this path needs: authentication and library retrieval in
      `librofm`, a small SQL schema, one download job, and the playback service.
-   - Choose the audio format here. M4B may not be available for every book, and
-     MP3 downloads may arrive as zip files. Define how positions convert between
-     file time and the service's track positions.
+   - Choose the audio format here. Try M4B first: it is one file, so there is
+     nothing to extract, and downloads are simpler to continue. It may not be
+     available for every book, and MP3 downloads are zip files. Define how positions
+     convert between file time and the service's track positions, and check on a real
+     book that the track lengths add up to the times in the M4B.
    - Settle where playback runs, and show that a background job and an open app
      never write to the database at the same time.
    - Write production code with tests, not a throwaway prototype, so later steps

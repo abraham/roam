@@ -4,8 +4,9 @@ An open-source, independent Android client for [Libro.fm](https://libro.fm),
 made with Flutter. LibroAM is not affiliated with, endorsed by, or sponsored by
 Libro.fm.
 
-There is no app to run yet. [PLAN.md](PLAN.md) describes what is planned, and
-[docs/architecture.md](docs/architecture.md) how the code is organized.
+The app starts, but can't sign in or play anything yet. [PLAN.md](PLAN.md) describes
+what is planned, and [docs/architecture.md](docs/architecture.md) how the code is
+organized.
 
 ## Packages
 
@@ -25,6 +26,7 @@ dart format .
 flutter analyze
 (cd packages/librofm && dart test)
 (cd packages/libroam && flutter test)
+(cd packages/libroam && flutter run)   # needs a device with Android 14 or later
 ```
 
 After changing a `uses:` line in a workflow, run

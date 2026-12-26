@@ -53,6 +53,15 @@ void main() {
     expect(breaking('lib/engine/', [ui]), isEmpty);
   });
 
+  test('the app uses nothing of the engine but its start', () {
+    expect(
+      breaking('lib/', [
+        engine,
+      ]).where((line) => !line.startsWith('lib/engine/')),
+      ['lib/engine_client.dart imports ${engine}run_engine.dart'],
+    );
+  });
+
   test('librofm is used only in the engine', () {
     expect(
       breaking('lib/', [
