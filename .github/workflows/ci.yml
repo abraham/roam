@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh extension install github/gh-actions-lock --pin v0.5.1
+      - run: gh actions-lock --verify
+      - id: flutter-version
+        uses: flutter-actions/setup-flutter/version-file@v5.0
+        with:
+          path: packages/libroam/pubspec.yaml
+      - uses: flutter-actions/setup-flutter@v5.0
+        with:
+          version: ${{ steps.flutter-version.outputs.version }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: flutter-version
+        uses: flutter-actions/setup-flutter/version-file@v5.0
+        with:
+          path: packages/libroam/pubspec.yaml
+      - uses: flutter-actions/setup-flutter@v5.0
+        with:
+          version: ${{ steps.flutter-version.outputs.version }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test
+        working-directory: packages/libroam
+
+  ci-required:
+    if: ${{ !cancelled() }}
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1

@@ -1,1 +1,29 @@
-# libroam
+# LibroAM
+
+An open-source, independent Android client for [Libro.fm](https://libro.fm),
+made with Flutter. LibroAM is not affiliated with, endorsed by, or sponsored by
+Libro.fm.
+
+There is no app to run yet. [PLAN.md](PLAN.md) describes what is planned, and
+[docs/architecture.md](docs/architecture.md) how the code is organized.
+
+## Packages
+
+- [packages/librofm](packages/librofm): Dart client for Libro.fm
+- [packages/libroam](packages/libroam): Flutter application, for Android only
+
+## Development
+
+Install the Flutter version in
+[packages/libroam/pubspec.yaml](packages/libroam/pubspec.yaml) or newer. From the
+root of the repository:
+
+```sh
+flutter pub get               # both packages share one pubspec.lock
+dart format .
+flutter analyze
+(cd packages/libroam && flutter test)
+```
+
+After changing a `uses:` line in a workflow, run
+[`gh actions-lock`](https://github.com/github/gh-actions-lock).
