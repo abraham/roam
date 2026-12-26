@@ -1,0 +1,323 @@
+# Libro.fm API
+
+The private API that Libro.fm's own apps use. It has no public documentation and can
+change without notice. Everything here was seen in the API's own answers in December
+2026.
+
+## Requests
+
+The base URL is `https://libro.fm`. Bodies and answers are JSON.
+
+| Request | Use |
+|---|---|
+| [`POST /oauth/token`](#sign-in) | Get an access token |
+| [`GET /oauth/token/info`](#token-info) | Get the account ID |
+| [`POST /oauth/revoke`](#sign-out) | Revoke an access token |
+| [`GET /api/v12/library`](#library) | List books with their positions and bookmarks |
+| [`GET /api/v12/users/metadata/by_isbn/{isbn}`](#state-of-one-book) | Get the position and bookmarks of one book |
+| [`POST /api/v12/library/sync_library`](#save-positions) | Save positions, and mark books as finished |
+| [`GET /api/v10/download-manifest`](#mp3-download) | Get MP3 or M4B links, and tracks |
+| [`GET /api/v10/audiobooks/{isbn}/packaged_m4b`](#m4b-download) | Get an M4B link |
+| [`GET /api/v12/explore/audiobook_details/{isbn}`](#store-details) | Get the store's details of any book |
+
+### Headers
+
+| Header | Value |
+|---|---|
+| `Authorization` | `Bearer <access_token>`. Not needed for `/oauth/token`, `/oauth/revoke`, and store details |
+| `X-LibroFm-AppVer` | A version of Libro.fm's Android app, such as `7.38.2`. Sign-in is blocked without it |
+| `User-Agent` | Doesn't have to be that of Libro.fm's app |
+
+### Data types
+
+- ISBNs are numbers, not strings.
+- Times are ISO 8601 in UTC with three decimals, such as `2026-01-31T12:00:00.000Z`. The
+  exception is `created_at` in `/oauth` answers, which is in Unix seconds.
+
+## Accounts
+
+Authentication is OAuth 2, served by
+[Doorkeeper](https://github.com/doorkeeper-gem/doorkeeper).
+
+### Sign in
+
+`POST /oauth/token`
+
+```json
+{"grant_type": "password", "username": "listener@example.com", "password": "…"}
+```
+
+```json
+{"access_token": "…", "token_type": "bearer", "created_at": 1798316053}
+```
+
+Tokens have no expiry date, and there is no refresh token.
+
+### Token info
+
+`GET /oauth/token/info`
+
+```json
+{
+  "resource_owner_id": 123456,
+  "scope": [],
+  "expires_in": null,
+  "application": {"uid": null},
+  "created_at": 1798316053
+}
+```
+
+`resource_owner_id` is the account ID.
+
+### Sign out
+
+`POST /oauth/revoke`
+
+```json
+{"token": "…"}
+```
+
+The answer is `{}`, also for a token that doesn't exist. A revoked token is refused with
+a 401 right away.
+
+## Library
+
+`GET /api/v12/library?page=1`
+
+```json
+{
+  "page": 1,
+  "total_pages": 1,
+  "audiobooks": [],
+  "ebooks": [],
+  "pending_preorders": {"total_count": 0, "cover_urls": []},
+  "tags": []
+}
+```
+
+Pages count from 1 and hold at least 76 books. The most recently added book is first.
+
+### Book
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | integer | |
+| `isbn` | integer | Identifies the book in every other request |
+| `title` | string | |
+| `subtitle` | string or null | |
+| `authors` | list of strings | |
+| `series` | string or null | Can be empty |
+| `series_num` | integer or null | Can be null for books that have a series |
+| `description` | string | HTML |
+| `publisher` | string | |
+| `publication_date` | time | |
+| `genres` | list | `{"id": 42, "name": "Essays", "html_name": "essays"}` |
+| `abridged` | boolean | |
+| `cover_url` | string | Has no scheme: `//covers.libro.fm/<isbn>_1120.jpg` |
+| `created_at`, `updated_at` | time | Of the catalog entry |
+| `lead` | null | |
+| `recommendations` | list | Bookseller reviews, in a different order in every answer |
+| `catalog_info` | object | Booleans `bookseller_pick`, `new_release`, and `coming_soon` |
+| `audiobook_info` | object | [Audio](#audio) |
+| `user_metadata` | object | [Listener state](#listener-state) |
+
+### Audio
+
+`audiobook_info`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `narrators` | list of strings | |
+| `duration` | integer | Seconds |
+| `size_bytes` | integer | Size of all MP3 zips together |
+| `track_count` | integer | |
+| `parts_count` | integer | Number of MP3 zips |
+| `version_num` | integer | Version of the audio, also in the download links |
+| `tracks_updated_at` | time | |
+| `audio_language` | string | Such as `eng` |
+| `audio_language_display` | string | Such as `English` |
+| `ai_narrated` | boolean | |
+| `pdf_extras` | list | `{"filename": "….pdf", "size_bytes": 256114}` |
+
+### Listener state
+
+`user_metadata`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `track_index` | integer or null | Counts from 0. Null until the book is played |
+| `track_seconds` | number | Seconds since the start of the track, with up to three decimals |
+| `last_touched_at` | time | When it was last played or finished. Until then, about when it was added |
+| `changed_at` | time or null | When the state last changed. Null until the book is played |
+| `finished` | boolean | |
+| `hidden` | boolean | Independent of `finished` |
+| `added_at` | time | |
+| `bookmarks` | list | [Bookmarks](#bookmarks) |
+| `tags` | list | |
+
+`track_index` can be larger than the number of tracks. A book at `version_num` 8 had 48
+tracks and a `track_index` of 128.
+
+Marking a book as finished in Libro.fm's app sets `finished`, `last_touched_at`, and
+`changed_at`. It keeps the position, and doesn't hide the book.
+
+### Bookmarks
+
+```json
+{
+  "uuid": "00000000-0000-4000-8000-000000000000",
+  "track_index": 6,
+  "track_seconds": 7.0,
+  "note": "",
+  "created_at": "2026-01-31T12:00:00.000Z",
+  "changed_at": "2026-01-31T12:00:01.000Z"
+}
+```
+
+### State of one book
+
+`GET /api/v12/users/metadata/by_isbn/{isbn}`
+
+```json
+{"user_metadata": {}}
+```
+
+`user_metadata` has the same fields as [in the library](#listener-state).
+
+## Save positions
+
+`POST /api/v12/library/sync_library`
+
+```json
+{
+  "audiobooks": [
+    {
+      "isbn": 9780000000000,
+      "track_index": 1,
+      "track_seconds": 12.345,
+      "last_touched_at": "2026-01-31T12:00:00.000Z",
+      "changed_at": "2026-01-31T12:00:00.000Z",
+      "hide": false,
+      "finished": null
+    }
+  ]
+}
+```
+
+```json
+{"updated_isbns": [9780000000000]}
+```
+
+| Field | Notes |
+|---|---|
+| `track_index`, `track_seconds` | Stored exactly as sent |
+| `last_touched_at` | Stored as sent, even when older than the stored one |
+| `changed_at` | Decides whether the update is accepted |
+| `hide` | The book's current `hidden` |
+| `finished` | The string `"true"` or `"false"`, or null to leave it as it is |
+
+- An update with an older `changed_at` than the stored one is ignored completely. The
+  answer is still a 200, but without the ISBN in `updated_isbns`.
+- The library has the new position about a second later.
+- **`finished` has to be a string**, although the library has a boolean. The boolean
+  `true` is accepted, but makes the book unfinished. The boolean `false` does nothing.
+- Bookmarks are not affected.
+
+## Downloads
+
+The links are on `assets.libro.fm`, and have a query string.
+
+### MP3 download
+
+`GET /api/v10/download-manifest?isbn=9780000000000`
+
+The parts are zips. With `&format=m4b`, there is one part instead, which is the M4B file.
+Its size differs from `size_bytes` in the library, which is that of the zips.
+
+```json
+{
+  "isbn": 9780000000000,
+  "version": 1,
+  "expires_at": "2026-01-31T12:45:00.000Z",
+  "size_bytes": 336531657,
+  "parts": [
+    {
+      "url": "https://assets.libro.fm/9780000000000/v1/Title+(1+of+2).zip?…",
+      "size_bytes": 197249911
+    }
+  ],
+  "tracks": [
+    {
+      "number": 1,
+      "length_sec": 9,
+      "length_msec": 8916,
+      "chapter_title": null,
+      "created_at": "2026-01-31T12:00:00.000Z",
+      "updated_at": "2026-01-31T12:00:00.000Z"
+    }
+  ]
+}
+```
+
+- `expires_at` is 45 minutes after the request.
+- `number` counts from 1, so track `number` 1 is `track_index` 0.
+- `chapter_title` is null for every track of about half of the books. Books have titles
+  for all of their tracks, or for none.
+- `length_sec` is rounded. `length_msec` has milliseconds for nearly all books, and is
+  `length_sec` times 1000 for the others.
+
+### M4B download
+
+`GET /api/v10/audiobooks/{isbn}/packaged_m4b`
+
+```json
+{"m4b_url": "https://assets.libro.fm/9780000000000/v1/Title.m4b?…"}
+```
+
+The [manifest](#mp3-download) with `format=m4b` also has an M4B link, along with the size
+and when the link expires.
+
+## Store details
+
+`GET /api/v12/explore/audiobook_details/{isbn}`
+
+```json
+{
+  "user_info": {"signed_in": false},
+  "data": {
+    "audiobook": {},
+    "sample_url": "…",
+    "playlists": [],
+    "related_audiobooks": [],
+    "purchase_info": {"owned": false, "requires_drm": false},
+    "gift_info": {}
+  }
+}
+```
+
+`audiobook` has the same fields as [in the library](#book), except for `user_metadata`.
+`purchase_info` has more fields, about prices and availability.
+
+## Errors
+
+| Cause | Status | `server` | `www-authenticate` | Body |
+|---|---|---|---|---|
+| Wrong email or password | 401 | `nginx` | `error="invalid_grant"` | `{"status_code":401,"status":"unauthorized"}` |
+| Unsupported grant type | 401 | `nginx` | `error="unsupported_grant_type"` | `{"status_code":401,"status":"unauthorized"}` |
+| Invalid token | 401 | `nginx` | `error="invalid_token"` | `{"error":"Not authorized."}` |
+| API version that doesn't exist | 404 | `nginx` | None | `{}` |
+| Sign-in without `X-LibroFm-AppVer` | 401 | `awselb/2.0` | None | Empty |
+
+The last one comes from the load balancer, before the request reaches the API. Only the
+`server` header and the empty body tell it apart from a rejected login.
+
+## Checking the API
+
+These scripts ask for an account, and save the answers in `tmp/librofm`, without tokens
+and link signatures. Git ignores that folder.
+
+```sh
+cd packages/librofm
+dart run tool/check_account.dart            # changes nothing
+dart run tool/check_positions.dart "Title"  # moves a book's position and puts it back
+```

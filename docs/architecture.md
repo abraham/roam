@@ -14,6 +14,11 @@ they are implemented.
 `libroam` depends on `librofm` through the Dart workspace, never the other way
 around.
 
+`librofm` gets its `Dio` from the engine, and waits at most 30 seconds at a time where
+that sets no timeouts. Its exceptions separate a rejected login from every other
+failure, for the signed-out banner. Its models compare by value, so the engine can tell
+which books changed. See [libro-fm-api.md](libro-fm-api.md) for what it relies on.
+
 ## Layout of `libroam`
 
 ```text

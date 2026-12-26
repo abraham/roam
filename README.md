@@ -9,7 +9,8 @@ There is no app to run yet. [PLAN.md](PLAN.md) describes what is planned, and
 
 ## Packages
 
-- [packages/librofm](packages/librofm): Dart client for Libro.fm
+- [packages/librofm](packages/librofm): Dart client for Libro.fm, based on
+  [what is known about its API](docs/libro-fm-api.md)
 - [packages/libroam](packages/libroam): Flutter application, for Android only
 
 ## Development
@@ -22,6 +23,7 @@ root of the repository:
 flutter pub get               # both packages share one pubspec.lock
 dart format .
 flutter analyze
+(cd packages/librofm && dart test)
 (cd packages/libroam && flutter test)
 ```
 

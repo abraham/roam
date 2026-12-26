@@ -1,0 +1,183 @@
+import 'package:collection/collection.dart';
+
+import 'json.dart';
+import 'listening_position.dart';
+
+/// An audiobook in the listener's library.
+final class Book {
+  const Book({
+    required this.isbn,
+    required this.title,
+    this.subtitle,
+    this.authors = const [],
+    this.narrators = const [],
+    this.series,
+    this.seriesNumber,
+    this.description,
+    this.publisher,
+    this.publicationDate,
+    this.genres = const [],
+    this.language,
+    this.isAbridged,
+    this.coverUrl,
+    this.duration,
+    this.sizeInBytes,
+    this.trackCount,
+    this.state,
+  });
+
+  factory Book.fromJson(Map<String, Object?> json) {
+    final audio = json.optionalObject('audiobook_info') ?? const {};
+    final state = json.checked('user_metadata', json.optionalObject);
+    return Book(
+      isbn: json.id('isbn'),
+      title: json.string('title'),
+      subtitle: json.optionalString('subtitle'),
+      authors: json.strings('authors'),
+      narrators: audio.strings('narrators'),
+      series: json.optionalString('series'),
+      seriesNumber: json.optionalNumber('series_num'),
+      description: json.optionalString('description'),
+      publisher: json.optionalString('publisher'),
+      publicationDate: json.optionalDate('publication_date'),
+      genres: List.unmodifiable([
+        if (json['genres'] case final List<Object?> genres)
+          for (final genre in genres)
+            if (genre case {'name': final String name}) name,
+      ]),
+      language: audio.optionalString('audio_language'),
+      isAbridged: json.optionalBool('abridged'),
+      coverUrl: _coverUrl(json.optionalString('cover_url')),
+      duration: audio.optionalSeconds('duration'),
+      sizeInBytes: audio.optionalInt('size_bytes'),
+      trackCount: audio.optionalInt('track_count'),
+      state: state == null ? null : BookState.fromJson(state),
+    );
+  }
+
+  /// Libro.fm's ID for this recording.
+  final String isbn;
+  final String title;
+  final String? subtitle;
+  final List<String> authors;
+  final List<String> narrators;
+  final String? series;
+
+  /// May be fractional.
+  final num? seriesNumber;
+
+  /// May contain HTML.
+  final String? description;
+  final String? publisher;
+  final DateTime? publicationDate;
+  final List<String> genres;
+
+  /// A language code, such as `eng`.
+  final String? language;
+  final bool? isAbridged;
+
+  /// Needs no access token.
+  final Uri? coverUrl;
+  final Duration? duration;
+  final int? sizeInBytes;
+  final int? trackCount;
+
+  /// What Libro.fm knows about the listener and this book.
+  final BookState? state;
+
+  Object get _values => (
+    isbn,
+    title,
+    subtitle,
+    series,
+    seriesNumber,
+    description,
+    publisher,
+    publicationDate,
+    language,
+    isAbridged,
+    coverUrl,
+    duration,
+    sizeInBytes,
+    trackCount,
+    state,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is Book &&
+      _values == other._values &&
+      const ListEquality<String>().equals(authors, other.authors) &&
+      const ListEquality<String>().equals(narrators, other.narrators) &&
+      const ListEquality<String>().equals(genres, other.genres);
+
+  @override
+  int get hashCode => _values.hashCode;
+
+  /// Covers come without a scheme, such as `//covers.libro.fm/1_1120.jpg`.
+  static Uri? _coverUrl(String? value) {
+    final url = Uri.tryParse(value ?? '');
+    if (url == null || url.host.isEmpty) return null;
+    return url.hasScheme ? url : url.replace(scheme: 'https');
+  }
+}
+
+/// The listener's state of a book.
+final class BookState {
+  const BookState({
+    this.position,
+    this.isFinished = false,
+    this.isHidden,
+    this.addedAt,
+    this.listenedAt,
+    this.changedAt,
+  });
+
+  /// Throws when a value that is synced can't be read, because taking it for
+  /// missing could overwrite the listener's progress.
+  factory BookState.fromJson(Map<String, Object?> json) {
+    final trackIndex = json.checked('track_index', json.optionalInt);
+    final touchedAt = json.checked('last_touched_at', json.optionalDate);
+    return BookState(
+      position: trackIndex == null
+          ? null
+          : ListeningPosition(
+              trackIndex: trackIndex,
+              offset:
+                  json.checked('track_seconds', json.optionalSeconds) ??
+                  Duration.zero,
+            ),
+      isFinished: json.checked('finished', json.optionalBool) ?? false,
+      isHidden: json.checked('hidden', json.optionalBool),
+      addedAt: json.optionalDate('added_at'),
+      // Until a book is played, this is when it was added.
+      listenedAt: trackIndex == null ? null : touchedAt,
+      changedAt: json.checked('changed_at', json.optionalDate),
+    );
+  }
+
+  /// Null if the book was never played.
+  final ListeningPosition? position;
+  final bool isFinished;
+
+  /// Null if Libro.fm doesn't say.
+  final bool? isHidden;
+  final DateTime? addedAt;
+
+  /// Null if the book was never played.
+  final DateTime? listenedAt;
+
+  /// When any of this last changed, such as by finishing or hiding the book.
+  /// Null if the book was never played.
+  final DateTime? changedAt;
+
+  Object get _values =>
+      (position, isFinished, isHidden, addedAt, listenedAt, changedAt);
+
+  @override
+  bool operator ==(Object other) =>
+      other is BookState && _values == other._values;
+
+  @override
+  int get hashCode => _values.hashCode;
+}
