@@ -1,0 +1,217 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+/// Answers like Libro.fm, for tests and for `tool/fake_main.dart`.
+///
+/// The audio is a WAV file, since that can be generated from any byte on. Android
+/// looks at the content, so it plays despite its name.
+final class FakeLibroFm implements HttpClientAdapter {
+  FakeLibroFm({
+    int bookCount = 3,
+    this.trackCount = 3,
+    this.trackLength = const Duration(minutes: 5),
+    this.bytesPerSecond,
+  }) : books = [
+         for (var i = 1; i <= bookCount; i++)
+           {
+             'isbn': 9780000000000 + i,
+             'title': 'Book $i',
+             'authors': ['Author ${i % 7}'],
+           },
+       ];
+
+  static const password = 'password';
+
+  /// Newest first, as Libro.fm sends them.
+  final List<Map<String, Object?>> books;
+  final int trackCount;
+  final Duration trackLength;
+
+  /// How fast files download, or null for as fast as possible.
+  final int? bytesPerSecond;
+
+  var accountId = 1;
+  var isReachable = true;
+  var hasM4b = true;
+
+  /// The next link is too old by the time it is used.
+  var isNextLinkExpired = false;
+
+  /// Closes the connection after this many bytes of the next file.
+  int? loseConnectionAfter;
+
+  final requests = <RequestOptions>[];
+  final _issued = <String>{};
+  final _revoked = <String>{};
+  var _links = 0;
+
+  static String isbn(int number) => '${9780000000000 + number}';
+
+  Iterable<RequestOptions> requestsTo(String path) =>
+      requests.where((request) => request.uri.path == path);
+
+  void revokeTokens() => _revoked.addAll(_issued);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    if (!isReachable) throw const SocketException('Fake');
+    final path = options.uri.path;
+    if (options.uri.host == 'files.test') return _file(options);
+    switch (path) {
+      case '/oauth/token':
+        final body = options.data as Map<String, Object?>;
+        if (body['password'] != password) {
+          return _json(
+            {'status': 'unauthorized'},
+            status: 401,
+            headers: {'www-authenticate': 'Bearer error="invalid_grant"'},
+          );
+        }
+        final token = 'token-${requests.length}';
+        _issued.add(token);
+        return _json({'access_token': token});
+      case '/oauth/revoke':
+        _revoked.add(
+          (options.data as Map<String, Object?>)['token']! as String,
+        );
+        return _json({});
+    }
+
+    // Also those from before the app was restarted.
+    final token = '${options.headers['Authorization']}'.split(' ').last;
+    if (!token.startsWith('token-') || _revoked.contains(token)) {
+      return _json({'error': 'Not authorized.'}, status: 401);
+    }
+    return switch (path) {
+      '/oauth/token/info' => _json({'resource_owner_id': accountId}),
+      '/api/v12/library' => _json({'total_pages': 1, 'audiobooks': books}),
+      '/api/v10/download-manifest' when hasM4b => _json(_manifest()),
+      _ => _json({}, status: 404),
+    };
+  }
+
+  Map<String, Object?> _manifest() {
+    final folder = isNextLinkExpired ? 'expired' : '${++_links}';
+    isNextLinkExpired = false;
+    return {
+      'parts': [
+        {'url': 'https://files.test/$folder/Book.m4b'},
+      ],
+      'tracks': [
+        for (var i = 1; i <= trackCount; i++)
+          {'number': i, 'length_msec': trackLength.inMilliseconds},
+      ],
+    };
+  }
+
+  static ResponseBody _json(
+    Object json, {
+    int status = 200,
+    Map<String, String> headers = const {},
+  }) => ResponseBody.fromString(
+    jsonEncode(json),
+    status,
+    headers: {
+      for (final MapEntry(:key, :value) in headers.entries) key: [value],
+    },
+  );
+
+  ResponseBody _file(RequestOptions options) {
+    if (options.uri.path.startsWith('/expired/')) {
+      return _json({}, status: 403);
+    }
+    const etag = '"fake"';
+    final audio = _Audio(trackLength * trackCount);
+    final range = options.headers['range'] ?? options.headers['Range'];
+    final from = range == null
+        ? 0
+        : int.parse(RegExp(r'^bytes=(\d+)-$').firstMatch('$range')![1]!);
+    return ResponseBody(
+      _send(audio, from),
+      from == 0 ? 200 : 206,
+      headers: {
+        'etag': [etag],
+        'content-length': ['${audio.length - from}'],
+        if (from > 0)
+          'content-range': ['bytes $from-${audio.length - 1}/${audio.length}'],
+      },
+    );
+  }
+
+  Stream<Uint8List> _send(_Audio audio, int from) async* {
+    const size = 1 << 16;
+    final end = switch (loseConnectionAfter) {
+      final bytes? => min(from + bytes, audio.length),
+      null => audio.length,
+    };
+    loseConnectionAfter = null;
+    for (var start = from; start < end; start += size) {
+      // Also without a speed, since a network never sends everything at once.
+      await Future<void>.delayed(
+        bytesPerSecond == null
+            ? Duration.zero
+            : const Duration(seconds: 1) * (size / bytesPerSecond!),
+      );
+      yield audio.read(start, min(start + size, end));
+    }
+  }
+
+  /// All bytes of a book's file.
+  Uint8List get audio {
+    final audio = _Audio(trackLength * trackCount);
+    return audio.read(0, audio.length);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Mono with 8 bits and 8 kHz: a quiet tone at the start of each second.
+final class _Audio {
+  _Audio(Duration duration)
+    : length = _headerLength + duration.inSeconds * _rate;
+
+  static const _headerLength = 44;
+  static const _rate = 8000;
+
+  static final _second = Uint8List.fromList([
+    for (var i = 0; i < _rate; i++)
+      i < _rate ~/ 8 ? 128 + (24 * sin(2 * pi * 440 * i / _rate)).round() : 128,
+  ]);
+
+  final int length;
+
+  late final _header = () {
+    final data = ByteData(_headerLength);
+    void text(int offset, String value) =>
+        data.buffer.asUint8List().setAll(offset, ascii.encode(value));
+    text(0, 'RIFF');
+    data.setUint32(4, length - 8, Endian.little);
+    text(8, 'WAVEfmt ');
+    data
+      ..setUint32(16, 16, Endian.little)
+      ..setUint16(20, 1, Endian.little)
+      ..setUint16(22, 1, Endian.little)
+      ..setUint32(24, _rate, Endian.little)
+      ..setUint32(28, _rate, Endian.little)
+      ..setUint16(32, 1, Endian.little)
+      ..setUint16(34, 8, Endian.little);
+    text(36, 'data');
+    data.setUint32(40, length - _headerLength, Endian.little);
+    return data.buffer.asUint8List();
+  }();
+
+  Uint8List read(int start, int end) => Uint8List.fromList([
+    for (var i = start; i < end; i++)
+      i < _headerLength ? _header[i] : _second[(i - _headerLength) % _rate],
+  ]);
+}

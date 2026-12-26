@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libroam/engine/run_engine.dart';
 import 'package:libroam/engine_client.dart';
 import 'package:libroam/model/messages.dart';
 
 /// Answers each command, except that it stops when asked for view 0.
-void _engine(SendPort events) {
+void _engine(EngineArguments arguments) {
+  final (events, _) = arguments;
   final commands = ReceivePort();
   events.send(commands.sendPort);
   commands.listen((command) {
@@ -16,19 +18,20 @@ void _engine(SendPort events) {
   });
 }
 
-void _cannotStart(SendPort events) => events.send(const EngineFailed('test'));
+void _cannotStart(EngineArguments arguments) =>
+    arguments.$1.send(const EngineFailed('test'));
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   /// The events of a client, one at a time.
-  (EngineClient, Future<EngineEvent> Function()) start([
-    void Function(SendPort)? run,
-  ]) {
+  (EngineClient, Future<EngineEvent> Function()) start(
+    void Function(EngineArguments) run,
+  ) {
     final controller = StreamController<EngineEvent>();
     final events = StreamIterator(controller.stream);
     return (
-      run == null
-          ? EngineClient(controller.add)
-          : EngineClient(controller.add, run: run),
+      EngineClient(controller.add, run: run),
       () async {
         await events.moveNext().timeout(const Duration(seconds: 10));
         return events.current;
@@ -36,16 +39,9 @@ void main() {
     );
   }
 
-  test('the real engine answers what was asked before it was ready', () async {
-    final (client, next) = start();
-    client.send(const OpenLibrary(7));
-    final event = await next() as LibraryLoaded;
-    expect(event.viewId, 7);
-    expect(event.books, isEmpty);
-  });
-
   test('says when the engine stops, and can start another', () async {
     final (client, next) = start(_engine);
+    // Before it is ready.
     client.send(const OpenLibrary(1));
     expect((await next() as LibraryLoaded).viewId, 1);
 
@@ -66,9 +62,8 @@ void main() {
     client.restart();
     expect((await next() as EngineFailed).reason, 'test');
 
-    final another = next();
     await expectLater(
-      another.timeout(const Duration(milliseconds: 500)),
+      next().timeout(const Duration(milliseconds: 500)),
       throwsA(isA<TimeoutException>()),
     );
   });

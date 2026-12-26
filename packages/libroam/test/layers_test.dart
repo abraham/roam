@@ -29,6 +29,7 @@ void main() {
   const requestsAndStorage = [
     'package:dio/',
     'package:flutter_secure_storage/',
+    'package:path_provider/',
     'package:sqlite3/',
   ];
 
@@ -42,6 +43,7 @@ void main() {
         'dart:io',
         engine,
         ui,
+        'package:libroam/jobs/',
         'package:libroam/playback/',
         ...requestsAndStorage,
       ]),
@@ -49,8 +51,15 @@ void main() {
     );
   });
 
-  test('the engine knows nothing about the UI', () {
-    expect(breaking('lib/engine/', [ui]), isEmpty);
+  test('the engine knows nothing about the UI isolate', () {
+    expect(
+      breaking('lib/engine/', [
+        ui,
+        'package:libroam/jobs/',
+        'package:libroam/playback/',
+      ]),
+      isEmpty,
+    );
   });
 
   test('the app uses nothing of the engine but its start', () {

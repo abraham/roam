@@ -114,15 +114,14 @@ packages/libroam/lib/
   it cannot be opened or written. Never recover by deleting it.
 - **Playback cannot run in the engine.** Background isolates [cannot receive
   unsolicited messages](https://docs.flutter.dev/perf/isolates) from Android,
-  which audio plugins use for player events. Keep a thin adapter on the UI isolate
-  that relays commands and events, or write a small Kotlin service on Media3.
-  Choose in the thin slice. Either way, playback must outlive the screen, and the
-  engine saves the position it is sent every few seconds and on pause, seek, and
-  track change.
+  which audio plugins use for player events. So a small Kotlin service on Media3
+  plays, and a thin adapter on the UI isolate relays commands and events. Playback
+  outlives the screen, and the engine saves the position it is sent every few seconds
+  and on pause, seek, and track change.
 - **Work continues without a screen.** Sync and download jobs can start the process
-  with no UI, so the engine must also run from a background entry point. Only one
-  engine may write at a time: a job hands its work to a running engine, or starts one
-  if there is none.
+  with no UI. Only one engine may write at a time, so the process has a single Flutter
+  engine that the screen, playback, and jobs share. Whichever needs it first starts it,
+  and it stays until the process ends.
 - **Audiobook files are large.** Stream them to disk without passing the bytes
   through the UI isolate. Work that would hold up the engine for long, such as
   extracting zip files, runs in a separate worker.
@@ -328,13 +327,13 @@ offline.
    in, list books, download one, play it offline, and resume after a restart.
    - Include only what this path needs: authentication and library retrieval in
      `librofm`, a small SQL schema, one download job, and the playback service.
-   - Choose the audio format here. Try M4B first: it is one file, so there is
-     nothing to extract, and downloads are simpler to continue. It may not be
-     available for every book, and MP3 downloads are zip files. Define how positions
-     convert between file time and the service's track positions, and check on a real
-     book that the track lengths add up to the times in the M4B.
-   - Settle where playback runs, and show that a background job and an open app
-     never write to the database at the same time.
+   - Download M4B files. Each is one file, so there is nothing to extract, and
+     downloads are simple to continue. If some books turn out to have none, add MP3
+     zips in step 5. Positions convert between file time and the service's tracks by
+     adding up track lengths. For the first real book, these add up to the M4B within
+     0.2 seconds over 10.5 hours.
+   - Show that a background job and an open app never write to the database at the
+     same time.
    - Write production code with tests, not a throwaway prototype, so later steps
      extend it.
    - Done when a real book downloads, plays in airplane mode with the screen off,

@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:ui';
 
 import 'package:libroam/engine/run_engine.dart';
 import 'package:libroam/model/messages.dart';
+
+typedef EventHandler = void Function(EngineEvent);
 
 /// Starts the engine isolate, and carries messages to and from it.
 ///
@@ -13,8 +16,8 @@ final class EngineClient {
     unawaited(_start());
   }
 
-  final void Function(EngineEvent) _onEvent;
-  final void Function(SendPort) _run;
+  final EventHandler _onEvent;
+  final void Function(EngineArguments) _run;
 
   /// The commands that were sent before the engine was ready.
   final _waiting = <Command>[];
@@ -43,7 +46,7 @@ final class EngineClient {
     try {
       final isolate = await Isolate.spawn(
         _run,
-        events.sendPort,
+        (events.sendPort, RootIsolateToken.instance!),
         debugName: 'engine',
         onExit: events.sendPort,
       );
