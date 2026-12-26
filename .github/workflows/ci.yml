@@ -55,9 +55,27 @@ jobs:
       - run: flutter test
         working-directory: packages/libroam
 
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: flutter-version
+        uses: flutter-actions/setup-flutter/version-file@v5.0
+        with:
+          path: packages/libroam/pubspec.yaml
+      - uses: flutter-actions/setup-flutter@v5.0
+        with:
+          version: ${{ steps.flutter-version.outputs.version }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build apk --debug
+        working-directory: packages/libroam
+
   ci-required:
     if: ${{ !cancelled() }}
-    needs: [lint, test]
+    needs: [lint, test, build]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

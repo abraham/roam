@@ -4,8 +4,13 @@ analyzer:
   exclude:
     - build/**
     - android/**
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
 
 linter:
   rules:
     # layers_test.dart only recognizes package imports.
     - always_use_package_imports
+    - unawaited_futures
