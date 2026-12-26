@@ -23,14 +23,16 @@ which books changed. See [libro-fm-api.md](libro-fm-api.md) for what it relies o
 
 ```text
 packages/libroam/lib/
-  main.dart            # connects the engine client to the stores
+  main.dart
+  start.dart           # connects the engine, Android, and the stores
   engine_client.dart   # starts the engine and carries messages
   model/               # commands, events, and view objects
   engine/              # runs in its own isolate, one folder per domain
     run_engine.dart    # entry point of the isolate
     engine.dart        # passes each command to its domain
     accounts/  artwork/  database/  downloads/  library/  progress/  sync/
-  playback/            # audio player and device media controls
+  jobs/                # asks Android for time to download
+  playback/            # controls the audio player
   ui/
     stores/            # what is shown, as ValueListenables
 ```
@@ -39,7 +41,8 @@ Folders without code hold a `.gitkeep`. Delete it when adding the first file.
 
 ## Messages
 
-- `main` starts the engine before Flutter's binding. Commands sent before it is ready
+- [start.dart](../packages/libroam/lib/start.dart) starts the engine before Flutter's
+  binding. Commands sent before it is ready
   wait in [engine_client.dart](../packages/libroam/lib/engine_client.dart).
 - Commands and events are sealed classes in
   [messages.dart](../packages/libroam/lib/model/messages.dart), so the analyzer finds
@@ -51,6 +54,57 @@ Folders without code hold a `.gitkeep`. Delete it when adding the first file.
   private, and the engine continues. If the engine can't start, or stops, there is one
   `EngineFailed`. The library then shows an error with a button that starts a new
   engine and asks for everything again.
+
+## Android
+
+The Kotlin code is in
+[android/app/src/main/kotlin](../packages/libroam/android/app/src/main/kotlin/dev/abraham/libroam).
+
+- **One Flutter engine per process.** `DartRuntime` has it, and the activity, playback,
+  and download jobs all use that one. So there is one engine isolate, and nothing else
+  ever writes to the database. It also means that Dart keeps saving the position after
+  the screen is closed. Never create another `FlutterEngine`.
+- **Dart runs without a screen.** A job can start the process, which runs `main` as
+  usual. Don't assume in Dart that someone is looking.
+- Android can't send messages to background isolates, so the UI isolate passes them
+  on: [AppStore](../packages/libroam/lib/ui/stores/app_store.dart) connects the engine
+  to [Player](../packages/libroam/lib/playback/player.dart) and
+  [DownloadJobs](../packages/libroam/lib/jobs/download_jobs.dart). Each has a channel
+  in Kotlin. Dart calls `attach` first, so nothing is sent before it listens.
+- Backups are off, since they would have the login.
+
+### Playback
+
+`PlaybackService` is a Media3 session service with ExoPlayer. It handles audio focus,
+unplugged headphones, the notification, and headsets. Previous and next are removed,
+because with one file per book they would jump to its start.
+
+The player says where it is on every change, and every 5 seconds while playing. The UI
+works out the time in between.
+
+### Downloads
+
+- `DownloadJob` is a user-initiated data transfer job. It only provides time and a
+  notification. The engine downloads, one book at a time, until the queue is empty.
+- The queue is in the database. If the connection is lost or Android stops the job, the
+  book stays queued, and Android starts the job again later. Without a login, it
+  continues after signing in. After any other problem, the listener has to try again.
+- A partial file has the extension `.part`. It continues only if the server confirms
+  with its `ETag` or `Last-Modified` that the file is the same.
+- The access token isn't sent to the server that has the files.
+
+## Data
+
+- [database.dart](../packages/libroam/lib/engine/database/database.dart) has the schema
+  as a list of migrations. Only add to it. If the database can't be opened, the app says
+  so and leaves the file alone.
+- The token is in Android's secure storage, and never in the database.
+- The account stays when its login is rejected, and only that account can sign in
+  again. Books that are removed from the library stay in the database, and are shown
+  while they are downloaded.
+- Positions are stored as Libro.fm does: a track, counted from zero, and the time since
+  its start. [TrackTimeline](../packages/libroam/lib/engine/progress/track_timeline.dart)
+  converts them to time in the file.
 
 ## UI
 
@@ -72,7 +126,7 @@ Folders without code hold a `.gitkeep`. Delete it when adding the first file.
 - `ui/` does not import the engine, or packages for requests or storage. Add new
   packages of that kind to the list in the test.
 - `model/` does no I/O and does not import other layers.
-- `engine/` does not import `ui/`.
+- `engine/` does not import `ui/`, `jobs/`, or `playback/`.
 - Outside of `engine/`, only `engine_client.dart` imports it, and only
   `run_engine.dart`.
 - Only `engine/` uses `librofm`.
@@ -84,4 +138,19 @@ enforces, so that the test recognizes them.
 
 ## Measurements
 
-Nothing has been measured yet.
+Nothing has been measured on a phone yet.
+
+What was tried on an emulator with Android API 37, with generated audio unless noted:
+
+- Killing the app while downloading, and starting the job again without a screen: it
+  continued with the partial file. Opening the app then used the same engine.
+- Playing in airplane mode with the screen off, and after swiping the app away.
+- Resuming at the saved position after a force-stop and a restart of the device.
+- Playing a real M4B file made with `afconvert`.
+
+On a phone, a real book from Libro.fm was downloaded and played, and kept its position.
+
+Positions are only right in Libro.fm's own apps if the track lengths of a book add up to
+its M4B file. The first time a book plays after the app starts, `adb logcat -s flutter`
+shows both as `TIMELINE`. So far, one book was compared: its file is 10:31:16.557, and
+its tracks are 0.171 seconds shorter.

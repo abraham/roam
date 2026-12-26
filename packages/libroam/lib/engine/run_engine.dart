@@ -1,24 +1,64 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
+import 'dart:ui';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:libroam/engine/accounts/accounts.dart';
+import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/engine.dart';
 import 'package:libroam/engine/report.dart';
 import 'package:libroam/model/messages.dart';
+import 'package:path_provider/path_provider.dart';
 
-/// Entry point of the engine isolate. Sends where to send commands to [events]
-/// first, and only [EngineEvent]s after that.
+/// Where to send events, and what lets the isolate use plugins.
+typedef EngineArguments = (SendPort, RootIsolateToken);
+
+/// Entry point of the engine isolate.
+void runEngine(EngineArguments arguments) => runEngineWith(arguments);
+
+/// Sends where to send commands first, and only [EngineEvent]s after that.
 ///
 /// An error that nothing expected is logged, and the engine continues. It would
 /// end the isolate otherwise.
-void runEngine(SendPort events) => runZonedGuarded(() {
-  final commands = ReceivePort('commands');
+///
+/// [adapter] answers requests in place of the network.
+void runEngineWith(EngineArguments arguments, {HttpClientAdapter? adapter}) =>
+    runZonedGuarded(() => _run(arguments, adapter), report);
+
+Future<void> _run(EngineArguments arguments, HttpClientAdapter? adapter) async {
+  final (events, token) = arguments;
   try {
-    final engine = Engine(events.send);
+    BackgroundIsolateBinaryMessenger.ensureInitialized(token);
+    DartPluginRegistrant.ensureInitialized();
+
+    final folder = await getApplicationSupportDirectory();
+    final engine = Engine(
+      events.send,
+      database: AppDatabase.open('${folder.path}/libroam.db'),
+      tokens: const SecureTokenStore(),
+      dio: _dio(adapter),
+      fileDio: _dio(adapter),
+      folder: Directory('${folder.path}/books'),
+    );
+    log('ENGINE_STARTED');
+    final commands = ReceivePort('commands');
+    events.send(commands.sendPort);
+    engine.start();
     commands.listen((command) => engine.handle(command as Command));
   } catch (error, stack) {
+    // Without the database, there is nothing it can do.
     report(error, stack);
-    commands.close();
-    return events.send(EngineFailed(describe(error)));
+    events.send(EngineFailed(describe(error)));
   }
-  events.send(commands.sendPort);
-}, report);
+}
+
+Dio _dio(HttpClientAdapter? adapter) {
+  const timeout = Duration(seconds: 30);
+  final dio = Dio(
+    BaseOptions(connectTimeout: timeout, receiveTimeout: timeout),
+  );
+  if (adapter != null) dio.httpClientAdapter = adapter;
+  return dio;
+}

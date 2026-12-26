@@ -1,0 +1,133 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:libroam/engine/accounts/token_store.dart';
+import 'package:libroam/engine/database/database.dart';
+import 'package:libroam/engine/report.dart';
+import 'package:libroam/model/account_state.dart';
+import 'package:libroam/model/messages.dart';
+import 'package:librofm/librofm.dart';
+
+export 'package:libroam/engine/accounts/token_store.dart';
+
+/// The account whose books are on this device, and its login.
+///
+/// The two are separate: without a login, the account and its books stay.
+final class Accounts {
+  Accounts(
+    this._emit, {
+    required this._database,
+    required this._tokens,
+    required this._dio,
+    required this._onSignedIn,
+  });
+
+  static const _config = LibroFmConfig(
+    userAgent: 'LibroAM/0.1.0 (+https://github.com/abraham/libroam)',
+  );
+
+  final void Function(EngineEvent) _emit;
+  final AppDatabase _database;
+  final TokenStore _tokens;
+  final Dio _dio;
+  final void Function() _onSignedIn;
+
+  LibroFmClient? _client;
+  Future<void> _tokenRead = Future.value();
+  var _isSigningIn = false;
+
+  bool get hasAccount => _database.readAccount() != null;
+
+  /// Says who the account is right away, and reads the token after that.
+  void start() {
+    final account = _database.readAccount();
+    if (account == null) return _emit(const AccountChanged(NoAccount()));
+    _emit(AccountChanged(HasAccount(account.email, isSignedIn: true)));
+    _tokenRead = _readToken(account);
+  }
+
+  Future<void> _readToken(StoredAccount account) async {
+    String? token;
+    try {
+      token = await _tokens.read();
+    } catch (error, stack) {
+      // Android can lose the key. Signing in again makes a new one.
+      report(error, stack);
+    }
+    if (token != null) {
+      _client = _clientFor(token);
+    } else {
+      _emit(AccountChanged(HasAccount(account.email, isSignedIn: false)));
+    }
+  }
+
+  LibroFmClient _clientFor(String token) =>
+      LibroFmClient(_dio, accessToken: token, config: _config);
+
+  /// The client of the account, or null if it isn't signed in.
+  Future<LibroFmClient?> client() async {
+    await _tokenRead;
+    return _client;
+  }
+
+  /// Forgets the login of [client], because Libro.fm doesn't accept it anymore.
+  Future<void> reject(LibroFmClient client) async {
+    // The listener can have signed in again since the request started.
+    if (!identical(client, _client)) return;
+    _client = null;
+    if (_database.readAccount() case final account?) {
+      _emit(AccountChanged(HasAccount(account.email, isSignedIn: false)));
+    }
+    try {
+      await _tokens.delete();
+    } catch (error, stack) {
+      report(error, stack);
+    }
+  }
+
+  Future<void> signIn(String email, String password) async {
+    if (_isSigningIn) return;
+    _isSigningIn = true;
+    SignInProblem? problem = SignInProblem.failed;
+    try {
+      problem = await _signIn(email.trim(), password);
+    } on LibroFmException catch (error) {
+      problem = switch (error) {
+        LibroFmInvalidCredentialsException() => SignInProblem.wrongCredentials,
+        LibroFmNetworkException() => SignInProblem.unreachable,
+        LibroFmBlockedException() => SignInProblem.refused,
+        _ => SignInProblem.failed,
+      };
+    } catch (error, stack) {
+      report(error, stack);
+    } finally {
+      _isSigningIn = false;
+      if (problem != null) _emit(SignInFailed(problem));
+    }
+    if (problem == null) _onSignedIn();
+  }
+
+  Future<SignInProblem?> _signIn(String email, String password) async {
+    await _tokenRead;
+    final auth = LibroFmAuth(_dio, config: _config);
+    final token = await auth.signIn(email: email, password: password);
+    final client = _clientFor(token);
+    final id = await client.accountId();
+
+    final account = _database.readAccount();
+    if (account != null && account.id != id) {
+      try {
+        await auth.revoke(token);
+      } on LibroFmException {
+        // Nothing keeps the token, so it only stays valid.
+      }
+      return SignInProblem.otherAccount;
+    }
+    // The account first: without a token, it can still sign in again.
+    _database.writeAccount((id: id, email: email));
+    await _tokens.write(token);
+    _client = client;
+    _emit(AccountChanged(HasAccount(email, isSignedIn: true)));
+    return null;
+  }
+}
