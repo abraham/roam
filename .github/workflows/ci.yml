@@ -50,6 +50,8 @@ jobs:
           version: ${{ steps.flutter-version.outputs.version }}
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - run: dart test
+        working-directory: packages/librofm
       - run: flutter test
         working-directory: packages/libroam
 
