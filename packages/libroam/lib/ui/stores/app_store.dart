@@ -62,8 +62,12 @@ final class AppStore {
   final _waitingForCount = <Completer<UnsyncedCounted?>>[];
   final _settings = ValueNotifier(const Settings());
   final _lostPosition = ValueNotifier<PositionLost?>(null);
+  final _canSaveProgress = ValueNotifier(true);
 
   ValueListenable<Settings> get settings => _settings;
+
+  /// False while the engine can't save where the listener is.
+  ValueListenable<bool> get canSaveProgress => _canSaveProgress;
 
   /// The book of which the listener has to choose where to continue.
   ValueListenable<PositionLost?> get lostPosition => _lostPosition;
@@ -121,7 +125,10 @@ final class AppStore {
   void _endBackgroundRefresh({required bool retry}) => _answer(_waiting, retry);
 
   /// Someone looks at the app again.
-  void resume() => library.refresh(onlyIfStale: true);
+  void resume() {
+    library.refresh(onlyIfStale: true);
+    _send(const ResumeDownloads());
+  }
 
   void _handleJob(Command command) {
     // Android can start a job long after the engine failed, with nobody there to
@@ -135,6 +142,8 @@ final class AppStore {
   /// Starts the engine again after it failed.
   void restart() {
     _restartEngine();
+    // The new one finds out by itself.
+    _canSaveProgress.value = true;
     library.open();
     covers.retry();
     // The new engine doesn't know what is playing, or about a job that is running.
@@ -304,8 +313,8 @@ final class AppStore {
         // There is a network again.
         if (event.problem == null) covers.retry();
         _endBackgroundRefresh(retry: retry);
-      case DownloadJobNeeded():
-        _jobs.schedule();
+      case DownloadJobNeeded(:final isRequested):
+        _jobs.schedule(askForNotifications: isRequested);
       case DownloadJobProgress():
         _jobs.showProgress(event);
       case DownloadJobEnded():
@@ -317,6 +326,8 @@ final class AppStore {
         if (state != null && (evenIfPlaying || !state.isPlaying)) {
           _moveTo(state, position);
         }
+      case ProgressSaveChanged(:final isWorking):
+        _canSaveProgress.value = isWorking;
       case PositionsNotSaved():
         _refreshJobs.retryLater();
       case UnsyncedCounted():

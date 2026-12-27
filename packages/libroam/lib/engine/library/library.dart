@@ -150,19 +150,21 @@ final class Library {
   BookView _view(StoredBook book) =>
       bookView(book, percent: _percentOf(book.isbn));
 
-  /// The downloaded book that was played last, unless it is finished.
+  /// The downloaded book that was played last, of those that aren't finished.
   String? get lastPlayed => _lastPlayed(_database.readBooks());
 
   static String? _lastPlayed(List<StoredBook> books) {
     final started = [
       for (final book in books)
-        if (book.progress != null && book.download?.file != null) book,
+        if (book.progress != null && book.download?.file != null)
+          if (bookView(book, percent: null).reading == Reading.inProgress) book,
     ];
     if (started.isEmpty) return null;
-    final last = started.reduce(
-      (a, b) => a.progress!.listenedAt.isAfter(b.progress!.listenedAt) ? a : b,
-    );
-    final progress = bookView(last, percent: null).progress;
-    return progress == null || progress.isFinished ? null : last.isbn;
+    return started
+        .reduce(
+          (a, b) =>
+              a.progress!.listenedAt.isAfter(b.progress!.listenedAt) ? a : b,
+        )
+        .isbn;
   }
 }

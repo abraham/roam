@@ -19,6 +19,8 @@ final class PositionSync {
     this._emit, {
     required this._database,
     required this._accounts,
+    required this._saveUnsaved,
+    required this._onNotSaved,
     required this._onChanged,
   });
 
@@ -38,6 +40,13 @@ final class PositionSync {
   final AppDatabase _database;
   final Accounts _accounts;
 
+  /// Tries again to save what is only in memory, so it is compared too.
+  final void Function() _saveUnsaved;
+
+  /// Called with progress of Libro.fm that couldn't be saved. Returns the books where it
+  /// is the latest.
+  final Set<String> Function(Map<String, StoredProgress>) _onNotSaved;
+
   /// Called with the ISBN of a book after its position changed.
   final void Function(String isbn) _onChanged;
 
@@ -55,6 +64,7 @@ final class PositionSync {
   /// Takes over what changed in Libro.fm, and decides which side is right about
   /// books that were played here before anyone asked Libro.fm.
   void reconcile(Map<String, BookState> states, {bool evenIfPlaying = false}) {
+    _saveUnsaved();
     final replaced = <String, StoredProgress>{};
     final now = DateTime.now();
     for (final MapEntry(key: isbn, value: state) in states.entries) {
@@ -63,9 +73,15 @@ final class PositionSync {
       if (_compare(isbn, state) case final progress?) replaced[isbn] = progress;
     }
     if (replaced.isEmpty) return;
-    _database.replaceProgress(replaced);
+    var moved = replaced.keys.toSet();
+    try {
+      _database.replaceProgress(replaced);
+    } catch (error, stack) {
+      report(error, stack);
+      moved = _onNotSaved(replaced);
+    }
     for (final MapEntry(key: isbn, value: progress) in replaced.entries) {
-      if (progress.time case final time?) {
+      if (progress.time case final time? when moved.contains(isbn)) {
         _emit(PositionMoved(isbn, time, evenIfPlaying: evenIfPlaying));
       }
     }
@@ -230,7 +246,12 @@ final class PositionSync {
     _stopIfSignedOut(client);
     if (state == null) return;
     if (state.isHidden case final isHidden?) {
-      _database.writeHidden(isbn, isHidden: isHidden);
+      try {
+        _database.writeHidden(isbn, isHidden: isHidden);
+      } catch (error, stack) {
+        // The position matters more.
+        report(error, stack);
+      }
     }
     reconcile({isbn: state}, evenIfPlaying: evenIfPlaying);
     _onChanged(isbn);

@@ -437,10 +437,10 @@ void main() {
         ..listen(otherIsbn, const Duration(minutes: 5));
       expect(device.book(isbn).progress?.text, '10 min left');
       expect(loaded().lastPlayed, otherIsbn);
-      // The end of a book is nothing to continue with.
+      // The end of a book is nothing to continue with, but the one before is.
       device.listen(otherIsbn, const Duration(minutes: 15));
       expect(device.book(otherIsbn).progress?.isFinished, isTrue);
-      expect(loaded().lastPlayed, isNull);
+      expect(loaded().lastPlayed, isbn);
 
       // Neither is one without audio, which the UI has to hear about.
       await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -448,6 +448,41 @@ void main() {
       expect(loaded().lastPlayed, isbn);
       device.engine.handle(RemoveDownload(isbn));
       expect(device.events.whereType<LibraryLoaded>().last.lastPlayed, isNull);
+    });
+
+    test('marking a book does not count as listening to it', () async {
+      await device.signIn();
+      await device.download(isbn);
+      await device.download(otherIsbn);
+      device.engine.handle(const OpenLibrary(1));
+      DateTime ago(int minutes) =>
+          DateTime.now().subtract(Duration(minutes: minutes));
+      device
+        ..listen(otherIsbn, const Duration(minutes: 5), time: ago(20))
+        ..listen(isbn, const Duration(minutes: 5), time: ago(10));
+      // The UI has to hear about it, since that can be the one that it offers.
+      String? offered() =>
+          device.events.whereType<LibraryLoaded>().last.lastPlayed;
+      Future<String?> forHeadset() async {
+        final found = device.next<LastPlayedFound>();
+        device.engine.handle(const FindLastPlayed());
+        return (await found).item?.isbn;
+      }
+
+      device.engine.handle(SetFinished(otherIsbn, isFinished: true));
+      expect(offered(), isbn);
+      expect(await forHeadset(), isbn);
+      device.engine.handle(SetFinished(otherIsbn, isFinished: false));
+      expect(offered(), isbn);
+      expect(await forHeadset(), isbn);
+
+      // Now the one that was played last.
+      device.engine.handle(SetFinished(isbn, isFinished: true));
+      expect(offered(), otherIsbn);
+      expect(await forHeadset(), otherIsbn);
+      device.engine.handle(SetFinished(otherIsbn, isFinished: true));
+      expect(offered(), isNull);
+      expect(await forHeadset(), isNull);
     });
 
     test('has what to find a book by, and the books of its author and '
@@ -502,10 +537,22 @@ void main() {
     test('only downloaded books stay when they are removed', () async {
       await device.signIn();
       await device.download(isbn);
+      final before = device.book(isbn);
       device.libroFm.books.clear();
       device.engine.handle(const RefreshLibrary());
       await device.next<LibraryLoaded>();
-      expect(device.books.single.isbn, isbn);
+      expect(device.books.single, before);
+      // So it is still found by its author and narrator.
+      expect(before.authorNames, isNotEmpty);
+      expect(device.books.single.authorNames, before.authorNames);
+      device.engine.handle(OpenBook(isbn));
+      expect(
+        (device.events.last as BookOpened).details.narrators,
+        'Narrator 1',
+      );
+      device.engine.handle(OpenGroup(GroupId.author(before.authors)));
+      final view = (device.events.last as GroupOpened).view;
+      expect(view.sections.single.entries.single.isbn, isbn);
     });
 
     test('is not sent again when nothing changed', () async {
@@ -528,7 +575,10 @@ void main() {
       device.engine
         ..handle(DownloadBook(isbn))
         ..handle(DownloadBook(otherIsbn));
-      expect(device.events.whereType<DownloadJobNeeded>(), isNotEmpty);
+      expect(
+        device.events.whereType<DownloadJobNeeded>().first.isRequested,
+        isTrue,
+      );
       expect(device.book(isbn).download, isA<DownloadWaiting>());
       expect(device.libroFm.requestsTo('/api/v10/download-manifest'), isEmpty);
 
@@ -537,6 +587,29 @@ void main() {
       expect(device.book(otherIsbn).download, isA<Downloaded>());
       expect(file.readAsBytesSync(), device.libroFm.audio);
       expect(device.events.whereType<DownloadJobProgress>().last.percent, 100);
+    });
+
+    test('ask for a job again when the app is opened, if Android refused the '
+        'first', () async {
+      device.engine.handle(DownloadBook(isbn));
+      // Started by Android without a screen, so it refuses what start asks for.
+      device.restart();
+      final before = device.events.length;
+      Iterable<DownloadJobNeeded> asked() =>
+          device.events.skip(before).whereType<DownloadJobNeeded>();
+      device.engine.handle(const ResumeDownloads());
+      // Asking for a permission here would lead to the app being opened again.
+      expect(asked().single.isRequested, isFalse);
+
+      // Not while there is one, or without anything to download.
+      final ended = device.next<DownloadJobEnded>();
+      device.startJob();
+      await device.next<DownloadJobProgress>();
+      device.engine.handle(const ResumeDownloads());
+      await ended;
+      device.engine.handle(const ResumeDownloads());
+      expect(asked(), hasLength(1));
+      expect(device.book(isbn).download, isA<Downloaded>());
     });
 
     test('do not send the token to the server of the files', () async {
@@ -819,6 +892,362 @@ void main() {
         )
         ..restart();
       expect((await find())?.start, const Duration(minutes: 10));
+    });
+  });
+
+  group('when a position cannot be saved,', () {
+    const minutes7 = Duration(minutes: 7);
+    void onDatabase(String sql) =>
+        sqlite3.open('${device.folder.path}/libroam.db')
+          ..execute(sql)
+          ..close();
+    // As a full disk does.
+    void breakDatabase() => onDatabase('''
+      CREATE TRIGGER full BEFORE INSERT ON positions
+      BEGIN SELECT RAISE(FAIL, 'full'); END;
+      CREATE TRIGGER full_too BEFORE UPDATE ON positions
+      BEGIN SELECT RAISE(FAIL, 'full'); END
+    ''');
+    void repairDatabase() =>
+        onDatabase('DROP TRIGGER full; DROP TRIGGER full_too');
+    DateTime ago(Duration duration) => DateTime.now().subtract(duration);
+    List<bool> saved() => [
+      for (final event in device.events.whereType<ProgressSaveChanged>())
+        event.isWorking,
+    ];
+
+    setUp(() async {
+      await device.signIn();
+      await device.download(isbn);
+      device.listen(
+        isbn,
+        const Duration(minutes: 1),
+        time: ago(const Duration(hours: 1)),
+      );
+      breakDatabase();
+    });
+
+    test('says so once, until it works again', () {
+      device
+        ..listen(isbn, const Duration(minutes: 2), isPlaying: true)
+        ..listen(isbn, const Duration(minutes: 3), isPlaying: true);
+      expect(saved(), [false]);
+      repairDatabase();
+      device.listen(isbn, const Duration(minutes: 4), isPlaying: true);
+      expect(saved(), [false, true]);
+      expect(
+        device.database.readProgress(isbn)?.time,
+        const Duration(minutes: 4),
+      );
+    });
+
+    test('continues from there and not from the last saved one', () async {
+      device.listen(isbn, minutes7);
+      expect(await device.startOf(isbn), minutes7);
+    });
+
+    test('tries again by itself, also after pausing', () async {
+      device
+        ..listen(isbn, minutes7, isPlaying: true)
+        ..listen(isbn, minutes7);
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      expect(device.database.readProgress(isbn)?.time, minutes7);
+      // Libro.fm gets it as usual.
+      await device.until(() => device.remote(isbn) == (1, 120.0));
+    });
+
+    test('saves it after its download was removed to get space', () async {
+      device
+        ..listen(isbn, minutes7)
+        ..engine.handle(RemoveDownload(isbn));
+      expect(device.database.readProgress(isbn)?.position.track, 0);
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      expect(device.database.readProgress(isbn)?.position, (
+        track: 1,
+        offset: const Duration(minutes: 2),
+      ));
+    });
+
+    test('also says so for a mark, and keeps both', () async {
+      device
+        ..listen(isbn, minutes7)
+        ..engine.handle(SetFinished(isbn, isFinished: true));
+      expect(saved(), [false]);
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      final progress = device.database.readProgress(isbn);
+      expect(progress?.time, minutes7);
+      expect(progress?.isFinished, isTrue);
+    });
+
+    test('knows that a finished book is played again', () async {
+      repairDatabase();
+      device.listen(isbn, const Duration(minutes: 15));
+      breakDatabase();
+      expect(await device.startOf(isbn), Duration.zero);
+      device
+        ..listen(isbn, Duration.zero, isPlaying: true)
+        ..listen(isbn, const Duration(seconds: 61), isPlaying: true)
+        ..listen(isbn, minutes7);
+      // Not over again.
+      expect(await device.startOf(isbn), minutes7);
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      expect(device.book(isbn).progress?.text, '8 min left');
+    });
+
+    test('knows about a mark', () async {
+      repairDatabase();
+      device.listen(isbn, const Duration(minutes: 14, seconds: 30));
+      device.engine.handle(SetFinished(isbn, isFinished: true));
+      breakDatabase();
+      device.engine.handle(SetFinished(isbn, isFinished: false));
+      // Only a finished book would start over.
+      expect(
+        await device.startOf(isbn),
+        const Duration(minutes: 14, seconds: 30),
+      );
+    });
+
+    test('offers the book that was played last to a headset', () async {
+      repairDatabase();
+      await device.download(otherIsbn);
+      breakDatabase();
+      device.listen(otherIsbn, minutes7);
+      Future<PlaybackItem?> find() async {
+        final found = device.next<LastPlayedFound>();
+        device.engine.handle(const FindLastPlayed());
+        return (await found).item;
+      }
+
+      expect((await find())?.isbn, otherIsbn);
+      device.listen(otherIsbn, const Duration(minutes: 15));
+      expect((await find())?.isbn, isbn);
+    });
+
+    test('offers another book if the last one cannot be continued', () async {
+      repairDatabase();
+      await device.download(otherIsbn);
+      device.listen(
+        otherIsbn,
+        minutes7,
+        time: ago(const Duration(minutes: 30)),
+      );
+      breakDatabase();
+      Future<String?> find() async {
+        final found = device.next<LastPlayedFound>();
+        device.engine.handle(const FindLastPlayed());
+        return (await found).item?.isbn;
+      }
+
+      expect(await find(), otherIsbn);
+      device.engine.handle(SetFinished(otherIsbn, isFinished: true));
+      expect(await find(), isbn);
+      device.engine.handle(SetFinished(otherIsbn, isFinished: false));
+      device.listen(isbn, minutes7);
+      device.engine.handle(RemoveDownload(isbn));
+      expect(await find(), otherIsbn);
+    });
+
+    test('counts it as lost with the account', () async {
+      repairDatabase();
+      await device.refresh();
+      int count() {
+        device.engine.handle(const CountUnsynced());
+        return (device.events.last as UnsyncedCounted).positions;
+      }
+
+      expect(count(), 0);
+      device.listen(isbn, const Duration(minutes: 2));
+      expect(count(), 1);
+      breakDatabase();
+      // The same book.
+      device.listen(isbn, minutes7);
+      expect(count(), 1);
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      await device.refresh();
+      expect(count(), 0);
+      breakDatabase();
+      device.listen(isbn, const Duration(minutes: 8));
+      expect(count(), 1);
+    });
+
+    test('still continues where another device was', () async {
+      device.libroFm.listenElsewhere(
+        isbn,
+        at: ago(const Duration(minutes: 5)),
+        track: 2,
+      );
+      device.restart();
+      expect(await device.startOf(isbn), const Duration(minutes: 10));
+      expect(saved(), [false]);
+      // Only opening it isn't listening.
+      device.listen(isbn, const Duration(minutes: 10));
+      device.libroFm.requests.clear();
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      expect(
+        device.database.readProgress(isbn)?.time,
+        const Duration(minutes: 10),
+      );
+      expect(device.database.countUnsynced(), 0);
+    });
+
+    test('hears the same twice without losing what came after', () async {
+      // The clock of this device is behind.
+      device.libroFm.listenElsewhere(
+        isbn,
+        at: DateTime.now().add(const Duration(hours: 1)),
+        track: 2,
+      );
+      device.restart();
+      expect(await device.startOf(isbn), const Duration(minutes: 10));
+      device.listen(isbn, const Duration(minutes: 12));
+      final ended = device.next<RefreshEnded>();
+      device.engine.handle(const RefreshLibrary());
+      await ended;
+      expect(await device.startOf(isbn), const Duration(minutes: 12));
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      await device.until(() => device.remote(isbn) == (2, 120.0));
+    });
+
+    test('goes on from where another device was', () async {
+      device.listen(isbn, minutes7, time: ago(const Duration(minutes: 10)));
+      device.libroFm.listenElsewhere(
+        isbn,
+        at: ago(const Duration(minutes: 5)),
+        track: 2,
+      );
+      device.engine.handle(PlayBook(isbn));
+      await device.next<PlaybackReady>();
+      device.restart();
+      expect(await device.startOf(isbn), const Duration(minutes: 10));
+      device.listen(isbn, const Duration(minutes: 12));
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      await device.until(() => device.remote(isbn) == (2, 120.0));
+    });
+
+    test('does not take a book that is only open for listening', () async {
+      device.listen(isbn, minutes7, time: ago(const Duration(minutes: 10)));
+      device.libroFm.listenElsewhere(
+        isbn,
+        at: ago(const Duration(minutes: 5)),
+        track: 2,
+      );
+      // Such as before another book is played.
+      device.listen(isbn, minutes7);
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      await device.refresh();
+      expect(
+        device.database.readProgress(isbn)?.time,
+        const Duration(minutes: 10),
+      );
+      expect(device.remote(isbn), (2, 0));
+    });
+
+    test('does not go to an older place of another device', () async {
+      device.libroFm.listenElsewhere(
+        isbn,
+        at: ago(const Duration(minutes: 5)),
+        track: 2,
+      );
+      device.listen(isbn, minutes7);
+      repairDatabase();
+      final before = device.events.length;
+      await device.refresh();
+      expect(device.events.skip(before).whereType<PositionMoved>(), isEmpty);
+      expect(device.database.readProgress(isbn)?.time, minutes7);
+      expect(device.remote(isbn), (1, 120.0));
+    });
+
+    test('a mark does not take the listener back', () async {
+      device.engine.handle(SetFinished(isbn, isFinished: true));
+      device.libroFm.listenElsewhere(
+        isbn,
+        at: ago(const Duration(minutes: 5)),
+        track: 2,
+      );
+      repairDatabase();
+      await device.refresh();
+      final progress = device.database.readProgress(isbn);
+      expect(progress?.time, const Duration(minutes: 10));
+      expect(progress?.isFinished, isTrue);
+      expect(device.remote(isbn), (2, 0.0));
+      expect(device.libroFm.states[isbn]?['finished'], isTrue);
+    });
+
+    test('keeps a mark that is later than another device, but not the place '
+        'from before', () async {
+      device.listen(isbn, minutes7, time: ago(const Duration(minutes: 10)));
+      device.engine.handle(SetFinished(isbn, isFinished: true));
+      // As if a refresh had saved it a moment before.
+      repairDatabase();
+      device.database.replaceProgress({
+        isbn: (
+          position: (track: 2, offset: Duration.zero),
+          time: const Duration(minutes: 10),
+          duration: const Duration(minutes: 15),
+          listenedAt: ago(const Duration(minutes: 5)),
+          changedAt: ago(const Duration(minutes: 5)),
+          isFinished: false,
+          isSynced: true,
+          isBeforeSync: false,
+          movedAt: ago(const Duration(minutes: 5)),
+          isFinishNew: false,
+        ),
+      });
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      final progress = device.database.readProgress(isbn);
+      expect(progress?.time, const Duration(minutes: 10));
+      expect(progress?.isFinished, isTrue);
+    });
+
+    test('does not tell Libro.fm the same again and again', () async {
+      device.listen(isbn, minutes7);
+      // Trying again would have sent it a second time by now.
+      await Future<void>.delayed(const Duration(seconds: 8));
+      expect(
+        device.libroFm.requestsTo('/api/v12/library/sync_library'),
+        hasLength(1),
+      );
+    });
+
+    test('saves it although the clock is behind', () async {
+      repairDatabase();
+      device.libroFm.listenElsewhere(
+        isbn,
+        at: DateTime.now().add(const Duration(hours: 1)),
+        track: 0,
+      );
+      await device.refresh();
+      breakDatabase();
+      device.listen(isbn, minutes7);
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      expect(device.database.readProgress(isbn)?.time, minutes7);
+    });
+
+    test('does not replace what another device did later', () async {
+      device.listen(
+        isbn,
+        minutes7,
+        time: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+      repairDatabase();
+      device.libroFm.listenElsewhere(isbn, at: DateTime.now(), track: 2);
+      await device.refresh();
+      expect(saved(), [false, true]);
+      expect(
+        device.database.readProgress(isbn)?.time,
+        const Duration(minutes: 10),
+      );
+      expect(device.remote(isbn), (2, 0));
     });
   });
 

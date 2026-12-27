@@ -129,7 +129,9 @@ library.
 - `DownloadJob` is a user-initiated data transfer job. It only provides time and a
   notification. The engine downloads, one book at a time, until the queue is empty.
 - The queue is in the database. If the connection is lost or Android stops the job, the
-  book stays queued, and Android starts the job again later. Without a login, it
+  book stays queued, and Android starts the job again later. Android refuses new jobs
+  while the app isn't on the screen, such as when a headset started it, so the app asks
+  again every time it is opened. Without a login, it
   continues after signing in. After any other problem, the listener has to try again.
 - A partial file has the extension `.part`. It continues only if the server confirms
   with its `ETag` or `Last-Modified` that the file is the same.
@@ -167,6 +169,12 @@ in Libro.fm. The latest change wins, which is Libro.fm's own rule.
 - Every change waits in `positions` until Libro.fm has it, with the time of listening.
   It is sent 2 seconds after pausing, every 5 minutes while playing, and after each
   refresh. If that fails, WorkManager tries again when there is a network.
+- If a position can't be saved, such as when the storage is full, every page with books
+  says so. The engine keeps the position in memory, continues from there, and tries
+  again every 5 seconds. It is only lost if the app stops before that works. Everything
+  that decides something has to use this position, and moving and marking are kept apart,
+  each with its own time. A place from another device that can't be saved is kept there
+  too.
 - Only listening is a change. The player also sends its position when a book is opened,
   and saving that would replace what another device did in the meantime.
 - Changes from Libro.fm arrive with each refresh. Playing a book asks about that one
@@ -174,7 +182,9 @@ in Libro.fm. The latest change wins, which is Libro.fm's own rule.
   starts the player without asking, so then nothing is saved until there is an answer,
   and the player goes to the newer position.
 - Apart from that, a book that plays never jumps to another position.
-- Marking a book as finished isn't moving, so `moved_at` keeps the time of the position.
+- The book to continue with is the one that was played last, of those that are downloaded
+  and not finished. Marking a book isn't listening to it.
+- Marking a book as finished isn't moving either, so `moved_at` keeps the time of the position.
   Before a mark is sent, Libro.fm is asked for the position, since it can have a newer one.
 - If the clock of this device is behind, a change gets the time of the one before it
   plus a millisecond, since Libro.fm would ignore it otherwise.
@@ -308,9 +318,6 @@ What was tried on an emulator with Android API 37, with generated audio unless n
 - Playing a real M4B file made with `afconvert`.
 - Refreshing from WorkManager while the app wasn't running.
 - Removing a download, and removing the account, which left no files or rows.
-
-With Android API 36:
-
 - Previous and next from outside the app, and the controls in the notification.
 - Play from outside the app while it wasn't running, also with nothing to continue.
 - Playing the last chapter to its end, and starting over.
@@ -318,6 +325,10 @@ With Android API 36:
   one at the end of a chapter at double speed.
 - Starting a book from outside the app at its own speed, and skipping by other seconds
   than usual.
+- Queuing a book, and a refresh from WorkManager starting the app: Android refused the
+  download, and it began when the app was opened.
+- Playing while the database couldn't save positions: the app said so, and continued from
+  the right place.
 
 **Syncing was only tried with the made-up Libro.fm**, which follows
 [what is known about the API](libro-fm-api.md#save-positions).

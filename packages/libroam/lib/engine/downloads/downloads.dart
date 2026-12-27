@@ -68,7 +68,7 @@ final class Downloads {
 
   /// Continues what was left when the app stopped.
   void start() {
-    _askForJob();
+    askForJob();
     unawaited(_cleanUp());
   }
 
@@ -140,14 +140,14 @@ final class Downloads {
 
   void resume() {
     _database.continueDownloads();
-    _askForJob();
+    askForJob();
   }
 
   void add(String isbn) {
     _database.queueDownload(isbn, DateTime.now());
     if (!_accounts.isSignedIn) _database.pauseDownloads();
     _update(isbn);
-    _askForJob();
+    askForJob(isRequested: true);
   }
 
   /// Deletes the audio of a book, or stops downloading it.
@@ -172,10 +172,12 @@ final class Downloads {
     if (await _folder.exists()) await _folder.delete(recursive: true);
   }
 
-  void _askForJob() {
+  /// Android refuses jobs while the app isn't on the screen, so this has to be called
+  /// when it is.
+  void askForJob({bool isRequested = false}) {
     // A running job downloads everything in the queue.
     if (_runningJob == null && _database.nextDownload() != null) {
-      _emit(const DownloadJobNeeded());
+      _emit(DownloadJobNeeded(isRequested: isRequested));
     }
   }
 
