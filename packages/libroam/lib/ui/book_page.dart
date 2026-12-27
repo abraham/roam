@@ -1,15 +1,19 @@
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/group_view.dart';
+import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/book_row.dart';
 import 'package:libroam/ui/bookmarks_page.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/group_chip.dart';
+import 'package:libroam/ui/loading.dart';
 import 'package:libroam/ui/player_bar.dart';
+import 'package:libroam/ui/start_builder.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/theme.dart';
 import 'package:libroam/ui/time.dart';
@@ -44,8 +48,23 @@ class BookPage extends StatefulWidget {
 }
 
 class _BookPageState extends State<BookPage> {
-  late final _details = widget.store.library.details(widget.book.value.isbn);
-  late final _bookmarks = widget.store.bookmarks.open(widget.book.value.isbn);
+  late final String _isbn = widget.book.value.isbn;
+  late final ValueListenable<Loaded<BookDetails>> _details;
+  late final ValueListenable<Loaded<List<BookmarkView>>> _bookmarks;
+
+  @override
+  void initState() {
+    super.initState();
+    _details = widget.store.library.details.open(_isbn);
+    _bookmarks = widget.store.bookmarks.books.open(_isbn);
+  }
+
+  @override
+  void dispose() {
+    widget.store.library.details.close(_isbn);
+    widget.store.bookmarks.books.close(_isbn);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -68,7 +87,11 @@ class _BookPageState extends State<BookPage> {
                       ),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
-                        child: _content(context, book, _details.value),
+                        child: _content(
+                          context,
+                          book,
+                          _details.value.dataOrNull,
+                        ),
                       ),
                     ),
                   ),
@@ -156,6 +179,33 @@ class _BookPageState extends State<BookPage> {
           const SizedBox(height: 16),
           Text(description, style: textTheme.bodyLarge),
         ],
+        ...switch (_details.value) {
+          Initial() || Pending() => [
+            SlowBuilder(
+              isPending: true,
+              builder: (context, isSlow) => isSlow
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: Text('Loading more about it…', style: quiet),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+          Failure() => [
+            const SizedBox(height: 24),
+            Text("More about this book couldn't be loaded.", style: quiet),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => widget.store.retry(
+                  () => widget.store.library.details.askAgain(_isbn),
+                ),
+                child: const Text('Try again'),
+              ),
+            ),
+          ],
+          Success() => const <Widget>[],
+        },
       ],
     );
   }
@@ -167,6 +217,12 @@ class _BookPageState extends State<BookPage> {
   ) {
     final BookView(:isbn, :download, :progress) = book;
     final chapters = details?.chapters ?? const [];
+    final bookmarks = switch (_bookmarks.value) {
+      Initial() || Pending() || Success(data: []) => null,
+      Success(:final data) => formatCount(data.length, 'bookmark'),
+      // Their page says so, and can try again.
+      Failure() => 'Bookmarks',
+    };
     final status = [
       ?describeDownload(download) ?? progress?.text,
       if (book.isArchived) 'Archived',
@@ -185,10 +241,18 @@ class _BookPageState extends State<BookPage> {
           'Download again',
           startDownloading,
         ),
-        Downloaded() => _MainButton(
-          Icons.play_arrow_rounded,
-          hasStarted ? 'Resume' : 'Play',
-          () => widget.store.play(isbn),
+        Downloaded() => StartBuilder(
+          widget.store.playback,
+          isbn,
+          builder: (context, isStarting) => _MainButton(
+            isStarting ? startingIcon : Icons.play_arrow_rounded,
+            isStarting
+                ? 'Starting…'
+                : hasStarted
+                ? 'Resume'
+                : 'Play',
+            () => widget.store.play(isbn),
+          ),
         ),
         DownloadWaiting() || Downloading() => _MainButton(
           Icons.close_rounded,
@@ -226,11 +290,11 @@ class _BookPageState extends State<BookPage> {
           icon: const Icon(Icons.list_rounded),
           label: Text('${chapters.length} chapters'),
         ),
-      if (_bookmarks.value case final bookmarks? when bookmarks.isNotEmpty)
+      if (bookmarks != null)
         TextButton.icon(
           onPressed: () => openBookmarks(context, widget.store, isbn),
           icon: const Icon(Icons.bookmarks_outlined),
-          label: Text(formatCount(bookmarks.length, 'bookmark')),
+          label: Text(bookmarks),
         ),
       TextButton(
         onPressed: () => widget.store.library.setFinished(

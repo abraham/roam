@@ -24,8 +24,11 @@ import 'package:libroam/ui/book_row.dart';
 import 'package:libroam/ui/book_tile.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/continue_card.dart';
+import 'package:libroam/ui/cover.dart';
+import 'package:libroam/ui/downloads_page.dart';
 import 'package:libroam/ui/group_page.dart';
 import 'package:libroam/ui/library_page.dart';
+import 'package:libroam/ui/position_builder.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/stores/library_store.dart';
 import 'package:libroam/ui/time.dart';
@@ -1012,7 +1015,9 @@ void main() {
       for (final isbn in ['1', '2', '3']) {
         store.library.book(isbn).addListener(() => rebuilt.add(isbn));
       }
-      store.library.openGroup(const GroupId.author('An Author'));
+      const author = GroupId.author('An Author');
+      store.library.groups.open(author);
+      addTearDown(() => store.library.groups.close(author));
       final before = sent.length;
       store.handle(
         LibraryChanged(
@@ -1161,8 +1166,10 @@ void main() {
         await tester.ensureVisible(find.text(name));
         await tester.pumpAndSettle();
         await tester.tap(find.text(name));
-        await tester.pumpAndSettle();
+        await tester.pump();
         expect((sent.last as OpenGroup).group, GroupId(kind, name));
+        store.handle(GroupOpened(GroupId(kind, name), const GroupView([])));
+        await tester.pumpAndSettle();
         // Back to the book.
         await tester.pageBack();
         await tester.pumpAndSettle();
@@ -1211,6 +1218,63 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(shown(tester), {'1', '2', '3', '4'});
+    });
+
+    testWidgets('does not ask again for pages that are closed', (tester) async {
+      showBooks(library());
+      await pumpApp(tester);
+      const group = GroupId(GroupKind.genre, 'Essays');
+      final context = tester.element(find.byType(LibraryPage));
+      openGroup(context, store, group);
+      await tester.pump();
+      // The same twice, such as from a book on its own page.
+      openGroup(context, store, group);
+      await tester.pump();
+      const loaded = GroupOpened(
+        group,
+        GroupView([
+          GroupSection([GroupEntry('1')]),
+        ]),
+      );
+      store.handle(loaded);
+      await tester.pumpAndSettle();
+      int askedAfterChange() {
+        final before = sent.length;
+        showBooks(library());
+        return sent.skip(before).whereType<OpenGroup>().length;
+      }
+
+      expect(askedAfterChange(), 1);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(shown(tester), {'1'});
+      expect(askedAfterChange(), 1);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(askedAfterChange(), 0);
+      store.handle(loaded);
+    });
+
+    testWidgets('works while a book that it shows is removed', (tester) async {
+      showBooks(library());
+      await pumpApp(tester);
+      const group = GroupId(GroupKind.genre, 'Essays');
+      openGroup(tester.element(find.byType(LibraryPage)), store, group);
+      await tester.pump();
+      store.handle(
+        const GroupOpened(
+          group,
+          GroupView([
+            GroupSection([GroupEntry('1'), GroupEntry('2')]),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The books of the group only come after this.
+      showBooks(library().sublist(1));
+      store.handle(BookChanged(one('2', progress: started)));
+      await tester.pumpAndSettle();
+      expect(shown(tester), {'2'});
     });
 
     testWidgets('leads from a book to its author and series', (tester) async {
@@ -1289,7 +1353,6 @@ void main() {
       await tester.tap(find.text('Tales, book 1'));
       await tester.pump();
       expect((sent.last as OpenGroup).group, series);
-      await tester.pumpAndSettle();
     });
   });
 
@@ -1438,7 +1501,7 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Downloads'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(sent.last, isA<OpenDownloads>());
     store.handle(
       const DownloadsLoaded([
@@ -1446,7 +1509,7 @@ void main() {
         DownloadView(isbn: '2', size: null),
       ], summary: '336 MB used, 12 GB free'),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('336 MB used, 12 GB free'), findsOne);
     expect(find.text('336 MB'), findsOne);
     await tester.tap(find.byTooltip('Cancel download of Another'));
@@ -1460,6 +1523,293 @@ void main() {
     store.handle(const DownloadsLoaded([], summary: '0 B used'));
     await tester.pump();
     expect(find.text('No downloads'), findsOne);
+  });
+
+  group('while the engine works,', () {
+    /// What a page shows until its answer comes, fails, and comes after all.
+    Future<void> checkStates(
+      WidgetTester tester, {
+      required String loading,
+      required String failed,
+      required String loaded,
+      required bool Function(Command) isQuestion,
+      required EngineEvent answer,
+    }) async {
+      // Mostly it is faster than this.
+      expect(find.bySemanticsLabel(loading), findsNothing);
+      await tester.pump(const Duration(milliseconds: 301));
+      expect(find.bySemanticsLabel(loading), findsOne);
+
+      store.handle(CommandFailed(sent.lastWhere(isQuestion), 'Full'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(loading), findsNothing);
+      expect(find.text(failed), findsOne);
+      final before = sent.length;
+      await tester.ensureVisible(find.text('Try again'));
+      await tester.tap(find.text('Try again'));
+      expect(sent.skip(before).where(isQuestion), hasLength(1));
+      await tester.pump();
+      expect(find.text(failed), findsNothing);
+      store.handle(answer);
+      await tester.pumpAndSettle();
+      expect(find.text(loaded), findsOne);
+
+      // What is there stays, also if asking for it again fails.
+      store.handle(CommandFailed(sent.lastWhere(isQuestion), 'Full'));
+      await tester.pumpAndSettle();
+      expect(find.text(loaded), findsOne);
+    }
+
+    /// Until the page is there, without waiting for what is on it.
+    Future<void> settlePage(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+
+    testWidgets('the page of a book says so', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      await tester.tap(tile('A Book'));
+      await settlePage(tester);
+      await checkStates(
+        tester,
+        loading: 'Loading more about it…',
+        failed: "More about this book couldn't be loaded.",
+        loaded: 'Good',
+        isQuestion: (command) => command is OpenBook,
+        answer: const BookOpened(BookDetails(isbn: '1', description: 'Good')),
+      );
+    });
+
+    testWidgets('the bookmarks say so', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      await openPage(tester);
+      store.handle(const CommandFailed(OpenBookmarks('1'), 'Full'));
+      await tester.pumpAndSettle();
+      await scrollTo(tester, find.text('Bookmarks'));
+      await tester.tap(find.text('Bookmarks'));
+      await settlePage(tester);
+      await checkStates(
+        tester,
+        loading: 'Loading bookmarks',
+        failed: "The bookmarks couldn't be loaded",
+        loaded: 'No bookmarks',
+        isQuestion: (command) => command is OpenBookmarks,
+        answer: const BookmarksLoaded('1', []),
+      );
+    });
+
+    testWidgets('a genre says so', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      const group = GroupId(GroupKind.genre, 'Essays');
+      openGroup(tester.element(find.byType(LibraryPage)), store, group);
+      await settlePage(tester);
+      await checkStates(
+        tester,
+        loading: 'Loading books',
+        failed: "The books couldn't be loaded",
+        loaded: 'You have 1 book in this genre: 1 not started',
+        isQuestion: (command) => command is OpenGroup,
+        answer: const GroupOpened(
+          group,
+          GroupView([
+            GroupSection([GroupEntry('1')]),
+          ]),
+        ),
+      );
+    });
+
+    testWidgets('the downloads say so', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      openDownloads(tester.element(find.byType(LibraryPage)), store);
+      await settlePage(tester);
+      await checkStates(
+        tester,
+        loading: 'Loading downloads',
+        failed: "The downloads couldn't be loaded",
+        loaded: 'No downloads',
+        isQuestion: (command) => command is OpenDownloads,
+        answer: const DownloadsLoaded([], summary: '0 B used'),
+      );
+    });
+
+    testWidgets('a page recovers after the engine stopped', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      openDownloads(tester.element(find.byType(LibraryPage)), store);
+      await settlePage(tester);
+      store.handle(const EngineFailed('Stopped'));
+      await tester.pumpAndSettle();
+      expect(find.text("The downloads couldn't be loaded"), findsOne);
+      await tester.tap(find.text('Try again'));
+      expect(restarts, 1);
+      showBooks();
+      store.handle(const DownloadsLoaded([], summary: '0 B used'));
+      await tester.pumpAndSettle();
+      expect(find.text('No downloads'), findsOne);
+    });
+
+    testWidgets('a book says that it is starting, or why it cannot', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      await openPage(tester);
+      Future<void> tapPlay() async {
+        await tester.tap(find.text('Play'));
+        await tester.pump();
+      }
+
+      await tapPlay();
+      expect(find.text('Starting…'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 301));
+      expect(find.text('Starting…'), findsOne);
+      store.handle(PlaybackReady(item()));
+      await tester.pump();
+      expect(find.text('Starting…'), findsNothing);
+
+      await tapPlay();
+      store.handle(const AudioMissing('1'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('download of this book is gone'), findsOne);
+
+      await tapPlay();
+      store.handle(CommandFailed(sent.last, 'Full'));
+      await tester.pumpAndSettle();
+      expect(find.text("The book couldn't be started."), findsOne);
+      final before = sent.length;
+      await tester.tap(find.text('Retry'));
+      expect(sent.skip(before).whereType<PlayBook>(), hasLength(1));
+      // The listener is asked for the place instead.
+      store.handle(const PositionLost('1', chapters));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Starting…'), findsNothing);
+    });
+
+    testWidgets('what could not be saved can be tried again', (tester) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      const edit = EditBookmark('a', 'A long note');
+      store.handle(const CommandFailed(edit, 'Full'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("Your note couldn't be saved."), findsOne);
+
+      // Other messages don't take it away, since the note is nowhere else.
+      await choose(tester, 'Archive');
+      expect(find.text('Book archived'), findsOne);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      expect(find.textContaining("Your note couldn't be saved."), findsOne);
+      store.handle(CommandFailed(sent.last, 'Full'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("2 changes couldn't be saved."), findsOne);
+
+      final before = sent.length;
+      await tester.tap(find.text('Retry'));
+      expect(sent.skip(before).first, same(edit));
+      expect(sent.last, isA<SetArchived>());
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsNothing);
+
+      store.handle(const CommandFailed(edit, 'Full'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dismiss'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsNothing);
+
+      // Nobody has to know about these.
+      store.handle(const CommandFailed(WantCovers([]), 'Full'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsNothing);
+    });
+
+    testWidgets('trying again does not undo what was changed since', (
+      tester,
+    ) async {
+      showBooks();
+      await pumpApp(tester);
+      const failed = ChangeSettings(Settings(speed: 125));
+      store.handle(const CommandFailed(failed, 'Full'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsOne);
+      store.changeSettings(const Settings(speed: 150));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsNothing);
+      expect(store.failed.value, isEmpty);
+    });
+
+    testWidgets('a book starts again from the place that was chosen', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      store
+        ..playFrom('1', const Duration(minutes: 7))
+        ..handle(CommandFailed(sent.last, 'Full'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      expect((sent.last as PlayBook).from, const Duration(minutes: 7));
+
+      // Another book that starts takes the message away.
+      store.handle(CommandFailed(sent.last, 'Full'));
+      await tester.pump();
+      store.play('2');
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsNothing);
+    });
+
+    testWidgets('the book that the listener went back to goes on', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      store
+        ..play('2')
+        ..play('1');
+      expect(player.calls.last, 'resume');
+      final before = player.calls.length;
+      store.handle(
+        const PlaybackReady(
+          PlaybackItem(
+            isbn: '2',
+            title: 'Another',
+            authors: '',
+            path: '/2',
+            start: Duration.zero,
+          ),
+        ),
+      );
+      expect(player.calls, hasLength(before));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('pulling down ends also without an engine', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      store.handle(const EngineFailed('Stopped'));
+      var isDone = false;
+      final refresh = store.library.refreshNow().then((_) => isDone = true);
+      store.handle(const CommandFailed(RefreshLibrary(), 'Stopped'));
+      await refresh;
+      expect(isDone, isTrue);
+    });
+
+    testWidgets('forgets the books of an account that is removed', (
+      tester,
+    ) async {
+      showBooks();
+      await pumpApp(tester);
+      expect(store.library.find('1'), isNotNull);
+      store
+        ..handle(const AccountChanged(NoAccount()))
+        ..handle(LibraryLoaded(viewId(), const []));
+      expect(store.library.find('1'), isNull);
+      await tester.pumpAndSettle();
+    });
   });
 
   testWidgets('says why a download failed', (tester) async {
@@ -1899,6 +2249,35 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('only moves on the page that is on the screen', (tester) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback());
+      await tester.pump();
+      await tester.tap(find.text('A Book').last);
+      await tester.pumpAndSettle();
+      final built = <Element>[];
+      debugOnRebuildDirtyWidget = (element, _) => built.add(element);
+      await tester.pump(const Duration(seconds: 1));
+      debugOnRebuildDirtyWidget = null;
+      Iterable<Type> types() =>
+          built.map((element) => element.widget.runtimeType);
+      expect(types(), contains(PositionBuilder));
+      for (final element in built) {
+        expect(TickerMode.valuesOf(element).enabled, isTrue);
+      }
+      // Nor does the cover.
+      expect(types(), isNot(contains(Cover)));
+
+      // It is right when the page is there again.
+      player.tell(playback(position: const Duration(minutes: 31)));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 h 2'), findsOne);
+      player.tell(playback(isPlaying: false));
+      await tester.pump();
+    });
+
     testWidgets('has the speed of the book', (tester) async {
       showBooks([book(const Downloaded())]);
       store.handle(PlaybackReady(item()));
@@ -2320,6 +2699,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(find.text('Downloads'), 100);
         await tester.tap(find.text('Downloads'));
+        await tester.pump();
         store.handle(
           const DownloadsLoaded([
             DownloadView(isbn: '1', size: '336 MB'),
@@ -2391,6 +2771,7 @@ void main() {
         await tester.ensureVisible(find.text('An Author'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('An Author'));
+        await tester.pump();
         store.handle(
           const GroupOpened(
             GroupId.author('An Author'),
@@ -2415,6 +2796,7 @@ void main() {
         await tester.pump();
         const group = GroupId(GroupKind.genre, 'Mystery & Thriller');
         openGroup(tester.element(find.byType(LibraryPage)), store, group);
+        await tester.pump();
         store.handle(
           const GroupOpened(
             group,
@@ -2423,6 +2805,27 @@ void main() {
             ]),
           ),
         );
+      },
+      'a genre that cannot be loaded': (tester) async {
+        showBooks();
+        await tester.pump();
+        const group = GroupId(GroupKind.genre, 'Essays');
+        openGroup(tester.element(find.byType(LibraryPage)), store, group);
+        await tester.pump();
+        store.handle(const CommandFailed(OpenGroup(group), 'Full'));
+      },
+      'a book that cannot be loaded': (tester) async {
+        showBooks([book(const Downloaded())]);
+        await tester.pump();
+        await openPage(tester);
+        store
+          ..handle(const CommandFailed(OpenBook('1'), 'Full'))
+          ..handle(const CommandFailed(OpenBookmarks('1'), 'Full'));
+      },
+      'a change that is not saved': (tester) async {
+        showBooks();
+        await tester.pump();
+        store.handle(const CommandFailed(DownloadBook('1'), 'Full'));
       },
       'no books': (tester) async => showBooks([]),
       'a failure': (tester) async =>

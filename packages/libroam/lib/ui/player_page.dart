@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/services.dart';
+import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/model/settings.dart';
@@ -22,91 +23,86 @@ void openPlayer(BuildContext context, AppStore store) =>
         .push(MaterialPageRoute<void>(builder: (context) => PlayerPage(store)));
 
 /// Everything to control what is playing. Empty if that stops.
-class PlayerPage extends StatefulWidget {
+class PlayerPage extends StatelessWidget {
   const PlayerPage(this.store, {super.key});
 
   final AppStore store;
 
   @override
-  State<PlayerPage> createState() => _PlayerPageState();
-}
-
-class _PlayerPageState extends State<PlayerPage> {
-  /// Where the listener drags to.
-  Duration? _dragged;
-
-  AppStore get _store => widget.store;
-
-  @override
   Widget build(BuildContext context) => Scaffold(
-    body: PositionBuilder(
-      _store.playback,
-      builder: (context, state, position) {
-        final book = _store.library.find(state.isbn)?.value;
-        return DecoratedBox(
-          decoration: coverBackground(book?.color),
-          child: CustomScrollView(
-            slivers: [
-              CoverAppBar(book?.color),
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: SafeArea(
-                  top: false,
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: maxContentWidth,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (book != null)
-                              Center(
-                                child: Cover(
-                                  _store.covers,
-                                  book,
-                                  size: _coverSize(context),
-                                  heroTag: PlayerBar.coverTag,
-                                ),
+    body: ValueListenableBuilder(
+      valueListenable: store.playback.state,
+      builder: (context, state, _) {
+        if (state == null) return const SizedBox.shrink();
+        final book = store.library.find(state.isbn);
+        return ListenableBuilder(
+          listenable: Listenable.merge([book]),
+          builder: (context, _) => _content(context, state, book?.value),
+        );
+      },
+    ),
+  );
+
+  Widget _content(BuildContext context, PlaybackState state, BookView? book) =>
+      DecoratedBox(
+        decoration: coverBackground(book?.color),
+        child: CustomScrollView(
+          slivers: [
+            CoverAppBar(book?.color),
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: SafeArea(
+                top: false,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: maxContentWidth,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (book != null)
+                            Center(
+                              child: Cover(
+                                store.covers,
+                                book,
+                                size: _coverSize(context),
+                                heroTag: PlayerBar.coverTag,
                               ),
-                            const SizedBox(height: 32),
-                            ..._text(context, state, book?.authors ?? ''),
-                            SaveProblem(
-                              _store,
-                              builder: (context, text) =>
-                                  DefaultTextStyle.merge(
-                                    style: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .error,
-                                    ),
-                                    child: text,
-                                  ),
                             ),
-                            if (_store.playback.chapters.length > 1)
-                              _chapter(context, state, _dragged ?? position),
-                            const SizedBox(height: 16),
-                            _seekBar(context, state, _dragged ?? position),
-                            const SizedBox(height: 16),
-                            _buttons(state),
-                            const SizedBox(height: 16),
-                            _more(context, state),
-                          ],
-                        ),
+                          const SizedBox(height: 32),
+                          ..._text(context, state, book?.authors ?? ''),
+                          SaveProblem(
+                            store,
+                            builder: (context, text) => DefaultTextStyle.merge(
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                              child: text,
+                            ),
+                          ),
+                          _Place(store),
+                          const SizedBox(height: 16),
+                          _buttons(state),
+                          const SizedBox(height: 16),
+                          PositionBuilder(
+                            store.playback,
+                            builder: (context, state, _) =>
+                                _more(context, state),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
+            ),
+          ],
+        ),
+      );
 
   /// Leaves space for the controls, also when the phone is held sideways.
   static double _coverSize(BuildContext context) {
@@ -149,6 +145,110 @@ class _PlayerPageState extends State<PlayerPage> {
         ),
     ];
   }
+
+  Widget _buttons(PlaybackState state) => ValueListenableBuilder(
+    valueListenable: store.settings,
+    builder: (context, settings, _) => Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 16,
+      children: [
+        _SkipButton(
+          settings.skipBack,
+          isForward: false,
+          onPressed: store.skipBack,
+        ),
+        PlayButton(store, state, size: ButtonSizeVariant.large),
+        _SkipButton(
+          settings.skipForward,
+          isForward: true,
+          onPressed: store.skipForward,
+        ),
+      ],
+    ),
+  );
+
+  Widget _more(BuildContext context, PlaybackState state) {
+    final hasTimer = state.timer != null;
+    final left = state.timerAt(DateTime.now());
+    final timer = switch (left) {
+      final left? => formatTime(left),
+      null when hasTimer => 'Chapter',
+      null => 'Timer',
+    };
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      children: [
+        Tooltip(
+          message: 'Speed',
+          child: TextButton.icon(
+            onPressed: () => openSpeed(
+              context,
+              speed: state.speed,
+              text:
+                  'Only for this book. The speed of the others is in the '
+                  'settings.',
+              onChanged: store.setSpeed,
+            ),
+            icon: const Icon(Icons.speed_rounded),
+            label: Text(formatSpeed(state.speed)),
+          ),
+        ),
+        Tooltip(
+          message: 'Sleep timer',
+          child: TextButton.icon(
+            onPressed: () => openTimer(context, store),
+            icon: Icon(
+              hasTimer ? Icons.bedtime_rounded : Icons.bedtime_outlined,
+            ),
+            label: Text(timer),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.bookmark_add_outlined),
+          tooltip: 'Add bookmark',
+          onPressed: () => addBookmark(context, store),
+        ),
+        IconButton(
+          icon: const Icon(Icons.bookmarks_outlined),
+          tooltip: 'Bookmarks',
+          onPressed: () => openBookmarks(context, store, state.isbn),
+        ),
+      ],
+    );
+  }
+}
+
+/// The chapter and the seek bar.
+class _Place extends StatefulWidget {
+  const _Place(this.store);
+
+  final AppStore store;
+
+  @override
+  State<_Place> createState() => _PlaceState();
+}
+
+class _PlaceState extends State<_Place> {
+  /// Where the listener drags to.
+  Duration? _dragged;
+
+  AppStore get _store => widget.store;
+
+  @override
+  Widget build(BuildContext context) => PositionBuilder(
+    _store.playback,
+    builder: (context, state, position) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_store.playback.chapters.length > 1)
+          _chapter(context, state, _dragged ?? position),
+        const SizedBox(height: 16),
+        _seekBar(context, state, _dragged ?? position),
+      ],
+    ),
+  );
 
   /// The chapter that plays, between buttons for the ones next to it.
   Widget _chapter(
@@ -240,79 +340,6 @@ class _PlayerPageState extends State<PlayerPage> {
               ],
             ),
           ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buttons(PlaybackState state) => ValueListenableBuilder(
-    valueListenable: _store.settings,
-    builder: (context, settings, _) => Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      spacing: 16,
-      children: [
-        _SkipButton(
-          settings.skipBack,
-          isForward: false,
-          onPressed: _store.skipBack,
-        ),
-        PlayButton(_store, state, size: ButtonSizeVariant.large),
-        _SkipButton(
-          settings.skipForward,
-          isForward: true,
-          onPressed: _store.skipForward,
-        ),
-      ],
-    ),
-  );
-
-  Widget _more(BuildContext context, PlaybackState state) {
-    final hasTimer = state.timer != null;
-    final left = state.timerAt(DateTime.now());
-    final timer = switch (left) {
-      final left? => formatTime(left),
-      null when hasTimer => 'Chapter',
-      null => 'Timer',
-    };
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 4,
-      children: [
-        Tooltip(
-          message: 'Speed',
-          child: TextButton.icon(
-            onPressed: () => openSpeed(
-              context,
-              speed: state.speed,
-              text:
-                  'Only for this book. The speed of the others is in the '
-                  'settings.',
-              onChanged: _store.setSpeed,
-            ),
-            icon: const Icon(Icons.speed_rounded),
-            label: Text(formatSpeed(state.speed)),
-          ),
-        ),
-        Tooltip(
-          message: 'Sleep timer',
-          child: TextButton.icon(
-            onPressed: () => openTimer(context, _store),
-            icon: Icon(
-              hasTimer ? Icons.bedtime_rounded : Icons.bedtime_outlined,
-            ),
-            label: Text(timer),
-          ),
-        ),
-        IconButton(
-          icon: const Icon(Icons.bookmark_add_outlined),
-          tooltip: 'Add bookmark',
-          onPressed: () => addBookmark(context, _store),
-        ),
-        IconButton(
-          icon: const Icon(Icons.bookmarks_outlined),
-          tooltip: 'Bookmarks',
-          onPressed: () => openBookmarks(context, _store, state.isbn),
         ),
       ],
     );

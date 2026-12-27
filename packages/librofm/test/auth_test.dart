@@ -28,7 +28,7 @@ void main() {
       'username': 'a@b.test',
       'password': 'secret',
     });
-    expect(request.headers['User-Agent'], startsWith('librofm/'));
+    expect(request.headers['User-Agent'], startsWith('librofm '));
     expect(request.headers['X-LibroFm-AppVer'], isNotEmpty);
     expect(request.headers, isNot(contains('Authorization')));
   });

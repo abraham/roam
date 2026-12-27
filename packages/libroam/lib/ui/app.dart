@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:libroam/ui/failures.dart';
 import 'package:libroam/ui/library_page.dart';
 import 'package:libroam/ui/lost_position.dart';
 import 'package:libroam/ui/stores/app_store.dart';
@@ -49,6 +50,7 @@ class _LibroamAppState extends State<LibroamApp> {
     title: 'LibroAM',
     theme: libroamTheme,
     navigatorObservers: widget.observers,
+    builder: (context, child) => Failures(widget.store, child: child!),
     home: LibraryPage(widget.store),
   );
 }

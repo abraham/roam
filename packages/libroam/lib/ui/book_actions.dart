@@ -5,6 +5,7 @@ import 'package:libroam/model/download_state.dart';
 import 'package:libroam/ui/confirm.dart';
 import 'package:libroam/ui/sheet.dart';
 import 'package:libroam/ui/sign_in_form.dart';
+import 'package:libroam/ui/start_builder.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -200,12 +201,18 @@ class BookButton extends StatelessWidget {
         tooltip: 'Download $title again',
         onPressed: () => startDownload(context, store, isbn),
       ),
-      Downloaded() => IconButton.filledTonal(
-        icon: const Icon(Icons.play_arrow_rounded),
-        tooltip: progress == null || progress.isFinished
-            ? 'Play $title'
-            : 'Resume $title',
-        onPressed: () => store.play(isbn),
+      Downloaded() => StartBuilder(
+        store.playback,
+        isbn,
+        builder: (context, isStarting) => IconButton.filledTonal(
+          icon: Icon(isStarting ? startingIcon : Icons.play_arrow_rounded),
+          tooltip: isStarting
+              ? 'Starting $title'
+              : progress == null || progress.isFinished
+              ? 'Play $title'
+              : 'Resume $title',
+          onPressed: () => store.play(isbn),
+        ),
       ),
       DownloadWaiting() => const DownloadProgress(0),
       Downloading(:final percent) => DownloadProgress(percent),

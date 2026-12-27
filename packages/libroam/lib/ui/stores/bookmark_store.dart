@@ -1,29 +1,28 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/messages.dart';
+import 'package:libroam/model/remote_data.dart';
+import 'package:libroam/ui/stores/questions.dart';
 
 /// The bookmarks of the books that were opened.
 final class BookmarkStore {
   BookmarkStore(this._send);
 
   final void Function(Command) _send;
-  final _books = <String, ValueNotifier<List<BookmarkView>?>>{};
+
+  /// The bookmarks of each book, by ISBN.
+  late final books = Questions<String, List<BookmarkView>>(
+    (isbn) => _send(OpenBookmarks(isbn)),
+  );
 
   /// New bookmarks that the engine hasn't saved yet, by ID.
   final _waiting = <String, Completer<BookmarkView?>>{};
   static final _random = Random.secure();
 
-  /// Asks for the bookmarks of a book. Null until they are there.
-  ValueListenable<List<BookmarkView>?> open(String isbn) {
-    _send(OpenBookmarks(isbn));
-    return _books.putIfAbsent(isbn, () => ValueNotifier(null));
-  }
-
   void show(BookmarksLoaded event) {
-    _books[event.isbn]?.value = event.bookmarks;
+    books.answer(event.isbn, event.bookmarks);
     for (final bookmark in event.bookmarks) {
       _waiting.remove(bookmark.id)?.complete(bookmark);
     }
@@ -37,26 +36,19 @@ final class BookmarkStore {
     return completer.future;
   }
 
-  void failToAdd(BookmarkNotSaved event) =>
-      _waiting.remove(event.id)?.complete(null);
+  void failToAdd(String id) => _waiting.remove(id)?.complete(null);
 
   void edit(String id, String note) => _send(EditBookmark(id, note.trim()));
 
   void delete(String id) => _send(DeleteBookmark(id));
 
   /// The engine failed, and won't answer anymore.
-  void fail() {
+  void fail(EngineProblem problem) {
+    books.failAll(problem);
     for (final completer in _waiting.values) {
       completer.complete(null);
     }
     _waiting.clear();
-  }
-
-  /// The account is gone, and everything with it.
-  void clear() {
-    for (final book in _books.values) {
-      book.value = null;
-    }
   }
 
   /// A random UUID, which is what Libro.fm uses too.

@@ -5,7 +5,7 @@ import 'package:libroam/ui/stores/playback_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Builds again every second while a book plays on the screen, and whenever the
-/// player does something.
+/// player does something. Rests while another page covers it.
 class PositionBuilder extends StatefulWidget {
   const PositionBuilder(this.store, {required this.builder, super.key});
 
@@ -21,12 +21,20 @@ class PositionBuilder extends StatefulWidget {
 class _PositionBuilderState extends State<PositionBuilder>
     with WidgetsBindingObserver {
   Timer? _timer;
+  var _isCovered = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.store.state.addListener(_update);
+  }
+
+  /// Also called when a page covers this one, or goes away. It is built again then.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isCovered = !TickerMode.valuesOf(context).enabled;
     _setTimer();
   }
 
@@ -41,7 +49,7 @@ class _PositionBuilderState extends State<PositionBuilder>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => _update();
 
-  void _update() => setState(_setTimer);
+  void _update() => _isCovered ? _setTimer() : setState(_setTimer);
 
   void _setTimer() {
     final isPlaying = widget.store.state.value?.isPlaying ?? false;
@@ -49,7 +57,7 @@ class _PositionBuilderState extends State<PositionBuilder>
       AppLifecycleState.resumed || AppLifecycleState.inactive || null => true,
       _ => false,
     };
-    if (isPlaying && isVisible) {
+    if (isPlaying && isVisible && !_isCovered) {
       _timer ??= Timer.periodic(
         const Duration(seconds: 1),
         (_) => setState(() {}),

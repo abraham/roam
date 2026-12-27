@@ -1,7 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/download_view.dart';
+import 'package:libroam/model/messages.dart';
+import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/cover.dart';
+import 'package:libroam/ui/loading.dart';
 import 'package:libroam/ui/message.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,24 +25,44 @@ class DownloadsPage extends StatefulWidget {
 }
 
 class _DownloadsPageState extends State<DownloadsPage> {
-  late final _downloads = widget.store.library.openDownloads();
+  late final ValueListenable<Loaded<DownloadsLoaded>> _downloads;
+
+  @override
+  void initState() {
+    super.initState();
+    _downloads = widget.store.library.downloads.open(());
+  }
+
+  @override
+  void dispose() {
+    widget.store.library.downloads.close(());
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Downloads')),
     body: ValueListenableBuilder(
       valueListenable: _downloads,
-      builder: (context, event, _) => switch (event) {
-        // This takes a moment that isn't worth showing.
-        null => const SizedBox.shrink(),
-        final event when event.downloads.isEmpty => SingleChildScrollView(
-          child: Message(
-            Icons.download_done_rounded,
-            'No downloads',
-            event.summary,
+      builder: (context, state, _) => switch (state) {
+        Initial() || Pending() => const Loading('Loading downloads'),
+        Failure() => SingleChildScrollView(
+          child: LoadingFailed(
+            "The downloads couldn't be loaded",
+            onRetry: () => widget.store.retry(
+              () => widget.store.library.downloads.askAgain(()),
+            ),
           ),
         ),
-        final event => ListView.builder(
+        Success(data: final event) when event.downloads.isEmpty =>
+          SingleChildScrollView(
+            child: Message(
+              Icons.download_done_rounded,
+              'No downloads',
+              event.summary,
+            ),
+          ),
+        Success(data: final event) => ListView.builder(
           padding: EdgeInsets.only(
             bottom: MediaQuery.paddingOf(context).bottom + 16,
           ),

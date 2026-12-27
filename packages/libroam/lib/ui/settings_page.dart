@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show appBuildName;
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/remote_data.dart';
@@ -37,7 +38,7 @@ class SettingsPage extends StatelessWidget {
           const _Header('About'),
           const ListTile(
             leading: Icon(Icons.info_outline),
-            title: Text('LibroAM'),
+            title: Text('LibroAM ${appBuildName ?? '(development)'}'),
             subtitle: Text(
               'An open-source, independent app for Libro.fm. It is not '
               'affiliated with, endorsed by, or sponsored by Libro.fm.',
@@ -46,8 +47,11 @@ class SettingsPage extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.description_outlined),
             title: const Text('Open-source licenses'),
-            onTap: () =>
-                showLicensePage(context: context, applicationName: 'LibroAM'),
+            onTap: () => showLicensePage(
+              context: context,
+              applicationName: 'LibroAM',
+              applicationVersion: appBuildName,
+            ),
           ),
         ],
       ),

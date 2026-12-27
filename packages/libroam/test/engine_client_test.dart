@@ -53,14 +53,20 @@ void main() {
       ..send(const OpenLibrary(2))
       ..restart()
       ..send(const OpenLibrary(3));
+    final failed = await next() as CommandFailed;
+    expect((failed.command as OpenLibrary).viewId, 2);
     expect((await next() as LibraryLoaded).viewId, 3);
   });
 
   test('says once when the engine cannot start', () async {
     final (client, next) = start(_cannotStart);
     expect((await next() as EngineFailed).reason, 'test');
-    client.restart();
+    // What waits for it isn't lost silently.
+    client
+      ..restart()
+      ..send(const EditBookmark('a', 'Good'));
     expect((await next() as EngineFailed).reason, 'test');
+    expect((await next() as CommandFailed).command, isA<EditBookmark>());
 
     await expectLater(
       next().timeout(const Duration(milliseconds: 500)),

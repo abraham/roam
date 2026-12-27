@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/download_state.dart';
+import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/ask_for_text.dart';
 import 'package:libroam/ui/confirm.dart';
+import 'package:libroam/ui/loading.dart';
 import 'package:libroam/ui/message.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/time.dart';
@@ -73,8 +76,20 @@ class BookmarksPage extends StatefulWidget {
 }
 
 class _BookmarksPageState extends State<BookmarksPage> {
-  late final _bookmarks = widget.store.bookmarks.open(widget.isbn);
+  late final ValueListenable<Loaded<List<BookmarkView>>> _bookmarks;
   late final _book = widget.store.library.find(widget.isbn);
+
+  @override
+  void initState() {
+    super.initState();
+    _bookmarks = widget.store.bookmarks.books.open(widget.isbn);
+  }
+
+  @override
+  void dispose() {
+    widget.store.bookmarks.books.close(widget.isbn);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -82,16 +97,23 @@ class _BookmarksPageState extends State<BookmarksPage> {
     body: ListenableBuilder(
       listenable: Listenable.merge([_bookmarks, _book]),
       builder: (context, _) => switch (_bookmarks.value) {
-        // This takes a moment that isn't worth showing.
-        null => const SizedBox.shrink(),
-        [] => const SingleChildScrollView(
+        Initial() || Pending() => const Loading('Loading bookmarks'),
+        Failure() => SingleChildScrollView(
+          child: LoadingFailed(
+            "The bookmarks couldn't be loaded",
+            onRetry: () => widget.store.retry(
+              () => widget.store.bookmarks.books.askAgain(widget.isbn),
+            ),
+          ),
+        ),
+        Success(data: []) => const SingleChildScrollView(
           child: Message(
             Icons.bookmark_border_rounded,
             'No bookmarks',
             'Save one while the book plays.',
           ),
         ),
-        final bookmarks => ListView.builder(
+        Success(data: final bookmarks) => ListView.builder(
           padding: EdgeInsets.only(
             bottom: MediaQuery.paddingOf(context).bottom + 16,
           ),
