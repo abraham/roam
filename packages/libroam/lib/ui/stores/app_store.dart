@@ -1,9 +1,15 @@
+import 'dart:async';
+
 import 'package:libroam/jobs/download_jobs.dart';
+import 'package:libroam/jobs/refresh_jobs.dart';
+import 'package:libroam/model/account_state.dart';
+import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/playback/player.dart';
 import 'package:libroam/ui/stores/account_store.dart';
+import 'package:libroam/ui/stores/cover_store.dart';
 import 'package:libroam/ui/stores/library_store.dart';
 import 'package:libroam/ui/stores/playback_store.dart';
 
@@ -17,8 +23,10 @@ final class AppStore {
     this._send, {
     required this.player,
     required this._jobs,
+    required this._refreshJobs,
     required this._restartEngine,
   }) : account = AccountStore(_send),
+       covers = CoverStore(_send),
        library = LibraryStore(_send);
 
   /// How far the player's buttons go, also in `PlaybackService`.
@@ -28,11 +36,16 @@ final class AppStore {
   final void Function(Command) _send;
   final Player player;
   final DownloadJobs _jobs;
+  final RefreshJobs _refreshJobs;
   final void Function() _restartEngine;
 
   final AccountStore account;
+  final CoverStore covers;
   final LibraryStore library;
   final playback = PlaybackStore();
+
+  /// Refreshes that Android waits for.
+  final _waiting = <Completer<bool>>[];
 
   /// Asks for what is shown first.
   void start() {
@@ -43,7 +56,28 @@ final class AppStore {
   void _attach() {
     player.attach(_showPlayback);
     _jobs.attach(_handleJob);
+    _refreshJobs.attach(_refreshInBackground);
   }
+
+  /// Returns whether to try again later.
+  Future<bool> _refreshInBackground() {
+    if (account.account.value is NoAccount) return Future.value(false);
+    final completer = Completer<bool>();
+    _waiting.add(completer);
+    // A new engine refreshes by itself.
+    library.state.value is Failure ? restart() : library.refresh();
+    return completer.future;
+  }
+
+  void _endBackgroundRefresh({required bool retry}) {
+    for (final completer in _waiting) {
+      completer.complete(retry);
+    }
+    _waiting.clear();
+  }
+
+  /// Someone looks at the app again.
+  void resume() => library.refresh(onlyIfStale: true);
 
   void _handleJob(Command command) {
     // Android can start a job long after the engine failed, with nobody there to
@@ -58,6 +92,7 @@ final class AppStore {
   void restart() {
     _restartEngine();
     library.open();
+    covers.retry();
     // The new engine doesn't know what is playing, or about a job that is running.
     _attach();
   }
@@ -72,6 +107,16 @@ final class AppStore {
     _send(PlayBook(isbn));
   }
 
+  void removeDownload(String isbn) {
+    if (playback.state.value?.isbn == isbn) player.stop();
+    _send(RemoveDownload(isbn));
+  }
+
+  void removeAccount() {
+    player.stop();
+    _send(const RemoveAccount());
+  }
+
   void skip(Duration by) {
     final state = playback.state.value;
     if (state == null) return;
@@ -79,9 +124,9 @@ final class AppStore {
     player.seekTo(position.isNegative ? Duration.zero : position);
   }
 
-  void _showPlayback(PlaybackState state) {
+  void _showPlayback(PlaybackState? state) {
     playback.show(state);
-    if (state.hasFailed) return;
+    if (state == null || state.hasFailed) return;
     _send(
       SavePosition(
         state.isbn,
@@ -96,16 +141,38 @@ final class AppStore {
     switch (event) {
       case AccountChanged():
         account.show(event);
+        switch (event.account) {
+          case HasAccount(isSignedIn: true):
+            _refreshJobs.schedule();
+          case NoAccount():
+            _refreshJobs.cancel();
+            covers.clear();
+            _endBackgroundRefresh(retry: false);
+          case HasAccount() || AccountUnknown():
+            _refreshJobs.cancel();
+        }
       case SignInFailed():
         account.failSignIn(event);
       case LibraryLoaded():
         library.show(event);
       case BookChanged():
         library.showBook(event);
+      case BookOpened():
+        library.showDetails(event);
+      case CoverReady():
+        covers.show(event);
       case RefreshStarted():
         library.startRefresh();
       case RefreshEnded():
         library.endRefresh(event);
+        final retry = switch (event.problem) {
+          LoadProblem.unreachable || LoadProblem.failed => true,
+          LoadProblem.signedOut || LoadProblem.refused || null => false,
+        };
+        if (retry) _refreshJobs.retryLater();
+        // There is a network again.
+        if (event.problem == null) covers.retry();
+        _endBackgroundRefresh(retry: retry);
       case DownloadJobNeeded():
         _jobs.schedule();
       case DownloadJobProgress():
@@ -118,6 +185,7 @@ final class AppStore {
         library.fail(event);
         account.reset();
         _jobs.abandon();
+        _endBackgroundRefresh(retry: true);
     }
   }
 }

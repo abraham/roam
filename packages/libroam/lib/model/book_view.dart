@@ -6,6 +6,9 @@ final class BookView {
     required this.isbn,
     required this.title,
     required this.authors,
+    this.coverUrl,
+    this.color,
+    this.progress,
     this.download = const NotDownloaded(),
   });
 
@@ -14,9 +17,20 @@ final class BookView {
 
   /// The names of all authors, or empty if they are unknown.
   final String authors;
+
+  /// What to ask the engine for, to get the file of the cover.
+  final String? coverUrl;
+
+  /// A dark color from the cover, as ARGB. Light text is readable on it. Null
+  /// until the cover was downloaded once.
+  final int? color;
+
+  /// Null if the listener hasn't started the book.
+  final BookProgress? progress;
   final DownloadState download;
 
-  Object get _values => (isbn, title, authors, download);
+  Object get _values =>
+      (isbn, title, authors, coverUrl, color, progress, download);
 
   @override
   bool operator ==(Object other) =>
@@ -24,4 +38,58 @@ final class BookView {
 
   @override
   int get hashCode => _values.hashCode;
+}
+
+/// How far the listener is in a book.
+final class BookProgress {
+  const BookProgress({
+    required this.percent,
+    required this.text,
+    this.isFinished = false,
+  });
+
+  final int percent;
+
+  /// Such as `3 h 12 min left`.
+  final String text;
+  final bool isFinished;
+
+  Object get _values => (percent, text, isFinished);
+
+  @override
+  bool operator ==(Object other) =>
+      other is BookProgress && _values == other._values;
+
+  @override
+  int get hashCode => _values.hashCode;
+}
+
+/// What the page of a book shows in addition to its [BookView]. Everything that
+/// isn't known is null.
+final class BookDetails {
+  const BookDetails({
+    required this.isbn,
+    this.subtitle,
+    this.narrators,
+    this.series,
+    this.length,
+    this.publisher,
+    this.description,
+  });
+
+  final String isbn;
+  final String? subtitle;
+  final String? narrators;
+
+  /// Such as `Mistborn, book 1`.
+  final String? series;
+
+  /// Such as `10 h 31 min`.
+  final String? length;
+
+  /// Such as `Macmillan Audio, 2008`.
+  final String? publisher;
+
+  /// Without markup. Paragraphs are separated by empty lines.
+  final String? description;
 }

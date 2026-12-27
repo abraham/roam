@@ -22,15 +22,21 @@ final class AccountStore {
     _send(SignIn(email, password));
   }
 
+  void signOut() => _send(const SignOut());
+
   void show(AccountChanged event) {
     _account.value = event.account;
+    // Whatever went wrong before was about the account that is gone.
+    if (event.account is NoAccount) reset();
     if (event.account case HasAccount(isSignedIn: true)
         when _signIn.value is Pending) {
       _signIn.value = const Success(null);
     }
   }
 
-  void failSignIn(SignInFailed event) => _signIn.value = Failure(event.problem);
+  void failSignIn(SignInFailed event) {
+    if (_signIn.value is Pending) _signIn.value = Failure(event.problem);
+  }
 
   /// Nothing will answer anymore.
   void reset() => _signIn.value = const Initial();

@@ -1,13 +1,17 @@
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/remote_data.dart';
+import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/book_row.dart';
+import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/message.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/settings_page.dart';
 import 'package:libroam/ui/sign_in_form.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/stores/library_store.dart';
+import 'package:libroam/ui/theme.dart';
+import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The home page.
@@ -18,18 +22,6 @@ class LibraryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Library'),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.settings_outlined),
-          tooltip: 'Settings',
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (context) => const SettingsPage()),
-          ),
-        ),
-      ],
-    ),
     body: SafeArea(
       top: false,
       bottom: false,
@@ -39,26 +31,53 @@ class LibraryPage extends StatelessWidget {
           store.library.state,
           store.library.refreshState,
         ]),
-        builder: (context, _) =>
-            switch ((store.library.state.value, store.account.account.value)) {
-              (Failure(:final error), _) => Message(
-                Icons.error_outline,
-                'LibroAM stopped working',
-                'Restart it to see your library. (${error.reason})',
-                action: FilledButton(
-                  onPressed: store.restart,
-                  child: const Text('Restart'),
-                ),
+        builder: (context, _) => RefreshIndicator(
+          onRefresh: store.library.refreshNow,
+          notificationPredicate: (notification) =>
+              store.account.account.value is HasAccount &&
+              notification.depth == 0,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverAppBar.medium(
+                title: const Text('Library'),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.settings_outlined),
+                    tooltip: 'Settings',
+                    onPressed: () => openSettings(context, store),
+                  ),
+                ],
               ),
-              (_, NoAccount()) => SignInForm(store.account),
-              (Success(data: []), HasAccount()) => _empty(context),
-              (Success(:final data), HasAccount()) => _books(context, data),
-              (Initial() || Pending() || Success(), _) => const _Loading(),
-            },
+              ..._content(context),
+            ],
+          ),
+        ),
       ),
     ),
     bottomNavigationBar: PlayerBar(store),
   );
+
+  List<Widget> _content(BuildContext context) =>
+      switch ((store.library.state.value, store.account.account.value)) {
+        (Failure(:final error), _) => [
+          _Whole(
+            Message(
+              Icons.error_outline,
+              'LibroAM stopped working',
+              'Restart it to see your library. (${error.reason})',
+              action: FilledButton(
+                onPressed: store.restart,
+                child: const Text('Restart'),
+              ),
+            ),
+          ),
+        ],
+        (_, NoAccount()) => [_Whole(SignInForm(store.account))],
+        (Success(data: []), HasAccount()) => [_Whole(_empty(context))],
+        (Success(:final data), HasAccount()) => _books(context, data),
+        (Initial() || Pending() || Success(), _) => const [_Whole(_Loading())],
+      };
 
   /// A login can also be rejected by something else than refreshing.
   RefreshState get _refreshState => switch (store.account.account.value) {
@@ -82,43 +101,46 @@ class LibraryPage extends StatelessWidget {
     ),
   };
 
-  Widget _books(BuildContext context, List<String> isbns) => CustomScrollView(
-    slivers: [
-      if (_refreshState case Failure(:final error))
-        SliverToBoxAdapter(
-          child: _Banner(_describe(error), action: _action(context, error)),
-        ),
-      SliverPadding(
-        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-        sliver: SliverList.builder(
-          itemCount: isbns.length,
-          itemBuilder: (context, index) => BookRow(
-            store.library.book(isbns[index]),
-            key: ValueKey(isbns[index]),
-            onPlay: store.play,
-            onDownload: store.library.download,
-          ),
+  List<Widget> _books(BuildContext context, List<String> isbns) => [
+    if (_refreshState case Failure(:final error))
+      SliverToBoxAdapter(
+        child: _Banner(_describe(error), action: _action(context, error)),
+      ),
+    SliverToBoxAdapter(child: _Continue(store)),
+    SliverPadding(
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+      sliver: SliverList.builder(
+        itemCount: isbns.length,
+        itemBuilder: (context, index) => BookRow(
+          store,
+          store.library.book(isbns[index]),
+          key: ValueKey(isbns[index]),
         ),
       ),
-    ],
-  );
+    ),
+  ];
 
-  static String _describe(LoadProblem problem) => switch (problem) {
-    LoadProblem.unreachable => "Libro.fm can't be reached.",
-    LoadProblem.signedOut => 'You are signed out of Libro.fm.',
-    LoadProblem.refused =>
-      "Libro.fm doesn't accept this version of LibroAM. Look for an update.",
-    LoadProblem.failed => "The library couldn't be updated.",
-  };
+  String _describe(LoadProblem problem) {
+    final updatedAt = store.library.updatedAt.value;
+    return [
+      switch (problem) {
+        LoadProblem.unreachable => "Libro.fm can't be reached.",
+        LoadProblem.signedOut =>
+          'You are signed out of Libro.fm. Your library is not updated.',
+        LoadProblem.refused =>
+          "Libro.fm doesn't accept this version of LibroAM. Look for an "
+              'update.',
+        LoadProblem.failed => "The library couldn't be updated.",
+      },
+      if (updatedAt != null)
+        'Last updated ${formatAgo(DateTime.now().difference(updatedAt))}.',
+    ].join(' ');
+  }
 
   Widget _action(BuildContext context, LoadProblem problem) =>
       switch (problem) {
         LoadProblem.signedOut => TextButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (context) => SignInPage(store.account),
-            ),
-          ),
+          onPressed: () => openSignIn(Navigator.of(context), store),
           child: const Text('Sign back in'),
         ),
         _ => TextButton(
@@ -126,6 +148,17 @@ class LibraryPage extends StatelessWidget {
           child: const Text('Try again'),
         ),
       };
+}
+
+/// Something that takes the whole page.
+class _Whole extends StatelessWidget {
+  const _Whole(this.child);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      SliverFillRemaining(hasScrollBody: false, child: child);
 }
 
 class _Loading extends StatelessWidget {
@@ -143,18 +176,100 @@ class _Banner extends StatelessWidget {
   final Widget action;
 
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) => _Card(
     color: Theme.of(context).colorScheme.surfaceContainerHigh,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(liveRegion: true, child: Text(text)),
-          action,
+          Align(alignment: AlignmentDirectional.centerEnd, child: action),
         ],
       ),
+    ),
+  );
+}
+
+/// The book to continue with, until something is played.
+class _Continue extends StatelessWidget {
+  const _Continue(this.store);
+
+  final AppStore store;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      store.library.lastPlayed,
+      store.playback.state,
+    ]),
+    builder: (context, _) {
+      final isbn = store.library.lastPlayed.value;
+      final book = isbn == null ? null : store.library.find(isbn);
+      if (book == null || store.playback.state.value != null) {
+        return const SizedBox.shrink();
+      }
+      return ValueListenableBuilder(
+        valueListenable: book,
+        builder: (context, book, _) {
+          final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
+          return _Card(
+            color: switch (book.color) {
+              final color? => Color(color),
+              null => colors.surfaceContainerHigh,
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                spacing: 16,
+                children: [
+                  Cover(store.covers, book, size: 96),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          book.title,
+                          style: textTheme.titleMediumEmphasized,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (book.progress case final progress?)
+                          Text(progress.text, style: textTheme.bodySmall),
+                        const SizedBox(height: 4),
+                        FilledButton.icon(
+                          onPressed: () => store.play(book.isbn),
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: const Text('Continue'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.color, required this.child});
+
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(pageMargin, 4, pageMargin, 12),
+    child: Material(
+      color: color,
+      borderRadius: BorderRadius.circular(28),
+      clipBehavior: Clip.antiAlias,
+      child: child,
     ),
   );
 }

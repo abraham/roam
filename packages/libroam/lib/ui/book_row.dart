@@ -1,90 +1,104 @@
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
-import 'package:libroam/model/download_state.dart';
+import 'package:libroam/ui/book_actions.dart';
+import 'package:libroam/ui/book_page.dart';
+import 'package:libroam/ui/cover.dart';
+import 'package:libroam/ui/stores/app_store.dart';
+import 'package:libroam/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// A book in the library. Opens its page.
 class BookRow extends StatelessWidget {
-  const BookRow(
-    this.book, {
-    required this.onPlay,
-    required this.onDownload,
-    super.key,
-  });
+  const BookRow(this.store, this.book, {super.key});
 
+  final AppStore store;
   final ValueListenable<BookView> book;
-  final void Function(String isbn) onPlay;
-  final void Function(String isbn) onDownload;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: book,
-    builder: (context, book, _) {
-      final BookView(:isbn, :title, :authors, :download) = book;
-      void play() => onPlay(isbn);
-      void startDownload() => onDownload(isbn);
-      return ListTile(
-        title: Text(title),
-        subtitle: Text(
-          [if (authors.isNotEmpty) authors, ?_describe(download)].join('\n'),
+    builder: (context, book, _) => Row(
+      children: [
+        Expanded(
+          child: MergeSemantics(
+            child: InkWell(
+              onTap: () => openBook(context, store, this.book),
+              borderRadius: const BorderRadius.horizontal(
+                right: Radius.circular(20),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(pageMargin, 8, 8, 8),
+                child: Row(
+                  spacing: 16,
+                  children: [
+                    Cover(
+                      store.covers,
+                      book,
+                      size: 72,
+                      heroTag: coverTag(book.isbn),
+                    ),
+                    Expanded(child: _text(context, book)),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
-        onTap: download is Downloaded ? play : null,
-        trailing: switch (download) {
-          NotDownloaded() => IconButton(
-            icon: const Icon(Icons.download),
-            tooltip: 'Download $title',
-            onPressed: startDownload,
-          ),
-          DownloadFailed() => IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Download $title again',
-            onPressed: startDownload,
-          ),
-          Downloaded() => IconButton(
-            icon: const Icon(Icons.play_arrow),
-            tooltip: 'Play $title',
-            onPressed: play,
-          ),
-          DownloadWaiting() => const _Progress(null),
-          Downloading(:final percent) => _Progress(percent),
-        },
-      );
-    },
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: BookButton(store, book),
+        ),
+      ],
+    ),
   );
 
-  static String? _describe(DownloadState download) => switch (download) {
-    NotDownloaded() || Downloaded() => null,
-    DownloadWaiting() => 'Waiting to download',
-    Downloading(:final percent) => 'Downloading, $percent%',
-    DownloadFailed(:final problem) => switch (problem) {
-      DownloadProblem.signedOut => 'Sign in to download this book',
-      DownloadProblem.noM4b => "This book can't be downloaded by LibroAM yet",
-      DownloadProblem.noSpace => 'Not enough space to download this book',
-      DownloadProblem.failed => 'The download failed',
-    },
-  };
+  Widget _text(BuildContext context, BookView book) {
+    final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
+    final BookView(:title, :authors, :progress, :download) = book;
+    final status = describeDownload(download) ?? progress?.text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: textTheme.titleMedium,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (authors.isNotEmpty)
+          Text(
+            authors,
+            style: textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        if (status != null)
+          Text(
+            status,
+            style: textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        if (progress != null && !progress.isFinished)
+          ListeningProgress(progress),
+      ],
+    );
+  }
 }
 
-/// As large as a button. The text of the row says the same to screen readers.
-class _Progress extends StatelessWidget {
-  const _Progress(this.percent);
+/// How far the listener is, as a line. There is always text that says the same.
+class ListeningProgress extends StatelessWidget {
+  const ListeningProgress(this.progress, {super.key});
 
-  final int? percent;
+  final BookProgress progress;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: SizedBox.square(
-      dimension: 48,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: CircularProgressIndicator(
-          strokeWidth: 3,
-          // One that spins would redraw for as long as there is no network.
-          value: (percent ?? 0) / 100,
-          backgroundColor: Theme.of(context)
-              .colorScheme
-              .surfaceContainerHighest,
-        ),
-      ),
+    child: Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: LinearProgressIndicator(value: progress.percent / 100),
     ),
   );
 }

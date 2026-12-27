@@ -16,6 +16,14 @@ android {
 
     defaultConfig {
         applicationId = "dev.abraham.libroam"
+        // Its made-up library must not get into the data of the real app.
+        val target = project.findProperty("target")?.toString().orEmpty()
+        if (target.endsWith("fake_main.dart")) {
+            applicationIdSuffix = ".fake"
+            manifestPlaceholders["label"] = "LibroAM fake"
+        } else {
+            manifestPlaceholders["label"] = "LibroAM"
+        }
         // Android 14, the oldest version that still receives security patches. Check
         // https://source.android.com/docs/security/bulletin before each release.
         minSdk = 34
@@ -51,4 +59,5 @@ dependencies {
     val media3 = "1.11.2"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-session:$media3")
+    implementation("androidx.work:work-runtime:2.12.0")
 }

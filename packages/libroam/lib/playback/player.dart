@@ -6,13 +6,17 @@ import 'package:libroam/model/playback.dart';
 /// Plays one book at a time, also while the app isn't on the screen.
 abstract interface class Player {
   /// Has to be called first. [onState] gets what is playing already, every
-  /// change, and the position every few seconds.
-  void attach(void Function(PlaybackState) onState);
+  /// change, and the position every few seconds. Null means that there is no book
+  /// anymore.
+  void attach(void Function(PlaybackState?) onState);
 
   void play(PlaybackItem item);
   void resume();
   void pause();
   void seekTo(Duration position);
+
+  /// Lets go of the book, such as before its file is deleted.
+  void stop();
 }
 
 /// Controls `PlaybackService`, through `PlayerChannel`.
@@ -20,7 +24,7 @@ final class AndroidPlayer implements Player {
   static const _channel = MethodChannel('dev.abraham.libroam/player');
 
   @override
-  void attach(void Function(PlaybackState) onState) {
+  void attach(void Function(PlaybackState?) onState) {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'state') onState(_state(call.arguments));
     });
@@ -48,8 +52,12 @@ final class AndroidPlayer implements Player {
   void seekTo(Duration position) =>
       unawaited(_channel.invokeMethod<void>('seekTo', position.inMilliseconds));
 
-  static PlaybackState _state(Object? arguments) {
-    final state = arguments! as Map<Object?, Object?>;
+  @override
+  void stop() => unawaited(_channel.invokeMethod<void>('stop'));
+
+  static PlaybackState? _state(Object? arguments) {
+    final state = arguments as Map<Object?, Object?>?;
+    if (state == null) return null;
     return PlaybackState(
       isbn: state['isbn']! as String,
       title: state['title']! as String,

@@ -9,5 +9,5 @@ final class PlaybackStore {
   /// Null until a book is played.
   ValueListenable<PlaybackState?> get state => _state;
 
-  void show(PlaybackState state) => _state.value = state;
+  void show(PlaybackState? state) => _state.value = state;
 }

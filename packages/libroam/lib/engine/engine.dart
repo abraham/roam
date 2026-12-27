@@ -3,58 +3,83 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:libroam/engine/accounts/accounts.dart';
+import 'package:libroam/engine/artwork/artwork.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/downloads/downloads.dart';
 import 'package:libroam/engine/library/library.dart';
 import 'package:libroam/engine/progress/progress.dart';
+import 'package:libroam/engine/report.dart';
+import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/messages.dart';
 
-/// Passes each command to the domain that handles it.
+/// Passes each command to the domain that handles it, and does what takes several
+/// of them.
 final class Engine {
-  /// Keeps audio in [folder]. Uses [dio] for Libro.fm, and [fileDio] for files on
-  /// other servers.
+  /// Keeps audio and its covers in [folder], and other covers in [coverCache].
+  /// Uses [dio] for Libro.fm, and [fileDio] for files on other servers.
   Engine(
-    void Function(EngineEvent) emit, {
-    required AppDatabase database,
+    this._emit, {
+    required this._database,
     required TokenStore tokens,
     required Dio dio,
     required Dio fileDio,
     required Directory folder,
+    required Directory coverCache,
   }) {
     _accounts = Accounts(
-      emit,
-      database: database,
+      _emit,
+      database: _database,
       tokens: tokens,
       dio: dio,
       onSignedIn: () {
-        _downloads.continueSignedIn();
+        _downloads.resume();
         _library.resend();
         unawaited(_library.refresh());
       },
+      onSignedOut: () {
+        _downloads.pause();
+        _library
+          ..cancelRefresh()
+          ..resend();
+      },
+    );
+    _artwork = Artwork(
+      _emit,
+      database: _database,
+      dio: fileDio,
+      cache: coverCache,
+      kept: Directory('${folder.path}/covers'),
+      onColor: (isbn) => _library.update(isbn),
     );
     _downloads = Downloads(
-      emit,
-      database: database,
+      _emit,
+      database: _database,
       accounts: _accounts,
       dio: fileDio,
       folder: folder,
       onChanged: (isbn) => _library.update(isbn),
+      onDownloaded: _artwork.keep,
+      onRemoved: _artwork.release,
     );
     _library = Library(
-      emit,
-      database: database,
+      _emit,
+      database: _database,
       accounts: _accounts,
       percentOf: _downloads.percentOf,
     );
     _progress = Progress(
-      emit,
-      database: database,
+      _emit,
+      database: _database,
       folder: folder,
       onChanged: _library.update,
+      onMissing: _library.resend,
     );
   }
 
+  final void Function(EngineEvent) _emit;
+  final AppDatabase _database;
   late final Accounts _accounts;
+  late final Artwork _artwork;
   late final Library _library;
   late final Downloads _downloads;
   late final Progress _progress;
@@ -63,18 +88,45 @@ final class Engine {
     _accounts.start();
     unawaited(_library.refresh());
     _downloads.start();
+    unawaited(_artwork.open());
+  }
+
+  Future<void> _removeAccount() async {
+    // Also stops whatever still waits for an answer from writing it.
+    await _accounts.signOut();
+    _database.deleteAccount();
+    _emit(const AccountChanged(NoAccount()));
+    _library.resend();
+    try {
+      await _downloads.clear();
+      await _artwork.clear();
+    } on FileSystemException catch (error, stack) {
+      report(error, stack);
+    }
   }
 
   void handle(Command command) {
     switch (command) {
       case OpenLibrary(:final viewId):
         _library.open(viewId);
-      case RefreshLibrary():
-        unawaited(_library.refresh());
+      case RefreshLibrary(:final onlyIfStale):
+        unawaited(_library.refresh(onlyIfStale: onlyIfStale));
+      case OpenBook(:final isbn):
+        _library.openBook(isbn);
+      case WantCovers():
+        _artwork.want(command);
       case SignIn(:final email, :final password):
         unawaited(_accounts.signIn(email, password));
+      case SignOut():
+        unawaited(_accounts.signOut());
+      case RemoveAccount():
+        unawaited(_removeAccount());
       case DownloadBook(:final isbn):
         _downloads.add(isbn);
+      case RemoveDownload(:final isbn):
+        _downloads.remove(isbn);
+        // It can have been the last played one, or only shown for its download.
+        _library.resend();
       case DownloadJobStarted(:final jobId):
         _downloads.startJob(jobId);
       case DownloadJobStopped(:final jobId):

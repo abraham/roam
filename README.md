@@ -4,8 +4,8 @@ An open-source, independent Android client for [Libro.fm](https://libro.fm),
 made with Flutter. LibroAM is not affiliated with, endorsed by, or sponsored by
 Libro.fm.
 
-The app can sign in, list your books, download them, and play them offline. It doesn't
-sync your progress with Libro.fm yet. [PLAN.md](PLAN.md) describes what is planned, and
+The app can sign in, show your library, download books, and play them offline. It
+doesn't sync your progress with Libro.fm yet. [PLAN.md](PLAN.md) describes what is planned, and
 [docs/architecture.md](docs/architecture.md) how the code is organized.
 
 ## Packages
@@ -29,12 +29,15 @@ flutter analyze
 (cd packages/libroam && flutter run)   # needs a device with Android 14 or later
 ```
 
-To try the app without an account, run it with a made-up Libro.fm. Sign in with any
-email and the password `password`:
+To try the app without an account, run it with a made-up Libro.fm. It installs as
+`LibroAM fake`, next to the real one:
 
 ```sh
 (cd packages/libroam && flutter run -t tool/fake_main.dart)
 ```
+
+To measure how fast it is, connect a phone and run `tool/fling.sh` and
+`tool/cold_start.sh` in `packages/libroam`.
 
 After changing a `uses:` line in a workflow, run
 [`gh actions-lock`](https://github.com/github/gh-actions-lock).

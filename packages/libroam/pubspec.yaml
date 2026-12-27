@@ -11,10 +11,13 @@ resolution: workspace
 
 dependencies:
   collection: ^1.19.1
+  crypto: ^3.0.8
   dio: ^5.11.1
   flutter:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
+  html: ^0.15.8
+  image: ^4.15.1
   librofm: ^0.1.0
   material_ui: ^1.1.0
   path_provider: ^2.1.7

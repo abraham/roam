@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Fills a page that has nothing else to show. Screen readers announce it.
+///
+/// Has to be in something that scrolls, since large text can need more than the
+/// height of the screen.
 class Message extends StatelessWidget {
   const Message(this.icon, this.title, this.text, {this.action, super.key});
 
@@ -13,10 +16,10 @@ class Message extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
     return Center(
-      // Large text can need more than the height of the screen.
-      child: SingleChildScrollView(
+      child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           spacing: 16,
           children: [
             Icon(icon, size: 48, color: colors.primary),

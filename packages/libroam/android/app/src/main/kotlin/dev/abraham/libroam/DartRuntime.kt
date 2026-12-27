@@ -17,6 +17,9 @@ object DartRuntime {
     lateinit var downloads: DownloadChannel
         private set
 
+    lateinit var refreshes: RefreshChannel
+        private set
+
     /** Starts Dart if nothing did yet. */
     fun start(context: Context): FlutterEngine {
         engine?.let { return it }
@@ -26,6 +29,7 @@ object DartRuntime {
         val messenger = created.dartExecutor.binaryMessenger
         PlayerChannel(app, messenger)
         downloads = DownloadChannel(app, messenger)
+        refreshes = RefreshChannel(app, messenger)
         created.dartExecutor.executeDartEntrypoint(
             DartExecutor.DartEntrypoint.createDefault(),
         )

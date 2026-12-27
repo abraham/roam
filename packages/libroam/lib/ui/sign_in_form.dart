@@ -4,6 +4,7 @@ import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/stores/account_store.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Has to be in something that scrolls, since the keyboard takes a lot of space.
 class SignInForm extends StatefulWidget {
   const SignInForm(this.store, {super.key});
 
@@ -40,7 +41,7 @@ class _SignInFormState extends State<SignInForm> {
     builder: (context, state, _) {
       final isPending = state is Pending;
       return Center(
-        child: SingleChildScrollView(
+        child: Padding(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
@@ -146,6 +147,6 @@ class _SignInPageState extends State<SignInPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Sign in')),
-    body: SignInForm(widget.store),
+    body: SingleChildScrollView(child: SignInForm(widget.store)),
   );
 }
