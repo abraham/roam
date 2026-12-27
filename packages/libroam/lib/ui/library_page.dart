@@ -1,10 +1,14 @@
+import 'dart:math';
+
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/remote_data.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/book_row.dart';
-import 'package:libroam/ui/cover.dart';
+import 'package:libroam/ui/book_tile.dart';
+import 'package:libroam/ui/continue_card.dart';
 import 'package:libroam/ui/message.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/search_page.dart';
@@ -120,8 +124,15 @@ class LibraryPage extends StatelessWidget {
           child: _Banner(_describe(error), action: _action(context, error)),
         ),
       SliverToBoxAdapter(child: _Filters(store.library)),
+      if (!isFiltered) ...[
+        SliverToBoxAdapter(child: ContinueCard(store)),
+        SliverToBoxAdapter(child: _InProgress(store)),
+      ],
       SliverToBoxAdapter(
-        child: isFiltered ? BookCount(isbns.length) : _Continue(store),
+        child: _Header(
+          store,
+          isFiltered ? BookCount(isbns.length) : const _Title('All books'),
+        ),
       ),
       if (isbns.isEmpty)
         _Whole(
@@ -138,16 +149,9 @@ class LibraryPage extends StatelessWidget {
       else
         SliverPadding(
           padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom,
+            bottom: MediaQuery.paddingOf(context).bottom + 16,
           ),
-          sliver: SliverList.builder(
-            itemCount: isbns.length,
-            itemBuilder: (context, index) => BookRow(
-              store,
-              store.library.book(isbns[index]),
-              key: ValueKey(isbns[index]),
-            ),
-          ),
+          sliver: _Grid(store, isbns),
         ),
     ];
   }
@@ -195,7 +199,7 @@ class _Filters extends StatelessWidget {
     final (:isDownloaded, :reading) = library.filter.value;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 4),
+      padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
       child: Row(
         spacing: 8,
         children: [
@@ -265,68 +269,188 @@ class _Banner extends StatelessWidget {
   );
 }
 
-/// The book to continue with, until something is played.
-class _Continue extends StatelessWidget {
-  const _Continue(this.store);
+/// The books by their covers. With large text, there is no space for that below a cover,
+/// so it is a list.
+class _Grid extends StatelessWidget {
+  const _Grid(this.store, this.isbns);
+
+  final AppStore store;
+  final List<String> isbns;
+
+  static const _space = 12.0;
+
+  @override
+  Widget build(BuildContext context) {
+    if (textScaleOf(context) > 1.5) {
+      return SliverList.builder(
+        itemCount: isbns.length,
+        itemBuilder: (context, index) => BookRow(
+          store,
+          store.library.book(isbns[index]),
+          key: ValueKey(isbns[index]),
+        ),
+      );
+    }
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: pageMargin),
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.crossAxisExtent;
+          // Three on a phone, and larger ones where there is more space.
+          final wanted = width < 600 ? 100.0 : 144.0;
+          final columns = max(2, (width + _space) ~/ (wanted + _space));
+          final size = (width - _space * (columns - 1)) / columns;
+          return SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: _space,
+              mainAxisSpacing: 16,
+              mainAxisExtent: BookTile.heightOf(context, size),
+            ),
+            itemCount: isbns.length,
+            itemBuilder: (context, index) => BookTile(
+              store,
+              store.library.book(isbns[index]),
+              size: size,
+              key: ValueKey(isbns[index]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The books that the listener is likely to want, next to each other.
+class _InProgress extends StatelessWidget {
+  const _InProgress(this.store);
 
   final AppStore store;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
+      store.library.inProgress,
       store.library.lastPlayed,
       store.playback.state,
     ]),
     builder: (context, _) {
-      final isbn = store.library.lastPlayed.value;
-      final book = isbn == null ? null : store.library.find(isbn);
-      if (book == null || store.playback.state.value != null) {
-        return const SizedBox.shrink();
-      }
-      return ValueListenableBuilder(
-        valueListenable: book,
-        builder: (context, book, _) {
-          final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
-          return _Card(
-            color: switch (book.color) {
-              final color? => Color(color),
-              null => colors.surfaceContainerHigh,
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                spacing: 16,
-                children: [
-                  Cover(store.covers, book, size: 96),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 4,
-                      children: [
-                        Text(
-                          book.title,
-                          style: textTheme.titleMediumEmphasized,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (book.progress case final progress?)
-                          Text(progress.text, style: textTheme.bodySmall),
-                        const SizedBox(height: 4),
-                        FilledButton.icon(
-                          onPressed: () => store.play(book.isbn),
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: const Text('Continue'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+      // That one is right above.
+      final shown = ContinueCard.isbnOf(store);
+      final isbns = [
+        for (final isbn in store.library.inProgress.value)
+          if (isbn != shown && store.library.find(isbn) != null) isbn,
+      ];
+      if (isbns.isEmpty) return const SizedBox.shrink();
+      final size = (112 * textScaleOf(context)).clamp(112.0, 176.0);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: pageMargin),
+              child: _Title('In progress'),
+            ),
+            SizedBox(
+              height: BookTile.heightOf(context, size),
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: pageMargin),
+                itemCount: isbns.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, index) => BookTile(
+                  store,
+                  store.library.find(isbns[index])!,
+                  size: size,
+                  showsStatus: true,
+                  // The same book is also in the grid.
+                  heroTag: 'progress-${isbns[index]}',
+                  key: ValueKey(isbns[index]),
+                ),
               ),
             ),
-          );
-        },
+          ],
+        ),
       );
     },
+  );
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text(text, style: Theme.of(context).textTheme.titleMediumEmphasized),
+  );
+}
+
+/// What the grid below has, and its order.
+class _Header extends StatelessWidget {
+  const _Header(this.store, this.title);
+
+  final AppStore store;
+  final Widget title;
+
+  static String _describe(LibrarySort sort) => switch (sort) {
+    LibrarySort.newest => 'Newest',
+    LibrarySort.title => 'Title',
+    LibrarySort.author => 'Author',
+    LibrarySort.recentlyPlayed => 'Recently played',
+  };
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(pageMargin, 0, 4, 4),
+    child: ValueListenableBuilder(
+      valueListenable: store.settings,
+      builder: (context, settings, _) => Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          // As wide as there is space, so the button is at the end.
+          const SizedBox(width: double.infinity),
+          title,
+          PopupMenuButton<LibrarySort>(
+            tooltip: 'Sort books',
+            initialValue: settings.sort,
+            onSelected: (sort) =>
+                store.changeSettings(store.settings.value.copyWith(sort: sort)),
+            itemBuilder: (context) => [
+              for (final sort in LibrarySort.values)
+                CheckedPopupMenuItem(
+                  value: sort,
+                  checked: sort == settings.sort,
+                  child: Text(_describe(sort)),
+                ),
+            ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    const Icon(Icons.sort_rounded, size: 20),
+                    Text(
+                      _describe(settings.sort),
+                      semanticsLabel:
+                          'Sorted by ${_describe(settings.sort).toLowerCase()}',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }
 

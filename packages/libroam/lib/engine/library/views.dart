@@ -21,7 +21,7 @@ BookView bookView(StoredBook book, {required int? percent}) => BookView(
   searchText: _searchText(book),
   coverUrl: book.coverUrl,
   color: book.color,
-  progress: _progress(book),
+  progress: progressView(book),
   download: switch (book.download) {
     null => const NotDownloaded(),
     final download => switch (download.status) {
@@ -48,7 +48,7 @@ String _searchText(StoredBook book) => {
   for (final author in book.authors) groupKey(GroupKind.author, author),
 }.join(' ');
 
-BookProgress? _progress(StoredBook book) {
+BookProgress? progressView(StoredBook book) {
   final progress = book.progress;
   if (progress == null) return null;
   if (progress.isFinished) {

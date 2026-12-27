@@ -446,7 +446,11 @@ void main() {
 
       expect(loaded().lastPlayed, isNull);
       device
-        ..listen(isbn, const Duration(minutes: 5))
+        ..listen(
+          isbn,
+          const Duration(minutes: 5),
+          time: DateTime.now().subtract(const Duration(minutes: 1)),
+        )
         ..listen(otherIsbn, const Duration(minutes: 5));
       expect(device.book(isbn).progress?.text, '10 min left');
       expect(loaded().lastPlayed, otherIsbn);
@@ -590,7 +594,11 @@ void main() {
       await device.download(isbn);
       await device.download(otherIsbn);
       device
-        ..listen(isbn, minutes5)
+        ..listen(
+          isbn,
+          minutes5,
+          time: DateTime.now().subtract(const Duration(minutes: 1)),
+        )
         ..listen(otherIsbn, minutes5);
       // Everything, as when the app is opened.
       device.engine.handle(const OpenLibrary(1));
@@ -643,17 +651,89 @@ void main() {
       expect(change.lastPlayed, isbn);
     });
 
-    test('what to continue with after removing a download', () async {
-      final before = device.events.length;
+    test('the order when the listener chooses another', () async {
+      device.libroFm.books[0]['title'] = 'Zoo';
+      await device.refresh();
+      final third = FakeLibroFm.isbn(3);
+      const byTitle = Settings(sort: LibrarySort.title);
+      final [change] = await changesOf(
+        () => device.engine.handle(const ChangeSettings(byTitle)),
+      );
+      expect(change.books, isEmpty);
+      expect(change.isbns, [otherIsbn, third, isbn]);
+
+      device.restart();
+      expect(device.books.map((book) => book.isbn), [otherIsbn, third, isbn]);
+    });
+
+    test('what is played first of those in progress', () async {
+      final third = FakeLibroFm.isbn(3);
+      LibraryLoaded open() {
+        final before = device.events.length;
+        device.engine.handle(const OpenLibrary(1));
+        return device.events.skip(before).whereType<LibraryLoaded>().single;
+      }
+
+      expect(open().inProgress, [otherIsbn, isbn]);
+      final [change] = await changesOf(
+        () => device
+          ..listen(isbn, const Duration(minutes: 6))
+          // Only that book again.
+          ..listen(isbn, const Duration(minutes: 7)),
+      );
+      expect(change.inProgress, [isbn, otherIsbn]);
+
+      // Also one that isn't downloaded, but it can't be continued.
+      device.libroFm.listenElsewhere(
+        third,
+        at: DateTime.now().add(const Duration(minutes: 1)),
+        track: 1,
+      );
+      final [elsewhere] = await changesOf(device.refresh);
+      expect(elsewhere.inProgress, [third, isbn, otherIsbn]);
+      expect(elsewhere.lastPlayed, isbn);
+
+      // The same one as before, but it isn't first anymore.
+      final [again] = await changesOf(
+        () => device.listen(
+          isbn,
+          const Duration(minutes: 8),
+          time: DateTime.now().add(const Duration(minutes: 2)),
+        ),
+      );
+      expect(again.inProgress, [isbn, third, otherIsbn]);
+
+      final [finished] = await changesOf(
+        () => device.listen(isbn, const Duration(minutes: 15)),
+      );
+      expect(finished.inProgress, [third, otherIsbn]);
+      expect(finished.lastPlayed, otherIsbn);
+    });
+
+    test('a book without its download, and what to continue with', () async {
       final [change] = await changesOf(
         () => device.engine.handle(RemoveDownload(otherIsbn)),
       );
-      // The book came already.
-      final books = device.events.skip(before).whereType<BookChanged>();
-      expect(books.last.book.download, isA<NotDownloaded>());
-      expect(change.books, isEmpty);
+      expect(isbnsOf(change), [otherIsbn]);
+      expect(change.books.single.download, isA<NotDownloaded>());
       expect(change.isbns, isNull);
       expect(change.lastPlayed, isbn);
+    });
+
+    test('what to continue with after a download', () async {
+      final third = FakeLibroFm.isbn(3);
+      device.libroFm.listenElsewhere(
+        third,
+        at: DateTime.now().add(const Duration(minutes: 1)),
+        track: 1,
+      );
+      await device.refresh();
+      expect(device.offered, otherIsbn);
+      final before = device.events.length;
+      await device.download(third);
+      // Not counting what the test asked for.
+      final changes = device.events.skip(before).whereType<LibraryChanged>();
+      expect(changes.last.lastPlayed, third);
     });
 
     test('the order without a book that is gone', () async {

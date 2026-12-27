@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/ui/confirm.dart';
+import 'package:libroam/ui/sheet.dart';
 import 'package:libroam/ui/sign_in_form.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,6 +50,84 @@ Future<void> confirmRemoveDownload(
     action: 'Remove',
   );
   if (isSure) store.removeDownload(isbn);
+}
+
+/// The most useful thing to do with a book.
+({IconData icon, String label, VoidCallback run}) mainAction(
+  BuildContext context,
+  AppStore store,
+  BookView book,
+) {
+  final BookView(:isbn, :download, :reading) = book;
+  return switch (download) {
+    NotDownloaded() => (
+      icon: Icons.download_rounded,
+      label: 'Download',
+      run: () => startDownload(context, store, isbn),
+    ),
+    DownloadFailed() => (
+      icon: Icons.refresh_rounded,
+      label: 'Download again',
+      run: () => startDownload(context, store, isbn),
+    ),
+    DownloadWaiting() || Downloading() => (
+      icon: Icons.close_rounded,
+      label: 'Cancel download',
+      run: () => store.removeDownload(isbn),
+    ),
+    Downloaded() => (
+      icon: Icons.play_arrow_rounded,
+      label: reading == Reading.inProgress ? 'Resume' : 'Play',
+      run: () => store.play(isbn),
+    ),
+  };
+}
+
+/// The same as on the page of a book, without opening it.
+void openActions(
+  BuildContext context,
+  AppStore store,
+  ValueListenable<BookView> book,
+) {
+  // The book can be gone from where it was by the time that something is chosen.
+  final page = Navigator.of(context).context;
+  openSheet(
+    context,
+    title: book.value.title,
+    builder: (sheet) => ValueListenableBuilder(
+      valueListenable: book,
+      builder: (sheet, book, _) {
+        final (:icon, :label, :run) = mainAction(page, store, book);
+        final isFinished = book.reading == Reading.finished;
+        Widget action(IconData icon, String label, VoidCallback run) =>
+            ListTile(
+              leading: Icon(icon),
+              title: Text(label),
+              onTap: () {
+                Navigator.of(sheet).pop();
+                run();
+              },
+            );
+        return Column(
+          children: [
+            action(icon, label, run),
+            action(
+              isFinished ? Icons.remove_done_rounded : Icons.done_rounded,
+              isFinished ? 'Mark as not finished' : 'Mark as finished',
+              () =>
+                  store.library.setFinished(book.isbn, isFinished: !isFinished),
+            ),
+            if (book.download is Downloaded)
+              action(
+                Icons.delete_outline_rounded,
+                'Remove download',
+                () => confirmRemoveDownload(page, store, book.isbn),
+              ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 /// What is worth knowing about a download that isn't done, or null.

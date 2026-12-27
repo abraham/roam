@@ -35,6 +35,7 @@ final class LibraryStore {
   final _details = <String, ValueNotifier<BookDetails?>>{};
   final _downloads = ValueNotifier<DownloadsLoaded?>(null);
   final _lastPlayed = ValueNotifier<String?>(null);
+  final _inProgress = ValueNotifier<List<String>>(const []);
   final _updatedAt = ValueNotifier<DateTime?>(null);
   var _viewId = 0;
 
@@ -52,6 +53,9 @@ final class LibraryStore {
 
   /// The ISBN of the book to continue with.
   ValueListenable<String?> get lastPlayed => _lastPlayed;
+
+  /// The ISBNs of the books to go on with, the one that was played last first.
+  ValueListenable<List<String>> get inProgress => _inProgress;
 
   /// When Libro.fm last said what is in the library.
   ValueListenable<DateTime?> get updatedAt => _updatedAt;
@@ -154,6 +158,7 @@ final class LibraryStore {
     if (event.viewId != _viewId) return;
     event.books.forEach(_showBook);
     _lastPlayed.value = event.lastPlayed;
+    _showInProgress(event.inProgress);
     _updatedAt.value = event.updatedAt;
     _isbns = [for (final book in event.books) book.isbn];
     _state.value = Success(_isbns);
@@ -171,12 +176,17 @@ final class LibraryStore {
         );
     event.books.forEach(_showBook);
     _lastPlayed.value = event.lastPlayed;
+    _showInProgress(event.inProgress);
     if (event.isbns case final isbns?) {
       _isbns = isbns;
       _state.value = Success(isbns);
     }
     _updateShown();
     if (canBeRegrouped) _reopenGroups();
+  }
+
+  void _showInProgress(List<String> isbns) {
+    if (!listEquals(_inProgress.value, isbns)) _inProgress.value = isbns;
   }
 
   /// Authors and series can have other books now.

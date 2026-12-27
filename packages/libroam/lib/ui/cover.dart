@@ -6,6 +6,12 @@ import 'package:libroam/model/book_view.dart';
 import 'package:libroam/ui/stores/cover_store.dart';
 import 'package:material_ui/material_ui.dart';
 
+double coverRadius(double size) => switch (size) {
+  < 100 => 12,
+  < 200 => 16,
+  _ => 28,
+};
+
 /// The cover of a book, decoded at the size it is shown. Has the same size before
 /// it is there, so nothing moves.
 ///
@@ -16,6 +22,7 @@ class Cover extends StatefulWidget {
     this.book, {
     required this.size,
     this.heroTag,
+    this.overlay,
     super.key,
   });
 
@@ -25,6 +32,9 @@ class Cover extends StatefulWidget {
 
   /// Moves the cover to the one with the same tag on another page.
   final String? heroTag;
+
+  /// Drawn on top of it, inside of its corners.
+  final Widget? overlay;
 
   @override
   State<Cover> createState() => _CoverState();
@@ -53,11 +63,19 @@ class _CoverState extends State<Cover> {
 
   @override
   Widget build(BuildContext context) {
-    final Cover(:size, :heroTag) = widget;
+    final Cover(:size, :heroTag, :overlay) = widget;
     final cover = ExcludeSemantics(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(size < 100 ? 12 : 28),
-        child: SizedBox.square(dimension: size, child: _image(context)),
+        borderRadius: BorderRadius.circular(coverRadius(size)),
+        child: SizedBox.square(
+          dimension: size,
+          child: overlay == null
+              ? _image(context)
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [_image(context), overlay],
+                ),
+        ),
       ),
     );
     if (heroTag != null) {

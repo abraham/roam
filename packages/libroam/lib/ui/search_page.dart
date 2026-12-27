@@ -95,7 +95,13 @@ class _SearchPageState extends State<SearchPage> {
       padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
       itemCount: isbns.length + 1,
       itemBuilder: (context, index) => index == 0
-          ? BookCount(isbns.length)
+          ? Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: pageMargin,
+                vertical: 4,
+              ),
+              child: BookCount(isbns.length),
+            )
           : BookRow(
               widget.store,
               widget.store.library.book(isbns[index - 1]),
@@ -112,14 +118,11 @@ class BookCount extends StatelessWidget {
   final int count;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(pageMargin, 4, pageMargin, 4),
-    child: Semantics(
-      liveRegion: true,
-      child: Text(
-        formatCount(count, 'book'),
-        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-      ),
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Text(
+      formatCount(count, 'book'),
+      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
   );
 }

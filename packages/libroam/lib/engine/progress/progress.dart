@@ -460,7 +460,7 @@ final class Progress {
     }
     _unsaved.remove(isbn);
     // Marking a book can change which one to continue with.
-    mark == null ? _library.update(isbn) : _library.sendChanges();
+    mark == null ? _library.updateListened(isbn) : _library.sendChanges();
     return true;
   }
 

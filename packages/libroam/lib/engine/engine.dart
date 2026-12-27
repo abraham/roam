@@ -185,7 +185,9 @@ final class Engine {
         _database.writeSettings(settings);
         _emit(SettingsChanged(settings));
         // Books say how long they take at their speed.
-        if (settings.speed != before.speed) _library.sendChanges();
+        if (settings.speed != before.speed || settings.sort != before.sort) {
+          _library.sendChanges();
+        }
       case OpenBookmarks(:final isbn):
         _bookmarks.open(isbn);
       case AddBookmark():

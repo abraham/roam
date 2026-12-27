@@ -237,6 +237,10 @@ them when it starts, before anything can play.
 - Filters and search only compare those, so
   [LibraryStore](../packages/libroam/lib/ui/stores/library_store.dart) does it right away
   in the UI isolate. A book that changes appears or disappears by itself.
+- The engine sorts the library, by what the listener chose in
+  [order.dart](../packages/libroam/lib/engine/library/order.dart). Authors are sorted by
+  the last word of their name, which is a guess. The books in progress come from the
+  engine too, the first 20 of them in the order they were played.
 - Authors and series have no IDs in Libro.fm, only names.
   [groupKey](../packages/libroam/lib/engine/library/groups.dart) makes one from the name,
   which is the same for "J.R.R. Tolkien" and "J. R. R. Tolkien", or with and without "The"
@@ -271,6 +275,15 @@ time with up to 60 waiting.
   dark and nearly neutral, so covers have the strongest colors. There is one accent
   color, for what can be done. The background is also in `res/values/colors.xml`, so the
   window doesn't flash while the app starts.
+- The library is a grid of covers, with the state of each book drawn on it. Text is what
+  matters elsewhere, so search and the pages of authors and series have rows. So does the
+  library with large text, since there is no space for it below a cover.
+- A long press on a cover has what the page of the book has too. Screen readers get the
+  main one as an action, and a label with everything that the cover shows.
+- A page can have the same book twice, such as in the grid and in the books in progress.
+  Then each cover needs its own `heroTag`, also for the page that it opens.
+- Android makes large text less larger than small text. Use `textScaleOf` to decide about
+  the layout, and never `scale` with the size of something else.
 - Controls are Material 3 Expressive wherever Flutter has it. Set that in the theme, not
   for single buttons.
 - Everything that is only shown by color, a line, or a gesture is also there as text or
