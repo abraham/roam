@@ -1,8 +1,11 @@
 import 'package:libroam/model/account_state.dart';
+import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/remote_data.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/confirm.dart';
 import 'package:libroam/ui/downloads_page.dart';
+import 'package:libroam/ui/speed_sheet.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,11 +26,14 @@ class SettingsPage extends StatelessWidget {
         store.account.account,
         store.library.refreshState,
         store.library.updatedAt,
+        store.settings,
       ]),
       builder: (context, _) => ListView(
         children: [
           if (store.account.account.value case final HasAccount account)
             ..._account(context, account),
+          const _Header('Listening'),
+          ..._listening(context, store.settings.value),
           const _Header('About'),
           const ListTile(
             leading: Icon(Icons.info_outline),
@@ -85,6 +91,76 @@ class SettingsPage extends StatelessWidget {
     ),
   ];
 
+  List<Widget> _listening(BuildContext context, Settings settings) => [
+    ListTile(
+      leading: const Icon(Icons.speed_rounded),
+      title: const Text('Speed'),
+      subtitle: Text(
+        '${formatSpeed(settings.speed)}, for books without a speed of their own',
+      ),
+      onTap: () => openSpeed(
+        context,
+        speed: settings.speed,
+        text: 'For books without a speed of their own.',
+        onChanged: (speed) =>
+            store.changeSettings(store.settings.value.copyWith(speed: speed)),
+      ),
+    ),
+    _skip(
+      context,
+      'Skip back',
+      const Icon(Icons.replay_rounded),
+      settings.skipBack,
+      (skip) =>
+          store.changeSettings(store.settings.value.copyWith(skipBack: skip)),
+    ),
+    _skip(
+      context,
+      'Skip forward',
+      Transform.flip(flipX: true, child: const Icon(Icons.replay_rounded)),
+      settings.skipForward,
+      (skip) => store.changeSettings(
+        store.settings.value.copyWith(skipForward: skip),
+      ),
+    ),
+  ];
+
+  static Widget _skip(
+    BuildContext context,
+    String title,
+    Widget icon,
+    Duration current,
+    ValueChanged<Duration> onChanged,
+  ) => ListTile(
+    leading: icon,
+    title: Text(title),
+    subtitle: Text('${current.inSeconds} seconds'),
+    onTap: () async {
+      final chosen = await showDialog<Duration>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text(title),
+          children: [
+            RadioGroup<Duration>(
+              groupValue: current,
+              onChanged: (skip) => Navigator.of(context).pop(skip),
+              child: Column(
+                children: [
+                  for (final skip in Settings.skips)
+                    RadioListTile(
+                      value: skip,
+                      title: Text('${skip.inSeconds} seconds'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      if (chosen != null) onChanged(chosen);
+    },
+  );
+
   /// The same as pulling down the library, for those who can't.
   Widget _update() {
     final isUpdating = store.library.refreshState.value is Pending;
@@ -113,8 +189,8 @@ class SettingsPage extends StatelessWidget {
       context,
       title: 'Remove account?',
       text:
-          'This deletes your library, downloads, and listening progress from '
-          'this device. ${_describeLoss(unsynced)}\n\n'
+          'This deletes your library, downloads, bookmarks, and listening '
+          'progress from this device. ${_describeLoss(unsynced)}\n\n'
           'Your books stay in your Libro.fm account.',
       action: 'Remove',
     );
@@ -125,7 +201,18 @@ class SettingsPage extends StatelessWidget {
 }
 
 /// What isn't in Libro.fm yet, and would be gone.
-String _describeLoss(int? unsynced) => switch (unsynced) {
+String _describeLoss(UnsyncedCounted? unsynced) => [
+  _describeLostPositions(unsynced?.positions),
+  switch (unsynced?.bookmarks) {
+    0 => null,
+    1 => '1 bookmark is only on this device, and will be lost.',
+    final count? =>
+      '$count bookmarks are only on this device, and will be lost.',
+    null => 'Bookmarks that you added here will be lost.',
+  },
+].nonNulls.join(' ');
+
+String _describeLostPositions(int? unsynced) => switch (unsynced) {
   0 => 'Your place in every book is saved in Libro.fm.',
   1 =>
     "Your place in 1 book isn't saved in Libro.fm yet, and will be lost. "

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:libroam/engine/accounts/accounts.dart';
 import 'package:libroam/engine/artwork/artwork.dart';
+import 'package:libroam/engine/bookmarks/bookmarks.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/downloads/downloads.dart';
 import 'package:libroam/engine/library/library.dart';
@@ -66,6 +67,7 @@ final class Engine {
       onDownloaded: (isbn, coverUrl) {
         if (coverUrl != null) _artwork.keep(coverUrl);
         _progress.locate(isbn);
+        _bookmarks.locate(isbn);
       },
       onRemoved: _artwork.release,
     );
@@ -75,11 +77,13 @@ final class Engine {
       accounts: _accounts,
       onChanged: (isbn) => _library.update(isbn),
     );
+    _bookmarks = Bookmarks(_emit, database: _database);
     _library = Library(
       _emit,
       database: _database,
       accounts: _accounts,
       sync: _sync,
+      bookmarks: _bookmarks,
       percentOf: _downloads.percentOf,
     );
     _progress = Progress(
@@ -100,8 +104,10 @@ final class Engine {
   late final Downloads _downloads;
   late final Progress _progress;
   late final PositionSync _sync;
+  late final Bookmarks _bookmarks;
 
   void start() {
+    _emit(SettingsChanged(_database.readSettings()));
     _accounts.start();
     unawaited(_library.refresh());
     _downloads.start();
@@ -159,7 +165,30 @@ final class Engine {
       case SetFinished(:final isbn, :final isFinished):
         _progress.setFinished(isbn, isFinished: isFinished);
       case CountUnsynced():
-        _emit(UnsyncedCounted(_database.countUnsynced()));
+        _emit(
+          UnsyncedCounted(
+            _database.countUnsynced(),
+            bookmarks: _database.countOwnBookmarks(),
+          ),
+        );
+      case SetSpeed(:final isbn, :final speed):
+        _database.writeSpeed(isbn, speed);
+        _library.update(isbn);
+      case ChangeSettings(:final settings):
+        _database.writeSettings(settings);
+        _emit(SettingsChanged(settings));
+        // Books say how long they take at their speed.
+        _library.resend();
+      case OpenBookmarks(:final isbn):
+        _bookmarks.open(isbn);
+      case AddBookmark():
+        _bookmarks.add(command);
+      case EditBookmark():
+        _bookmarks.edit(command);
+      case DeleteBookmark(:final id):
+        _bookmarks.delete(id);
+      case SaveSleepStop():
+        _bookmarks.addSleepStop(command);
     }
   }
 }

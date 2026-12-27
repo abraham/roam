@@ -11,6 +11,7 @@ void main() {
     Duration? inLibrary,
     int track = 0,
     bool isFinished = false,
+    int speed = 100,
   }) => bookView((
     isbn: '1',
     title: 'One',
@@ -19,6 +20,8 @@ void main() {
     color: null,
     duration: inLibrary,
     download: null,
+    speed: speed,
+    hasOwnSpeed: false,
     progress: (
       position: (track: track, offset: Duration.zero),
       time: time,
@@ -47,6 +50,11 @@ void main() {
     expect(
       progress(length - const Duration(seconds: 2), inFile: length),
       const BookProgress(percent: 99, text: 'less than 1 min left'),
+    );
+    // At the speed of the book, but how much of it is done stays the same.
+    expect(
+      progress(const Duration(hours: 4), inFile: length, speed: 150),
+      const BookProgress(percent: 40, text: '4 h left'),
     );
     // Also when the listener marked it without listening to the end.
     expect(progress(null, isFinished: true)?.text, 'Finished');

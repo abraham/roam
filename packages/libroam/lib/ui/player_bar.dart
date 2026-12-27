@@ -1,5 +1,6 @@
 import 'package:libroam/model/length.dart';
 import 'package:libroam/model/playback.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/player_page.dart';
 import 'package:libroam/ui/position_builder.dart';
@@ -103,7 +104,8 @@ class PlayerBar extends StatelessWidget {
   static String? _status(PlaybackState state, Duration position) {
     if (state.hasFailed) return "This book can't be played";
     return switch (state.duration) {
-      final duration? => '${formatLength(duration - position)} left',
+      final duration? =>
+        '${formatLength(atSpeed(duration - position, state.speed))} left',
       null => null,
     };
   }

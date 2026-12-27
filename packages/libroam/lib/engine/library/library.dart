@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:libroam/engine/accounts/accounts.dart';
+import 'package:libroam/engine/bookmarks/bookmarks.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/library/views.dart';
 import 'package:libroam/engine/report.dart';
@@ -19,6 +20,7 @@ final class Library {
     required this._database,
     required this._accounts,
     required this._sync,
+    required this._bookmarks,
     required this._percentOf,
   });
 
@@ -29,6 +31,7 @@ final class Library {
   final AppDatabase _database;
   final Accounts _accounts;
   final PositionSync _sync;
+  final Bookmarks _bookmarks;
 
   /// How much of a book is downloaded, if it is being downloaded now.
   final int? Function(String isbn) _percentOf;
@@ -122,6 +125,9 @@ final class Library {
       final before = _views();
       _database.writeLibrary(books, DateTime.now());
       _sync.reconcile({for (final Book(:isbn, :state) in books) isbn: ?state});
+      _bookmarks.import({
+        for (final Book(:isbn, :state) in books) isbn: ?state?.bookmarks,
+      });
       final after = _database.readBooks();
       if (!const ListEquality<BookView>().equals(before, [
         for (final book in after) _view(book),

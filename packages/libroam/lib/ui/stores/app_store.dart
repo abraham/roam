@@ -4,13 +4,16 @@ import 'package:flutter/foundation.dart';
 import 'package:libroam/jobs/download_jobs.dart';
 import 'package:libroam/jobs/refresh_jobs.dart';
 import 'package:libroam/model/account_state.dart';
+import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/model/remote_data.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:libroam/playback/player.dart';
 import 'package:libroam/ui/stores/account_store.dart';
+import 'package:libroam/ui/stores/bookmark_store.dart';
 import 'package:libroam/ui/stores/cover_store.dart';
 import 'package:libroam/ui/stores/library_store.dart';
 import 'package:libroam/ui/stores/playback_store.dart';
@@ -28,12 +31,9 @@ final class AppStore {
     required this._refreshJobs,
     required this._restartEngine,
   }) : account = AccountStore(_send),
+       bookmarks = BookmarkStore(_send),
        covers = CoverStore(_send),
        library = LibraryStore(_send);
-
-  /// How far the player's buttons go, also in `PlaybackService`.
-  static const skipBack = Duration(seconds: 15);
-  static const skipForward = Duration(seconds: 30);
 
   /// After this long, the listener can have been somewhere else on another device.
   static const _shortPause = Duration(minutes: 1);
@@ -51,6 +51,7 @@ final class AppStore {
   final void Function() _restartEngine;
 
   final AccountStore account;
+  final BookmarkStore bookmarks;
   final CoverStore covers;
   final LibraryStore library;
   final playback = PlaybackStore();
@@ -58,8 +59,11 @@ final class AppStore {
   /// Refreshes that Android waits for.
   final _waiting = <Completer<bool>>[];
   final _waitingForLastPlayed = <Completer<PlaybackItem?>>[];
-  final _waitingForCount = <Completer<int?>>[];
+  final _waitingForCount = <Completer<UnsyncedCounted?>>[];
+  final _settings = ValueNotifier(const Settings());
   final _lostPosition = ValueNotifier<PositionLost?>(null);
+
+  ValueListenable<Settings> get settings => _settings;
 
   /// The book of which the listener has to choose where to continue.
   ValueListenable<PositionLost?> get lostPosition => _lostPosition;
@@ -71,7 +75,11 @@ final class AppStore {
   }
 
   void _attach() {
-    player.attach(_showPlayback, findLastPlayed: _findLastPlayed);
+    player.attach(
+      _showPlayback,
+      onSlept: (isbn, position) => _send(SaveSleepStop(isbn, position)),
+      findLastPlayed: _findLastPlayed,
+    );
     _jobs.attach(_handleJob);
     _refreshJobs.attach(_refreshInBackground);
   }
@@ -84,11 +92,10 @@ final class AppStore {
     return completer.future;
   }
 
-  /// How many positions Libro.fm doesn't have yet, or null if that can't be found
-  /// out.
-  Future<int?> countUnsynced() {
+  /// What Libro.fm doesn't have, or null if that can't be found out.
+  Future<UnsyncedCounted?> countUnsynced() {
     if (library.state.value is Failure) return Future.value();
-    final completer = Completer<int?>();
+    final completer = Completer<UnsyncedCounted?>();
     _waitingForCount.add(completer);
     _send(const CountUnsynced());
     return completer.future;
@@ -209,7 +216,28 @@ final class AppStore {
     _send(const RemoveAccount());
   }
 
-  void skip(Duration by) {
+  void changeSettings(Settings settings) => _send(ChangeSettings(settings));
+
+  /// Sets how fast the book in the player is, now and the next time.
+  void setSpeed(int speed) {
+    final state = playback.state.value;
+    if (state == null) return;
+    playback.keepSpeed();
+    player.setSpeed(speed);
+    _send(SetSpeed(state.isbn, speed));
+  }
+
+  /// Saves where the player is now. Returns null if that isn't possible.
+  Future<BookmarkView?> addBookmark() {
+    final state = playback.state.value;
+    if (state == null || library.state.value is Failure) return Future.value();
+    return bookmarks.add(state.isbn, state.positionAt(DateTime.now()));
+  }
+
+  void skipBack() => _skip(-_settings.value.skipBack);
+  void skipForward() => _skip(_settings.value.skipForward);
+
+  void _skip(Duration by) {
     final state = playback.state.value;
     if (state == null) return;
     final position = state.positionAt(DateTime.now()) + by;
@@ -246,6 +274,7 @@ final class AppStore {
           case NoAccount():
             _refreshJobs.cancel();
             covers.clear();
+            bookmarks.clear();
             _endBackgroundRefresh(retry: false);
           case HasAccount() || AccountUnknown():
             _refreshJobs.cancel();
@@ -287,8 +316,19 @@ final class AppStore {
         }
       case PositionsNotSaved():
         _refreshJobs.retryLater();
-      case UnsyncedCounted(:final count):
-        _answer(_waitingForCount, count);
+      case UnsyncedCounted():
+        _answer(_waitingForCount, event);
+      case SettingsChanged(settings: final settings):
+        _settings.value = settings;
+        player.setSkips(back: settings.skipBack, forward: settings.skipForward);
+        final speed = playback.state.value?.speed;
+        if (playback.hasDefaultSpeed && speed != settings.speed) {
+          player.setSpeed(settings.speed);
+        }
+      case BookmarkNotSaved():
+        bookmarks.failToAdd(event);
+      case BookmarksLoaded():
+        bookmarks.show(event);
       case LastPlayedFound(:final item):
         if (item != null) playback.prepare(item);
         _answer(_waitingForLastPlayed, item);
@@ -303,6 +343,7 @@ final class AppStore {
         library.fail(event);
         account.reset();
         _jobs.abandon();
+        bookmarks.fail();
         _endBackgroundRefresh(retry: true);
         _answer(_waitingForLastPlayed, null);
         _answer(_waitingForCount, null);

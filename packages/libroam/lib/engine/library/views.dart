@@ -4,6 +4,7 @@ import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/length.dart';
+import 'package:libroam/model/settings.dart';
 
 /// A book hasn't been started before this.
 const _start = Duration(seconds: 1);
@@ -51,7 +52,8 @@ BookProgress? _progress(StoredBook book) {
       0,
       99,
     ),
-    text: '${formatLength(left.isNegative ? Duration.zero : left)} left',
+    text:
+        '${formatLength(left.isNegative ? Duration.zero : atSpeed(left, book.speed))} left',
   );
 }
 

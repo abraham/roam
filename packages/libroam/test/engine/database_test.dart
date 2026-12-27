@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/model/load_problem.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:librofm/librofm.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -119,6 +120,37 @@ void main() {
     expect(database.countUnsynced(), 2);
   });
 
+  test('keeps what was saved before there were settings', () {
+    final old = sqlite3.open(path);
+    for (final migration in AppDatabase.migrations.take(3)) {
+      old.execute(migration);
+    }
+    old
+      ..execute('''
+        INSERT INTO books (isbn, title, place, is_owned)
+          VALUES ('1', 'One', 0, 1);
+        INSERT INTO positions (isbn, track, offset_ms, listened_at)
+          VALUES ('1', 2, 500, 1000);
+      ''')
+      ..userVersion = 3
+      ..close();
+
+    final database = open();
+    final one = database.readBook('1')!;
+    expect(one.progress?.position.track, 2);
+    expect((one.speed, one.hasOwnSpeed), (100, false));
+    expect(database.readSettings(), const Settings());
+    expect(database.readBookmarks(), isEmpty);
+
+    database
+      ..writeSettings(const Settings(speed: 125))
+      ..writeSpeed('1', 150)
+      // The library doesn't know about it.
+      ..writeLibrary([book], time);
+    expect(database.readBook('1')?.speed, 150);
+    expect(database.readSettings().speed, 125);
+  });
+
   test('knows what Libro.fm does not have yet', () {
     final database = open()
       ..writeLibrary([
@@ -220,7 +252,23 @@ void main() {
         tracks: [(duration: Duration.zero, chapterTitle: null)],
       );
     writeTrack(database, '1', 0);
-    database.deleteAccount();
+    final bookmark = (
+      id: 'a',
+      isbn: '1',
+      kind: BookmarkKind.own,
+      position: (track: 0, offset: Duration.zero),
+      time: null,
+      chapterTitle: null,
+      note: '',
+      createdAt: time,
+      changedAt: time,
+      isEdited: false,
+      isDeleted: false,
+    );
+    database
+      ..writeBookmarks([bookmark])
+      ..deleteAccount()
+      ..writeBookmarks([bookmark]);
 
     final db = sqlite3.open(path);
     addTearDown(db.close);

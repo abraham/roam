@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:libroam/engine/run_engine.dart';
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/messages.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 final class _Paths extends PathProviderPlatform {
@@ -43,8 +44,9 @@ void main() {
   }
 
   test('says where to send commands, and whose books there are', () async {
-    final events = await start().take(2).toList();
+    final events = await start().take(3).toList();
     expect(events.first, isA<SendPort>());
+    expect((events[1] as SettingsChanged).settings, const Settings());
     expect((events.last as AccountChanged).account, isA<NoAccount>());
   });
 

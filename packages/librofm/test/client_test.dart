@@ -226,6 +226,64 @@ void main() {
       expect(state.listenedAt, isNull);
     });
 
+    const bookmark = {
+      'uuid': '00000000-0000-4000-8000-000000000000',
+      'track_index': 6,
+      'track_seconds': 7.5,
+      'note': '',
+      'created_at': '2026-01-31T12:00:00.000Z',
+      'changed_at': '2026-01-31T12:00:01.000Z',
+    };
+
+    test('has the bookmarks', () async {
+      final state = await read({
+        'bookmarks': [
+          bookmark,
+          {...bookmark, 'note': 'Good', 'changed_at': null},
+        ],
+      });
+      final position = ListeningPosition(
+        trackIndex: 6,
+        offset: const Duration(milliseconds: 7500),
+      );
+      expect(state!.bookmarks, [
+        Bookmark(
+          id: '00000000-0000-4000-8000-000000000000',
+          position: position,
+          createdAt: DateTime.utc(2026, 1, 31, 12),
+          changedAt: DateTime.utc(2026, 1, 31, 12, 0, 1),
+        ),
+        Bookmark(
+          id: '00000000-0000-4000-8000-000000000000',
+          position: position,
+          note: 'Good',
+          createdAt: DateTime.utc(2026, 1, 31, 12),
+          changedAt: DateTime.utc(2026, 1, 31, 12),
+        ),
+      ]);
+      expect((await read({'bookmarks': <Object>[]}))!.bookmarks, isEmpty);
+    });
+
+    test('does not say which bookmarks there are if it cannot read all '
+        'of them', () async {
+      for (final broken in [
+        'none',
+        [bookmark, 1],
+        [
+          bookmark,
+          {...bookmark, 'track_index': null},
+        ],
+        [
+          {...bookmark, 'track_seconds': 'soon'},
+        ],
+      ]) {
+        final state = await read({'track_index': 1, 'bookmarks': broken});
+        expect(state!.position, isNotNull);
+        expect(state.bookmarks, isNull);
+      }
+      expect((await read({'track_index': 1}))!.bookmarks, isNull);
+    });
+
     test('does not guess whether the book is hidden', () async {
       expect((await read({'track_index': 1}))!.isHidden, isNull);
     });

@@ -40,6 +40,18 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     private var isAttached = false
     private val waiting = mutableListOf<() -> Unit>()
 
+    private val timer =
+        SleepTimer(
+            handler,
+            onChanged = ::sendState,
+            onPaused = { isbn, position ->
+                channel.invokeMethod(
+                    "slept",
+                    mapOf("isbn" to isbn, "positionMs" to position),
+                )
+            },
+        )
+
     /** Where a book was started, until its duration is known. */
     private var unverifiedStart: Long? = null
 
@@ -50,6 +62,13 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
                 sendState()
                 handler.postDelayed(this, SAVE_INTERVAL_MS)
             }
+        }
+
+    /** Right after a change of the speed, the position is only an estimate. */
+    private val sendAfterSpeedChange =
+        Runnable {
+            timer.checkAgain()
+            sendState()
         }
 
     init {
@@ -75,6 +94,20 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
                 val position = (call.arguments as Number).toLong()
                 withController { it.seekTo(position) }
             }
+            "setSpeed" -> {
+                val speed = (call.arguments as Number).toFloat()
+                withController { it.setPlaybackSpeed(speed) }
+            }
+            "setSkips" -> {
+                val (back, forward) = (call.arguments as List<*>).map { (it as Number).toLong() }
+                Skips.set(back, forward)
+            }
+            "startTimer" -> {
+                val duration = (call.arguments as Number).toLong()
+                withController { timer.start(it, duration) }
+            }
+            "startChapterTimer" -> withController(timer::startUntilChapterEnds)
+            "cancelTimer" -> timer.cancel()
             else -> return result.notImplemented()
         }
         result.success(null)
@@ -83,15 +116,19 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     private fun play(call: MethodCall) {
         val item = item(call.arguments as Map<*, *>)
         val start = start(call.arguments as Map<*, *>)
+        val speed = speed(call.arguments as Map<*, *>)
         withController {
             // The last chance to save where the listener was in the other book.
             sendState()
             unverifiedStart = start
             it.setMediaItem(item, start)
+            it.setPlaybackSpeed(speed)
             it.prepare()
             it.play()
         }
     }
+
+    class LastPlayed(val items: MediaItemsWithStartPosition, val speed: Float)
 
     /**
      * Asks Dart what was played last, and calls [onDone] with it, or null.
@@ -100,7 +137,7 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
      */
     fun findLastPlayed(
         willPlay: Boolean,
-        onDone: (MediaItemsWithStartPosition?) -> Unit,
+        onDone: (LastPlayed?) -> Unit,
     ) {
         if (!isAttached) {
             waiting += { findLastPlayed(willPlay, onDone) }
@@ -113,8 +150,12 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
                 override fun success(result: Any?) {
                     val last = result as Map<*, *>? ?: return onDone(null)
                     if (willPlay) withController {}
+                    val items = listOf(playable(item(last)))
                     onDone(
-                        MediaItemsWithStartPosition(listOf(playable(item(last))), 0, start(last)),
+                        LastPlayed(
+                            MediaItemsWithStartPosition(items, 0, start(last)),
+                            speed(last),
+                        ),
                     )
                 }
 
@@ -130,6 +171,8 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     }
 
     private fun start(arguments: Map<*, *>) = (arguments["startMs"] as Number).toLong()
+
+    private fun speed(arguments: Map<*, *>) = (arguments["speed"] as Number).toFloat()
 
     private fun item(arguments: Map<*, *>): MediaItem {
         val uri = Uri.fromFile(File(arguments["path"] as String))
@@ -190,6 +233,8 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     /** The service stopped. */
     override fun onDisconnected(controller: MediaController) {
         connection = null
+        timer.forget()
+        handler.removeCallbacks(sendAfterSpeedChange)
         handler.removeCallbacks(sendRegularly)
         channel.invokeMethod("state", null)
     }
@@ -198,6 +243,10 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
         player: Player,
         events: Player.Events,
     ) {
+        if (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
+            handler.removeCallbacks(sendAfterSpeedChange)
+            handler.postDelayed(sendAfterSpeedChange, SPEED_CHANGE_MS)
+        }
         val isRelevant =
             events.containsAny(
                 Player.EVENT_IS_PLAYING_CHANGED,
@@ -207,6 +256,7 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
                 Player.EVENT_TIMELINE_CHANGED,
             )
         if (!isRelevant) return
+        timer.update(player, events)
         startOverIfFinished(player)
         handler.removeCallbacks(sendRegularly)
         if (player.isPlaying) sendRegularly.run() else sendState()
@@ -231,6 +281,9 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
                 "isPlaying" to controller.isPlaying,
                 "positionMs" to controller.currentPosition,
                 "durationMs" to controller.duration.takeIf { it != C.TIME_UNSET },
+                "speed" to controller.playbackParameters.speed.toDouble(),
+                "hasTimer" to timer.isActive,
+                "timerLeftMs" to timer.leftMs,
                 "hasFailed" to (controller.playerError != null),
             ),
         )
@@ -238,6 +291,9 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
 
     private companion object {
         const val SAVE_INTERVAL_MS = 5_000L
+
+        /** By then, the service has told the controller where the player really is. */
+        const val SPEED_CHANGE_MS = 300L
 
         /** A book is finished when less than this is left. */
         const val FINISHED_MS = 1_000L

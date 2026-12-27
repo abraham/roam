@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 
+import 'exceptions.dart';
 import 'json.dart';
 import 'listening_position.dart';
 
@@ -131,6 +132,7 @@ final class BookState {
     this.addedAt,
     this.listenedAt,
     this.changedAt,
+    this.bookmarks,
   });
 
   /// Throws when a value that is synced can't be read, because taking it for
@@ -153,7 +155,20 @@ final class BookState {
       // Until a book is played, this is when it was added.
       listenedAt: trackIndex == null ? null : touchedAt,
       changedAt: json.checked('changed_at', json.optionalDate),
+      bookmarks: _bookmarks(json),
     );
+  }
+
+  /// Null rather than only some of them, so none is mistaken for deleted.
+  static List<Bookmark>? _bookmarks(Map<String, Object?> json) {
+    if (json['bookmarks'] == null) return null;
+    try {
+      return List.unmodifiable(
+        json.objects('bookmarks').map(Bookmark.fromJson),
+      );
+    } on LibroFmFormatException {
+      return null;
+    }
   }
 
   /// Null if the book was never played.
@@ -171,12 +186,62 @@ final class BookState {
   /// Null if the book was never played.
   final DateTime? changedAt;
 
+  /// Null if Libro.fm doesn't say, or if one of them can't be read.
+  final List<Bookmark>? bookmarks;
+
   Object get _values =>
       (position, isFinished, isHidden, addedAt, listenedAt, changedAt);
 
   @override
   bool operator ==(Object other) =>
-      other is BookState && _values == other._values;
+      other is BookState &&
+      _values == other._values &&
+      const ListEquality<Bookmark>().equals(bookmarks, other.bookmarks);
+
+  @override
+  int get hashCode => _values.hashCode;
+}
+
+/// A place that the listener saved in one of Libro.fm's own apps. How to save one
+/// from here isn't known.
+final class Bookmark {
+  const Bookmark({
+    required this.id,
+    required this.position,
+    required this.createdAt,
+    required this.changedAt,
+    this.note,
+  });
+
+  factory Bookmark.fromJson(Map<String, Object?> json) {
+    Never fail(String key) =>
+        throw LibroFmFormatException('"$key" of a bookmark is invalid');
+    final createdAt = json.optionalDate('created_at') ?? fail('created_at');
+    return Bookmark(
+      id: json.id('uuid'),
+      position: ListeningPosition(
+        trackIndex: json.integer('track_index'),
+        offset: json.optionalSeconds('track_seconds') ?? fail('track_seconds'),
+      ),
+      note: json.optionalString('note'),
+      createdAt: createdAt,
+      changedAt: json.checked('changed_at', json.optionalDate) ?? createdAt,
+    );
+  }
+
+  final String id;
+  final ListeningPosition position;
+
+  /// Null if the listener didn't write one.
+  final String? note;
+  final DateTime createdAt;
+  final DateTime changedAt;
+
+  Object get _values => (id, position, note, createdAt, changedAt);
+
+  @override
+  bool operator ==(Object other) =>
+      other is Bookmark && _values == other._values;
 
   @override
   int get hashCode => _values.hashCode;

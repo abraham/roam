@@ -9,9 +9,11 @@ abstract interface class Player {
   /// Has to be called first. [onState] gets what is playing already, every
   /// change, and the position every few seconds. Null means that there is no book
   /// anymore. [findLastPlayed] is called when Android wants to continue the last
-  /// book, such as for a headset while the app isn't running.
+  /// book, such as for a headset while the app isn't running. [onSlept] is called
+  /// after the sleep timer paused a book at a position.
   void attach(
     void Function(PlaybackState?) onState, {
+    required void Function(String isbn, Duration position) onSlept,
     required Future<PlaybackItem?> Function() findLastPlayed,
   });
 
@@ -19,6 +21,17 @@ abstract interface class Player {
   void resume();
   void pause();
   void seekTo(Duration position);
+
+  /// Of the book that is loaded, in percent. The pitch stays the same.
+  void setSpeed(int speed);
+
+  /// How far Android's own buttons go.
+  void setSkips({required Duration back, required Duration forward});
+
+  /// Pauses after playing for [duration], or where the chapter ends if it is null.
+  /// Replaces the timer before.
+  void startTimer(Duration? duration);
+  void cancelTimer();
 
   /// Lets go of the book, such as before its file is deleted.
   void stop();
@@ -31,12 +44,19 @@ final class AndroidPlayer implements Player {
   @override
   void attach(
     void Function(PlaybackState?) onState, {
+    required void Function(String isbn, Duration position) onSlept,
     required Future<PlaybackItem?> Function() findLastPlayed,
   }) {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'state':
           onState(_state(call.arguments));
+        case 'slept':
+          final arguments = call.arguments as Map<Object?, Object?>;
+          onSlept(
+            arguments['isbn']! as String,
+            Duration(milliseconds: arguments['positionMs']! as int),
+          );
         case 'lastPlayed':
           final item = await findLastPlayed();
           return item == null ? null : _arguments(item);
@@ -56,6 +76,7 @@ final class AndroidPlayer implements Player {
     'path': item.path,
     'coverPath': item.coverPath,
     'startMs': item.start.inMilliseconds,
+    'speed': item.speed / 100,
     'chapterStartsMs': Int64List.fromList([
       for (final chapter in item.chapters) chapter.start.inMilliseconds,
     ]),
@@ -70,6 +91,29 @@ final class AndroidPlayer implements Player {
   @override
   void seekTo(Duration position) =>
       unawaited(_channel.invokeMethod<void>('seekTo', position.inMilliseconds));
+
+  @override
+  void setSpeed(int speed) =>
+      unawaited(_channel.invokeMethod<void>('setSpeed', speed / 100));
+
+  @override
+  void setSkips({required Duration back, required Duration forward}) =>
+      unawaited(
+        _channel.invokeMethod<void>('setSkips', [
+          back.inMilliseconds,
+          forward.inMilliseconds,
+        ]),
+      );
+
+  @override
+  void startTimer(Duration? duration) => unawaited(
+    duration == null
+        ? _channel.invokeMethod<void>('startChapterTimer')
+        : _channel.invokeMethod<void>('startTimer', duration.inMilliseconds),
+  );
+
+  @override
+  void cancelTimer() => unawaited(_channel.invokeMethod<void>('cancelTimer'));
 
   @override
   void stop() => unawaited(_channel.invokeMethod<void>('stop'));
@@ -87,6 +131,13 @@ final class AndroidPlayer implements Player {
         _ => null,
       },
       time: DateTime.now(),
+      speed: ((state['speed']! as double) * 100).round(),
+      timer: state['hasTimer']! as bool
+          ? SleepTimer(switch (state['timerLeftMs']) {
+              final int left => Duration(milliseconds: left),
+              _ => null,
+            })
+          : null,
       hasFailed: state['hasFailed']! as bool,
     );
   }
