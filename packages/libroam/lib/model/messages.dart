@@ -132,6 +132,14 @@ final class SetFinished extends Command {
   final bool isFinished;
 }
 
+/// Puts a book away, or back into the library. Its download and position stay.
+final class SetArchived extends Command {
+  const SetArchived(this.isbn, {required this.isArchived});
+
+  final String isbn;
+  final bool isArchived;
+}
+
 /// Remembers how fast to play a book.
 final class SetSpeed extends Command {
   const SetSpeed(this.isbn, this.speed);

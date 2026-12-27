@@ -22,6 +22,7 @@ BookView bookView(StoredBook book, {required int? percent}) => BookView(
   coverUrl: book.coverUrl,
   color: book.color,
   progress: progressView(book),
+  isArchived: book.isArchived,
   download: switch (book.download) {
     null => const NotDownloaded(),
     final download => switch (download.status) {

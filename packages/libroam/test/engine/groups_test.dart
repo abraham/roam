@@ -24,6 +24,7 @@ void main() {
     progress: null,
     speed: 100,
     hasOwnSpeed: false,
+    isArchived: false,
   );
 
   /// One line for each section.

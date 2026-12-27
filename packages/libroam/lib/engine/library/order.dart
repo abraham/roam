@@ -39,8 +39,14 @@ List<StoredBook> inOrder(List<StoredBook> books, LibrarySort sort) =>
       ],
     };
 
-/// A book can also have progress because it was only marked as finished.
-bool _isPlayed(StoredBook book) => book.progress?.movedAt != null;
+/// A book can also have progress because it was only marked as finished or archived. If
+/// that was on another device, it is at the start.
+bool _isPlayed(StoredBook book) => switch (book.progress) {
+  final progress? =>
+    progress.movedAt != null &&
+        progress.position != (track: 0, offset: Duration.zero),
+  null => false,
+};
 
 /// After every other text.
 const _last = '\u{10ffff}';

@@ -553,6 +553,33 @@ void main() {
       });
     });
 
+    test('can change a book without listening to it', () async {
+      libroFm.answer({
+        'updated_isbns': [978],
+      });
+      await client.syncPositions([
+        PositionUpdate(
+          isbn: '978',
+          position: const ListeningPosition(
+            trackIndex: 0,
+            offset: Duration.zero,
+          ),
+          listenedAt: DateTime.utc(2026),
+          changedAt: DateTime.utc(2026, 2),
+          isHidden: true,
+        ),
+      ]);
+      expect(
+        libroFm.requests.single.data,
+        containsPair('audiobooks', [
+          allOf(
+            containsPair('last_touched_at', '2026-01-01T00:00:00.000Z'),
+            containsPair('changed_at', '2026-02-01T00:00:00.000Z'),
+          ),
+        ]),
+      );
+    });
+
     PositionUpdate update(String isbn, {bool? isFinished}) => PositionUpdate(
       isbn: isbn,
       isFinished: isFinished,

@@ -38,6 +38,7 @@ class LibraryPage extends StatelessWidget {
           store.library.refreshState,
           store.library.filter,
           store.library.shown,
+          store.library.hasArchived,
         ]),
         builder: (context, _) => RefreshIndicator(
           onRefresh: store.library.refreshNow,
@@ -128,13 +129,30 @@ class LibraryPage extends StatelessWidget {
         SliverToBoxAdapter(child: ContinueCard(store)),
         SliverToBoxAdapter(child: _InProgress(store)),
       ],
-      SliverToBoxAdapter(
-        child: _Header(
-          store,
-          isFiltered ? BookCount(isbns.length) : const _Title('All books'),
+      if (isFiltered || isbns.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _Header(
+            store,
+            isFiltered ? BookCount(isbns.length) : const _Title('All books'),
+          ),
         ),
-      ),
-      if (isbns.isEmpty)
+      if (isbns.isEmpty && !isFiltered)
+        _Whole(
+          Message(
+            Icons.archive_outlined,
+            'All of your books are archived',
+            'You can bring them back at any time.',
+            action: FilledButton.tonal(
+              onPressed: () => store.library.setFilter((
+                isDownloaded: false,
+                reading: null,
+                isArchived: true,
+              )),
+              child: const Text('Show archived books'),
+            ),
+          ),
+        )
+      else if (isbns.isEmpty)
         _Whole(
           Message(
             Icons.filter_alt_off_outlined,
@@ -188,7 +206,8 @@ class LibraryPage extends StatelessWidget {
 }
 
 /// Chooses which books to show. Those that are downloaded can also be, for example, in
-/// progress, but a book is only one of the others.
+/// progress, but a book is only one of the others. The archived ones are apart from all
+/// that, so they can be filtered in the same way.
 class _Filters extends StatelessWidget {
   const _Filters(this.library);
 
@@ -196,7 +215,7 @@ class _Filters extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (:isDownloaded, :reading) = library.filter.value;
+    final (:isDownloaded, :reading, :isArchived) = library.filter.value;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
@@ -206,8 +225,11 @@ class _Filters extends StatelessWidget {
           FilterChip(
             label: const Text('Downloaded'),
             selected: isDownloaded,
-            onSelected: (isSelected) =>
-                library.setFilter((isDownloaded: isSelected, reading: reading)),
+            onSelected: (isSelected) => library.setFilter((
+              isDownloaded: isSelected,
+              reading: reading,
+              isArchived: isArchived,
+            )),
           ),
           for (final (choice, text) in const [
             (Reading.inProgress, 'In progress'),
@@ -220,6 +242,18 @@ class _Filters extends StatelessWidget {
               onSelected: (isSelected) => library.setFilter((
                 isDownloaded: isDownloaded,
                 reading: isSelected ? choice : null,
+                isArchived: isArchived,
+              )),
+            ),
+          // It stays after the last one was brought back, so it can be turned off.
+          if (isArchived || library.hasArchived.value)
+            FilterChip(
+              label: const Text('Archived'),
+              selected: isArchived,
+              onSelected: (isSelected) => library.setFilter((
+                isDownloaded: isDownloaded,
+                reading: reading,
+                isArchived: isSelected,
               )),
             ),
         ],

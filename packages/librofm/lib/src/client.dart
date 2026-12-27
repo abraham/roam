@@ -129,7 +129,7 @@ class LibroFmClient {
 
   /// Sends listening positions, and returns the ISBNs that Libro.fm updated.
   ///
-  /// Books that changed after [PositionUpdate.listenedAt] are left out, and stay
+  /// Books that changed after [PositionUpdate.changedAt] are left out, and stay
   /// as they are.
   /// It may take around 10 seconds before [library] returns the new positions.
   /// Libro.fm may have saved them even if this is cancelled or fails.
@@ -155,7 +155,7 @@ class LibroFmClient {
               'track_index': update.position.trackIndex,
               'track_seconds': update.position.offset.inMilliseconds / 1000,
               'last_touched_at': _timestamp(update.listenedAt),
-              'changed_at': _timestamp(update.listenedAt),
+              'changed_at': _timestamp(update.changedAt),
             },
         ],
       },

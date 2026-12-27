@@ -146,7 +146,10 @@ class _BookPageState extends State<BookPage> {
   ) {
     final BookView(:isbn, :download, :progress) = book;
     final chapters = details?.chapters ?? const [];
-    final status = describeDownload(download) ?? progress?.text;
+    final status = [
+      ?describeDownload(download) ?? progress?.text,
+      if (book.isArchived) 'Archived',
+    ].join(', ');
     final hasStarted = progress != null && !progress.isFinished;
     void startDownloading() => startDownload(context, widget.store, isbn);
     return [
@@ -190,7 +193,7 @@ class _BookPageState extends State<BookPage> {
           padding: const EdgeInsets.only(top: 10),
           child: ListeningProgress(percent),
         ),
-      if (status != null)
+      if (status.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(status, textAlign: TextAlign.center),
@@ -225,6 +228,15 @@ class _BookPageState extends State<BookPage> {
               ? 'Mark as not finished'
               : 'Mark as finished',
         ),
+      ),
+      TextButton(
+        onPressed: () => setArchived(
+          context,
+          widget.store,
+          isbn,
+          isArchived: !book.isArchived,
+        ),
+        child: Text(book.isArchived ? 'Unarchive' : 'Archive'),
       ),
       if (download is Downloaded)
         TextButton(

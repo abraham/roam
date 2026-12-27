@@ -53,7 +53,8 @@ FakeLibroFm _fakeLibroFm() {
         at: now.subtract(const Duration(days: 3)),
         note: 'From an app of Libro.fm',
       );
-  // The listener finished some books, and is in others, but not in the first one.
+  // The listener finished some books, and archived half of those. They are in others, but
+  // not in the first one.
   for (var i = 4; i <= _bookCount; i++) {
     if (i % 4 > 1) continue;
     libroFm.listenElsewhere(
@@ -61,6 +62,7 @@ FakeLibroFm _fakeLibroFm() {
       at: now.subtract(Duration(days: i)),
       track: i % 36,
       finished: i % 4 == 0,
+      hidden: i % 8 == 0,
     );
   }
   return libroFm;

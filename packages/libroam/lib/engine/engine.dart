@@ -170,6 +170,8 @@ final class Engine {
         _progress.save(command);
       case SetFinished(:final isbn, :final isFinished):
         _progress.setFinished(isbn, isFinished: isFinished);
+      case SetArchived(:final isbn, :final isArchived):
+        _progress.setArchived(isbn, isArchived: isArchived);
       case CountUnsynced():
         _emit(
           UnsyncedCounted(

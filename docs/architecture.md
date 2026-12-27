@@ -195,6 +195,12 @@ in Libro.fm. The latest change wins, which is Libro.fm's own rule.
   plus a millisecond, since Libro.fm would ignore it otherwise.
 - Libro.fm stores `hidden` along with a position, so nothing is sent before the library
   says whether the book is hidden.
+- Archiving a book sets `hidden`, and is a change like marking it as finished, but the
+  time of listening stays, unless both are sent together. A book that was never played
+  gets the position 0, since a change can't be sent without one. What the listener chose waits in `positions.wants_hidden`, and
+  `books.is_hidden` is what Libro.fm has. An answer from before `hidden_at` doesn't count
+  for that. Libro.fm needs a few seconds to know a change everywhere, and the next
+  position would send the old value back.
 - Positions that were saved before Libro.fm was asked about the book are marked with
   `is_before_sync`. For those, the one that is further along wins once, so trying out the
   app early can't take anyone back.
@@ -237,6 +243,10 @@ them when it starts, before anything can play.
 - Filters and search only compare those, so
   [LibraryStore](../packages/libroam/lib/ui/stores/library_store.dart) does it right away
   in the UI isolate. A book that changes appears or disappears by itself.
+- Archived books are only in the library with the filter for them. They are never offered
+  to continue with, also not to a headset. Search has them last, and the pages of authors
+  and series have them too, since a series would look incomplete otherwise. Both say that
+  they are archived. Their downloads stay.
 - The engine sorts the library, by what the listener chose in
   [order.dart](../packages/libroam/lib/engine/library/order.dart). Authors are sorted by
   the last word of their name, which is a guess. The books in progress come from the

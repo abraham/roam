@@ -21,7 +21,7 @@ final class ListeningPosition {
 }
 
 /// A position to send to Libro.fm, which ignores it when the book's
-/// `BookState.changedAt` is later than [listenedAt].
+/// `BookState.changedAt` is later than [changedAt].
 final class PositionUpdate {
   const PositionUpdate({
     required this.isbn,
@@ -29,7 +29,8 @@ final class PositionUpdate {
     required this.listenedAt,
     required this.isHidden,
     this.isFinished,
-  });
+    DateTime? changedAt,
+  }) : changedAt = changedAt ?? listenedAt;
 
   final String isbn;
   final ListeningPosition position;
@@ -37,14 +38,18 @@ final class PositionUpdate {
   /// When the listener was there, not when it is sent.
   final DateTime listenedAt;
 
-  /// Has to be the book's current `BookState.isHidden`, since Libro.fm stores
-  /// it along with the position.
+  /// When the listener changed any of this, if that isn't [listenedAt].
+  final DateTime changedAt;
+
+  /// Whether to hide the book. Has to be its current `BookState.isHidden` to change
+  /// nothing, since Libro.fm stores it along with the position.
   final bool isHidden;
 
   /// Whether to mark the book as finished or unfinished. Null changes nothing.
   final bool? isFinished;
 
-  Object get _values => (isbn, position, listenedAt, isHidden, isFinished);
+  Object get _values =>
+      (isbn, position, listenedAt, changedAt, isHidden, isFinished);
 
   @override
   bool operator ==(Object other) =>

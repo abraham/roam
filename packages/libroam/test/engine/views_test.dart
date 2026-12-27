@@ -26,6 +26,7 @@ void main() {
     download: null,
     speed: speed,
     hasOwnSpeed: false,
+    isArchived: false,
     progress: (
       position: (track: track, offset: Duration.zero),
       time: time,
@@ -37,6 +38,7 @@ void main() {
       isBeforeSync: false,
       movedAt: null,
       isFinishNew: false,
+      wantsHidden: null,
     ),
   ), percent: null).progress;
 

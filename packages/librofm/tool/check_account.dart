@@ -25,6 +25,7 @@ Future<void> checkAccount(Account account) async {
         '${count((b) => b.state != null)} with a state, '
         '${count((b) => b.state?.position != null)} with a position, '
         '${count((b) => b.state?.isHidden != null)} hidden or not, '
+        '${count((b) => b.state?.isHidden ?? false)} hidden, '
         '${count((b) => b.state?.isFinished ?? false)} finished';
   });
   if (books.isEmpty) return;

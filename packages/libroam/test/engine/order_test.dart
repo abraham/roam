@@ -11,6 +11,7 @@ void main() {
     num? number,
     int? playedAt,
     int? markedAt,
+    int track = 1,
   }) => (
     isbn: title,
     title: title,
@@ -26,7 +27,7 @@ void main() {
     progress: playedAt == null && markedAt == null
         ? null
         : (
-            position: (track: 1, offset: Duration.zero),
+            position: (track: track, offset: Duration.zero),
             time: null,
             duration: null,
             listenedAt: DateTime.utc(2026, 1, playedAt ?? markedAt!),
@@ -36,9 +37,11 @@ void main() {
             isBeforeSync: false,
             movedAt: playedAt == null ? null : DateTime.utc(2026, 1, playedAt),
             isFinishNew: false,
+            wantsHidden: null,
           ),
     speed: 100,
     hasOwnSpeed: false,
+    isArchived: false,
   );
 
   List<String> titles(List<StoredBook> books, LibrarySort sort) => [
@@ -102,9 +105,10 @@ void main() {
         book('old'),
         // That isn't listening.
         book('marked', markedAt: 3),
+        book('marked elsewhere', playedAt: 4, track: 0),
         book('last', playedAt: 2),
       ], LibrarySort.recentlyPlayed),
-      ['last', 'before', 'new', 'old', 'marked'],
+      ['last', 'before', 'new', 'old', 'marked', 'marked elsewhere'],
     );
   });
 }

@@ -150,7 +150,7 @@ Pages count from 1 and hold at least 76 books. The most recently added book is f
 | `last_touched_at` | time | When it was last played or finished. Until then, about when it was added |
 | `changed_at` | time or null | When the state last changed. Null until the book is played |
 | `finished` | boolean | |
-| `hidden` | boolean | Independent of `finished` |
+| `hidden` | boolean | Whether the book is [archived](#archived-books). Independent of `finished` |
 | `added_at` | time | |
 | `bookmarks` | list | [Bookmarks](#bookmarks) |
 | `tags` | list | |
@@ -160,6 +160,15 @@ tracks and a `track_index` of 128.
 
 Marking a book as finished in Libro.fm's app sets `finished`, `last_touched_at`, and
 `changed_at`. It keeps the position, and doesn't hide the book.
+
+### Archived books
+
+Libro.fm's apps can archive a book.
+[Its help](https://support.libro.fm/support/solutions/articles/48001183071-how-do-i-delete-an-audiobook-)
+says that this hides it from the library, except for a page of its own. `hidden` and
+`hide` are taken for that because of their names. **Nobody has compared them with
+Libro.fm's app yet.** `check_account.dart` prints how many books are hidden, which should
+be as many as the app has archived.
 
 ### Bookmarks
 
@@ -213,7 +222,7 @@ Marking a book as finished in Libro.fm's app sets `finished`, `last_touched_at`,
 | `track_index`, `track_seconds` | Stored exactly as sent |
 | `last_touched_at` | Stored as sent, even when older than the stored one |
 | `changed_at` | Decides whether the update is accepted |
-| `hide` | The book's current `hidden` |
+| `hide` | The new `hidden`. Send the current one to keep it |
 | `finished` | The string `"true"` or `"false"`, or null to leave it as it is |
 
 - An update with an older `changed_at` than the stored one is ignored completely. The

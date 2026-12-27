@@ -12,6 +12,7 @@ final class BookView {
     this.coverUrl,
     this.color,
     this.progress,
+    this.isArchived = false,
     this.download = const NotDownloaded(),
   });
 
@@ -36,6 +37,9 @@ final class BookView {
 
   /// Null if the listener hasn't started the book.
   final BookProgress? progress;
+
+  /// Whether the listener put it away, so only looking for it finds it.
+  final bool isArchived;
   final DownloadState download;
 
   Reading get reading => switch (progress) {
@@ -45,8 +49,17 @@ final class BookView {
   };
 
   /// The names are in [authors] too.
-  Object get _values =>
-      (isbn, title, authors, searchText, coverUrl, color, progress, download);
+  Object get _values => (
+    isbn,
+    title,
+    authors,
+    searchText,
+    coverUrl,
+    color,
+    progress,
+    isArchived,
+    download,
+  );
 
   @override
   bool operator ==(Object other) =>

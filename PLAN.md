@@ -198,6 +198,8 @@ again.
 - Show cached owned books immediately, with artwork, listening progress,
   download state, and a resume action. Provide search and filters for downloaded,
   in-progress, and finished books.
+- Let listeners archive books, as in Libro.fm's own apps, and bring them back. Keep
+  archived books out of the library, but let a filter and search find them.
 - Offer book details, download/remove-download controls, and playback controls.
   Removing a download must not remove the book from the library or its progress.
 - Show available chapters with titles and ordering, and let listeners navigate

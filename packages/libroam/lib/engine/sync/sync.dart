@@ -104,7 +104,7 @@ final class PositionSync {
         movedAt == null ||
         !local.isBeforeSync && changedAt != null && changedAt.isAfter(movedAt);
     if (!local.isSynced && hasMovedSince) {
-      return _keep(isbn, local, changedAt, position: state.position);
+      return _keep(isbn, local, changedAt, heard: state);
     }
     if (!local.isBeforeSync) return null;
     // Never go back: the later one can be where someone only tried this app.
@@ -143,7 +143,12 @@ final class PositionSync {
         local.isFinishNew &&
         local.isFinished &&
         !state.isFinished;
-    final isSynced = !keepsPosition && !keepsFinished;
+    final keepsHidden =
+        local != null &&
+        local.isBeforeSync &&
+        local.wantsHidden != null &&
+        local.wantsHidden != state.isHidden;
+    final isSynced = !keepsPosition && !keepsFinished && !keepsHidden;
     final (:position, :time, :duration) = _place(isbn, state.position, local);
     final nextChange = isSynced ? changedAt : _after(changedAt, changedAt);
     return (
@@ -161,24 +166,28 @@ final class PositionSync {
           ? null
           : changedAt,
       isFinishNew: keepsFinished,
+      wantsHidden: keepsHidden ? local.wantsHidden : null,
     );
   }
 
-  /// The progress that is here, which Libro.fm gets next. At another [position] if
-  /// there is one.
+  /// The progress that is here, which Libro.fm gets next. At the position of [heard]
+  /// if there is one.
   StoredProgress _keep(
     String isbn,
     StoredProgress local,
     DateTime? changedAt, {
-    ListeningPosition? position,
+    BookState? heard,
   }) {
+    final position = heard?.position;
     final place = _place(isbn, position, local);
     final nextChange = _after(local.changedAt, changedAt);
     return (
       position: place.position,
       time: place.time,
       duration: place.duration,
-      listenedAt: local.listenedAt,
+      listenedAt: position == null
+          ? local.listenedAt
+          : heard?.listenedAt ?? local.listenedAt,
       changedAt: nextChange,
       isFinished: local.isFinished,
       isSynced: false,
@@ -189,6 +198,7 @@ final class PositionSync {
           ? null
           : nextChange,
       isFinishNew: local.isFinishNew,
+      wantsHidden: local.wantsHidden,
     );
   }
 
@@ -247,7 +257,11 @@ final class PositionSync {
     if (state == null) return;
     if (state.isHidden case final isHidden?) {
       try {
-        _database.writeHidden(isbn, isHidden: isHidden);
+        _database.writeHidden(
+          isbn,
+          isHidden: isHidden,
+          changedAt: state.changedAt,
+        );
       } catch (error, stack) {
         // The position matters more.
         report(error, stack);
@@ -345,7 +359,8 @@ final class PositionSync {
             trackIndex: change.position.track,
             offset: change.position.offset,
           ),
-          listenedAt: change.changedAt,
+          listenedAt: change.listenedAt,
+          changedAt: change.changedAt,
           isHidden: change.isHidden,
           isFinished: change.isFinished,
         ),
@@ -354,14 +369,19 @@ final class PositionSync {
     _pushedAt = DateTime.now();
     for (final change in changes) {
       final (isbn, changedAt) = (change.isbn, change.changedAt);
-      if (accepted.contains(isbn)) {
+      final isAccepted = accepted.contains(isbn);
+      if (isAccepted) {
         _checked[isbn] = DateTime.now();
       } else {
         // Libro.fm has something newer, or doesn't have the book anymore.
         await _ask(client, isbn);
       }
       // Either way, there is no use in sending this again.
-      _database.markSynced(isbn, changedAt);
+      _database.markSynced(
+        isbn,
+        changedAt,
+        isHidden: isAccepted ? change.isHidden : null,
+      );
     }
   }
 

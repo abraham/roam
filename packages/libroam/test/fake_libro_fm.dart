@@ -130,12 +130,15 @@ final class FakeLibroFm implements HttpClientAdapter {
   Map<String, Object?> _state(String isbn) =>
       states[isbn] ?? {'track_index': null, 'finished': false, 'hidden': false};
 
-  /// Ignores what is older than what it has, like Libro.fm.
+  bool _has(String isbn) => books.any((book) => '${book['isbn']}' == isbn);
+
+  /// Ignores what is older than what it has, like Libro.fm, and other books.
   Map<String, Object?> _sync(Map<String, Object?> body) {
     final updated = <int>[];
     for (final update
         in (body['audiobooks']! as List).cast<Map<String, Object?>>()) {
       final isbn = '${update['isbn']}';
+      if (!_has(isbn)) continue;
       final before = _state(isbn);
       final changedAt = DateTime.parse(update['changed_at']! as String);
       if (before['changed_at'] case final String last
@@ -204,7 +207,9 @@ final class FakeLibroFm implements HttpClientAdapter {
         throw const SocketException('Cancelled');
       }
       final isbn = path.substring(statePath.length);
-      return _json({'user_metadata': _state(isbn)});
+      return _has(isbn)
+          ? _json({'user_metadata': _state(isbn)})
+          : _json({}, status: 404, headers: {'server': 'nginx'});
     }
     return switch (path) {
       '/oauth/token/info' => _json({'resource_owner_id': accountId}),
