@@ -50,7 +50,7 @@ final class LibraryStore {
   /// Asking Libro.fm for changes.
   ValueListenable<RefreshState> get refreshState => _refresh;
 
-  /// The ISBN of the book to continue with, as of when the app was opened.
+  /// The ISBN of the book to continue with.
   ValueListenable<String?> get lastPlayed => _lastPlayed;
 
   /// When Libro.fm last said what is in the library.
@@ -155,16 +155,32 @@ final class LibraryStore {
     event.books.forEach(_showBook);
     _lastPlayed.value = event.lastPlayed;
     _updatedAt.value = event.updatedAt;
-    final isbns = _isbns = [for (final book in event.books) book.isbn];
-    final isSame = switch (_state.value) {
-      Success(:final data) => listEquals(data, isbns),
-      _ => false,
-    };
-    if (!isSame) _state.value = Success(isbns);
+    _isbns = [for (final book in event.books) book.isbn];
+    _state.value = Success(_isbns);
     _updateShown();
-    // Their books can be others now.
-    _groups.keys.map(OpenGroup.new).forEach(_send);
+    _reopenGroups();
   }
+
+  void change(LibraryChanged event) {
+    if (event.viewId != _viewId) return;
+    // The search text has the names of authors and series.
+    final canBeRegrouped =
+        event.isbns != null ||
+        event.books.any(
+          (book) => book.searchText != _books[book.isbn]?.value.searchText,
+        );
+    event.books.forEach(_showBook);
+    _lastPlayed.value = event.lastPlayed;
+    if (event.isbns case final isbns?) {
+      _isbns = isbns;
+      _state.value = Success(isbns);
+    }
+    _updateShown();
+    if (canBeRegrouped) _reopenGroups();
+  }
+
+  /// Authors and series can have other books now.
+  void _reopenGroups() => _groups.keys.map(OpenGroup.new).forEach(_send);
 
   void showBook(BookChanged event) {
     final before = _books[event.book.isbn]?.value;

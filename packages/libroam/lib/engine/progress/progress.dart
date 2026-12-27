@@ -164,7 +164,7 @@ final class Progress {
     final file = File('${_folder.path}/$name');
     if (file.existsSync()) return file;
     _database.forgetDownload(isbn);
-    _library.resend();
+    _library.sendChanges();
     return null;
   }
 
@@ -460,7 +460,7 @@ final class Progress {
     }
     _unsaved.remove(isbn);
     // Marking a book can change which one to continue with.
-    mark == null ? _library.update(isbn) : _library.resend();
+    mark == null ? _library.update(isbn) : _library.sendChanges();
     return true;
   }
 

@@ -293,6 +293,8 @@ final class AppStore {
         account.failSignIn(event);
       case LibraryLoaded():
         library.show(event);
+      case LibraryChanged():
+        library.change(event);
       case BookChanged():
         library.showBook(event);
       case BookOpened():

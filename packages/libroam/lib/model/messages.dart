@@ -236,7 +236,8 @@ final class SignInFailed extends EngineEvent {
   final SignInProblem problem;
 }
 
-/// Answers [OpenLibrary], and is sent again when the library changes.
+/// Answers [OpenLibrary] with all books. Only [LibraryChanged] and [BookChanged] come
+/// after that, unless the account is removed.
 final class LibraryLoaded extends EngineEvent {
   const LibraryLoaded(
     this.viewId,
@@ -255,6 +256,27 @@ final class LibraryLoaded extends EngineEvent {
 
   /// When Libro.fm last said what is in the library.
   final DateTime? updatedAt;
+}
+
+/// What is different since the library was sent.
+final class LibraryChanged extends EngineEvent {
+  const LibraryChanged(
+    this.viewId, {
+    this.books = const [],
+    this.isbns,
+    this.lastPlayed,
+  });
+
+  final int viewId;
+
+  /// The ones that are new or look different.
+  final List<BookView> books;
+
+  /// All books in the order to show them, or null if that is the same.
+  final List<String>? isbns;
+
+  /// The same as [LibraryLoaded.lastPlayed], also if that didn't change.
+  final String? lastPlayed;
 }
 
 /// Answers [OpenBook].

@@ -37,7 +37,7 @@ final class Engine {
       dio: dio,
       onSignedIn: () {
         _downloads.resume();
-        _library.resend();
+        _library.sendChanges();
         unawaited(_library.refresh());
       },
       onSignedOut: () {
@@ -45,7 +45,7 @@ final class Engine {
         _sync.cancel();
         _library
           ..cancelRefresh()
-          ..resend();
+          ..sendChanges();
       },
     );
     _artwork = Artwork(
@@ -121,7 +121,7 @@ final class Engine {
     await _accounts.signOut();
     _database.deleteAccount();
     _emit(const AccountChanged(NoAccount()));
-    _library.resend();
+    _library.sendAll();
     try {
       await _downloads.clear();
       await _artwork.clear();
@@ -153,7 +153,7 @@ final class Engine {
       case RemoveDownload(:final isbn):
         _downloads.remove(isbn);
         // It can have been the last played one, or only shown for its download.
-        _library.resend();
+        _library.sendChanges();
       case DownloadJobStarted(:final jobId):
         _downloads.startJob(jobId);
       case DownloadJobStopped(:final jobId):
@@ -181,10 +181,11 @@ final class Engine {
         _database.writeSpeed(isbn, speed);
         _library.update(isbn);
       case ChangeSettings(:final settings):
+        final before = _database.readSettings();
         _database.writeSettings(settings);
         _emit(SettingsChanged(settings));
         // Books say how long they take at their speed.
-        _library.resend();
+        if (settings.speed != before.speed) _library.sendChanges();
       case OpenBookmarks(:final isbn):
         _bookmarks.open(isbn);
       case AddBookmark():

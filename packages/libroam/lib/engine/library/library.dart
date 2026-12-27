@@ -43,32 +43,73 @@ final class Library {
   var _isRefreshing = false;
   var _cancelToken = CancelToken();
 
+  /// What the UI has, in its order, so only what is different has to be sent.
+  var _sent = const <String, BookView>{};
+  String? _sentLastPlayed;
+
   void open(int viewId) {
     _viewId = viewId;
-    resend();
+    sendAll();
   }
 
-  /// Sends all books again after something else changed them.
-  void resend() => _send(_database.readBooks());
-
-  void _send(List<StoredBook> books) {
+  /// For a new view, or after the account was removed.
+  void sendAll() {
     final viewId = _viewId;
     if (viewId == null) return;
+    final books = _database.readBooks();
+    _sent = _views(books);
+    _sentLastPlayed = _lastPlayed(books);
     _emit(
       LibraryLoaded(
         viewId,
-        [for (final book in books) _view(book)],
-        lastPlayed: _lastPlayed(books),
+        [..._sent.values],
+        lastPlayed: _sentLastPlayed,
         updatedAt: _database.readRefresh().updatedAt,
+      ),
+    );
+  }
+
+  /// Finds out what is different after something changed several books, which of them
+  /// there are, or the one to continue with.
+  void sendChanges() {
+    final viewId = _viewId;
+    if (viewId == null) return;
+    final books = _database.readBooks();
+    final views = _views(books);
+    final lastPlayed = _lastPlayed(books);
+    final changed = [
+      for (final MapEntry(key: isbn, value: view) in views.entries)
+        if (view != _sent[isbn]) view,
+    ];
+    final hasSameOrder = const IterableEquality<String>().equals(
+      views.keys,
+      _sent.keys,
+    );
+    final isSame =
+        changed.isEmpty && hasSameOrder && lastPlayed == _sentLastPlayed;
+    _sent = views;
+    _sentLastPlayed = lastPlayed;
+    if (isSame) return;
+    _emit(
+      LibraryChanged(
+        viewId,
+        books: changed,
+        isbns: hasSameOrder ? null : [...views.keys],
+        lastPlayed: lastPlayed,
       ),
     );
   }
 
   /// Sends a book again after its download, position, or cover changed.
   void update(String isbn) {
-    if (_viewId == null) return;
+    // The UI doesn't have the others.
+    final before = _sent[isbn];
+    if (before == null) return;
     if (_database.readBook(isbn) case final book?) {
-      _emit(BookChanged(_view(book)));
+      final view = _view(book);
+      if (view == before) return;
+      _sent[isbn] = view;
+      _emit(BookChanged(view));
     }
   }
 
@@ -127,25 +168,19 @@ final class Library {
       final books = await client.library(cancelToken: cancelToken);
       // The listener can have signed out in the meantime.
       if (!_accounts.isCurrent(client)) throw const LibroFmCancelledException();
-      final before = _views();
       _database.writeLibrary(books, DateTime.now());
       _sync.reconcile({for (final Book(:isbn, :state) in books) isbn: ?state});
       _bookmarks.import({
         for (final Book(:isbn, :state) in books) isbn: ?state?.bookmarks,
       });
-      final after = _database.readBooks();
-      if (!const ListEquality<BookView>().equals(before, [
-        for (final book in after) _view(book),
-      ])) {
-        _send(after);
-      }
+      sendChanges();
     });
     return problem ?? await _sync.push();
   }
 
-  List<BookView> _views() => [
-    for (final book in _database.readBooks()) _view(book),
-  ];
+  Map<String, BookView> _views(List<StoredBook> books) => {
+    for (final book in books) book.isbn: _view(book),
+  };
 
   BookView _view(StoredBook book) =>
       bookView(book, percent: _percentOf(book.isbn));
