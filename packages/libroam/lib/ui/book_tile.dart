@@ -125,6 +125,7 @@ class BookTile extends StatelessWidget {
     ?book.progress?.text,
     describeDownload(book.download) ??
         (book.download is Downloaded ? 'Downloaded' : 'Not downloaded'),
+    if (book.isArchived) 'Archived',
   ].join(', ');
 }
 

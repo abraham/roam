@@ -112,6 +112,7 @@ void main() {
       isBeforeSync: true,
       movedAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
       isFinishNew: false,
+      wantsHidden: null,
     ));
     expect(second.progress?.isFinished, isTrue);
     expect(database.readDownloads(), [(isbn: '1', file: '1.m4b', bytes: null)]);
@@ -172,6 +173,26 @@ void main() {
     expect(database.readSettings(), sorted);
   });
 
+  test('knows what is archived from before that was shown', () {
+    final old = sqlite3.open(path);
+    for (final migration in AppDatabase.migrations.take(5)) {
+      old.execute(migration);
+    }
+    old
+      ..execute('''
+        INSERT INTO books (isbn, title, place, is_owned, is_hidden)
+          VALUES ('1', 'One', 0, 1, 1), ('2', 'Two', 1, 1, 0),
+            ('3', 'Three', 2, 1, NULL);
+      ''')
+      ..userVersion = 5
+      ..close();
+    expect(open().readBooks().map((book) => book.isArchived), [
+      true,
+      false,
+      false,
+    ]);
+  });
+
   test('knows what Libro.fm does not have yet', () {
     final database = open()
       ..writeLibrary([
@@ -194,17 +215,35 @@ void main() {
     // It changed while it was sent.
     final later = time.add(const Duration(seconds: 1));
     writeTrack(database, '1', 2, changedAt: later);
-    database.markSynced('1', sent.changedAt);
+    database.markSynced('1', sent.changedAt, isHidden: true);
     final again = database.readUnsynced().single;
     expect(again.position.track, 2);
     expect(again.isFinished, isTrue);
 
-    database.markSynced('1', again.changedAt);
+    database.markSynced('1', again.changedAt, isHidden: true);
     expect(database.readUnsynced(), isEmpty);
     // The listener didn't change that anymore.
     writeTrack(database, '1', 3, changedAt: later);
     expect(database.readUnsynced().single.isFinished, isNull);
     expect(database.readProgress('1')?.isFinished, isTrue);
+  });
+
+  test('a late answer does not undo what is archived elsewhere', () {
+    Book hidden({required bool isHidden, required DateTime at}) => Book(
+      isbn: '1',
+      title: 'One',
+      authors: const [],
+      state: BookState(isHidden: isHidden, changedAt: at),
+    );
+    final database = open()
+      ..writeLibrary([hidden(isHidden: false, at: time)], time);
+    final later = time.add(const Duration(seconds: 1));
+    writeTrack(database, '1', 1, changedAt: later);
+    final latest = later.add(const Duration(seconds: 1));
+    database
+      ..writeLibrary([hidden(isHidden: true, at: latest)], time)
+      ..markSynced('1', later, isHidden: false);
+    expect(database.readBook('1')?.isArchived, isTrue);
   });
 
   test('is not touched when it is from a newer version', () {

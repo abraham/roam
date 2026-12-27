@@ -1204,6 +1204,43 @@ void main() {
       expect(progress?.isFinished, isTrue);
     });
 
+    test('does not offer a book that was only archived and brought '
+        'back', () async {
+      repairDatabase();
+      await device.download(otherIsbn);
+      breakDatabase();
+      device.engine
+        ..handle(SetArchived(otherIsbn, isArchived: true))
+        ..handle(SetArchived(otherIsbn, isArchived: false));
+      final found = device.next<LastPlayedFound>();
+      device.engine.handle(const FindLastPlayed());
+      expect((await found).item?.isbn, isbn);
+    });
+
+    test('keeps what was archived, also when listening goes on', () async {
+      device.engine
+        ..handle(SetArchived(isbn, isArchived: true))
+        ..handle(SetFinished(isbn, isFinished: true));
+      // Playing it again only changes that it is finished.
+      final item = await device.play(isbn, from: Duration.zero);
+      expect(item.start, Duration.zero);
+      device
+        ..listen(isbn, Duration.zero, isPlaying: true)
+        ..listen(isbn, minutes7);
+      final found = device.next<LastPlayedFound>();
+      device.engine.handle(const FindLastPlayed());
+      expect((await found).item, isNull);
+
+      repairDatabase();
+      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      expect(device.book(isbn).isArchived, isTrue);
+      final progress = device.database.readProgress(isbn);
+      expect(progress?.time, minutes7);
+      expect(progress?.isFinished, isFalse);
+      await device.until(() => device.remote(isbn) == (1, 120.0));
+      expect(device.libroFm.states[isbn]?['hidden'], isTrue);
+    });
+
     test('knows that a finished book is played again', () async {
       repairDatabase();
       device.listen(isbn, const Duration(minutes: 15));
@@ -1422,6 +1459,7 @@ void main() {
           isBeforeSync: false,
           movedAt: ago(const Duration(minutes: 5)),
           isFinishNew: false,
+          wantsHidden: null,
         ),
       });
       await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
@@ -2223,6 +2261,128 @@ void main() {
       expect(device.book(isbn).progress?.text, '8 min left');
       await device.refresh();
       expect(device.libroFm.states[isbn]?['finished'], isFalse);
+    });
+
+    group('archiving a book', () {
+      void archive(String isbn, {bool isArchived = true}) =>
+          device.engine.handle(SetArchived(isbn, isArchived: isArchived));
+      Object? isHidden(String isbn) => device.libroFm.states[isbn]?['hidden'];
+
+      test('works without a network, and is not listening to it', () async {
+        final heardAt = ago(const Duration(hours: 1));
+        device.listen(isbn, minutes7, time: heardAt);
+        await device.refresh();
+        final touchedAt = device.libroFm.states[isbn]?['last_touched_at'];
+        expect(device.offered, isbn);
+
+        device.libroFm.isReachable = false;
+        archive(isbn);
+        // Never played, and not even downloaded.
+        archive(otherIsbn);
+        expect(device.offered, isNull);
+        final change = device.events.whereType<LibraryChanged>().firstWhere(
+          (event) => event.books.any((book) => book.isArchived),
+        );
+        expect(change.inProgress, isEmpty);
+        device.restart();
+        await device.next<RefreshEnded>(since: 0);
+        expect(device.book(isbn).isArchived, isTrue);
+        expect(device.book(isbn).progress?.text, '8 min left');
+        expect(device.book(otherIsbn).isArchived, isTrue);
+        expect(device.book(otherIsbn).progress, isNull);
+
+        device.libroFm.isReachable = true;
+        await device.refresh();
+        expect((isHidden(isbn), isHidden(otherIsbn)), (true, true));
+        expect(device.remote(isbn), (1, 120.0));
+        expect(device.libroFm.states[isbn]?['finished'], isFalse);
+        expect(device.libroFm.states[isbn]?['last_touched_at'], touchedAt);
+        device.engine.handle(const CountUnsynced());
+        expect((device.events.last as UnsyncedCounted).positions, 0);
+
+        archive(isbn, isArchived: false);
+        expect(device.offered, isbn);
+        await device.until(() => isHidden(isbn) == false);
+        await device.refresh();
+        expect(device.book(isbn).isArchived, isFalse);
+      });
+
+      test('elsewhere is shown here, and undone by a later change', () async {
+        device.listen(isbn, minutes7, time: ago(const Duration(hours: 1)));
+        await device.refresh();
+        void changeElsewhere(Duration time, {required bool hidden}) =>
+            device.libroFm.listenElsewhere(
+              isbn,
+              at: ago(time),
+              track: 1,
+              seconds: 120,
+              hidden: hidden,
+            );
+        changeElsewhere(const Duration(minutes: 5), hidden: true);
+        await device.refresh();
+        expect(device.book(isbn).isArchived, isTrue);
+        expect(device.offered, isNull);
+        changeElsewhere(const Duration(minutes: 4), hidden: false);
+        await device.refresh();
+        expect(device.book(isbn).isArchived, isFalse);
+        expect(device.offered, isbn);
+      });
+
+      test('also works after another device played it', () async {
+        device.listen(isbn, minutes5, time: ago(const Duration(hours: 2)));
+        await device.refresh();
+        final playedAt = ago(const Duration(hours: 1));
+        device.libroFm.listenElsewhere(isbn, at: playedAt, track: 2);
+        final touchedAt = device.libroFm.states[isbn]?['last_touched_at'];
+        archive(isbn);
+        await device.until(() => isHidden(isbn) == true);
+        expect(device.remote(isbn), (2, 0));
+        expect(device.libroFm.states[isbn]?['last_touched_at'], touchedAt);
+      });
+
+      test('is not undone by an old answer, nor by what is sent after '
+          'that', () async {
+        device.listen(isbn, minutes5, time: ago(const Duration(hours: 1)));
+        await device.refresh();
+        final old = {...device.libroFm.states[isbn]!};
+        archive(isbn);
+        await device.refresh();
+        expect(isHidden(isbn), isTrue);
+        // Libro.fm needs a moment to know it everywhere.
+        device.libroFm.states[isbn] = old;
+        await device.refresh();
+        expect(device.book(isbn).isArchived, isTrue);
+        device.listen(isbn, minutes7);
+        await device.until(() => device.remote(isbn) == (1, 120.0));
+        expect(isHidden(isbn), isTrue);
+      });
+
+      test('stays when Libro.fm does not have the book anymore', () async {
+        device.libroFm.books.clear();
+        await device.refresh();
+        archive(isbn);
+        await device.until(() => device.database.countUnsynced() == 0);
+        expect(device.book(isbn).isArchived, isTrue);
+        archive(isbn, isArchived: false);
+        await device.until(() => device.database.countUnsynced() == 0);
+        expect(device.book(isbn).isArchived, isFalse);
+      });
+
+      test('works before Libro.fm was asked about it', () async {
+        sqlite3.open('${device.folder.path}/libroam.db')
+          ..execute('UPDATE books SET is_hidden = NULL')
+          ..close();
+        device.libroFm.listenElsewhere(
+          isbn,
+          at: ago(const Duration(days: 1)),
+          track: 2,
+        );
+        archive(isbn);
+        await device.refresh();
+        expect(isHidden(isbn), isTrue);
+        expect(device.remote(isbn), (2, 0));
+        expect(device.book(isbn).isArchived, isTrue);
+      });
     });
 
     test('nothing is sent after signing out', () async {

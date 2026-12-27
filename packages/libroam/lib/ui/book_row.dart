@@ -67,10 +67,12 @@ class BookRow extends StatelessWidget {
   Widget _text(BuildContext context, BookView book) {
     final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
     final BookView(:title, :authors, :progress, :download) = book;
-    final status =
-        describeDownload(download) ??
-        progress?.text ??
-        (saysNotStarted ? 'Not started' : null);
+    final status = [
+      ?describeDownload(download) ??
+          progress?.text ??
+          (saysNotStarted ? 'Not started' : null),
+      if (book.isArchived) 'Archived',
+    ].join(', ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -94,7 +96,7 @@ class BookRow extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-        if (status != null)
+        if (status.isNotEmpty)
           Text(
             status,
             style: textTheme.bodySmall?.copyWith(

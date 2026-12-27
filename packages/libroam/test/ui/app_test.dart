@@ -502,7 +502,11 @@ void main() {
       store.handle(LibraryChanged(viewId(), inProgress: const ['2', '1']));
       await tester.pump();
       expect(inProgress(tester), ['2', '1']);
-      store.library.setFilter((isDownloaded: true, reading: null));
+      store.library.setFilter((
+        isDownloaded: true,
+        reading: null,
+        isArchived: false,
+      ));
       await tester.pump();
       expect(inProgress(tester), isEmpty);
       store.library.setFilter(LibraryStore.everything);
@@ -632,7 +636,11 @@ void main() {
       await tester.longPress(tile('Title 3'));
       await tester.pumpAndSettle();
       // Its tile isn't there anymore.
-      store.library.setFilter((isDownloaded: false, reading: Reading.finished));
+      store.library.setFilter((
+        isDownloaded: false,
+        reading: Reading.finished,
+        isArchived: false,
+      ));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Remove download'));
       await tester.pumpAndSettle();
@@ -854,6 +862,7 @@ void main() {
       String isbn, {
       BookProgress? progress,
       DownloadState download = const NotDownloaded(),
+      bool isArchived = false,
     }) => BookView(
       isbn: isbn,
       title: 'Title $isbn',
@@ -861,6 +870,7 @@ void main() {
       authorNames: const ['An Author'],
       searchText: 'title $isbn an author',
       progress: progress,
+      isArchived: isArchived,
       download: download,
     );
     List<BookView> library() => [
@@ -924,6 +934,76 @@ void main() {
       expect(shown(tester), hasLength(4));
     });
 
+    testWidgets('shows archived books only on their own', (tester) async {
+      showBooks(library());
+      await pumpApp(tester);
+      Future<void> tapFilter(String filter) async {
+        await tester.ensureVisible(find.widgetWithText(FilterChip, filter));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilterChip, filter));
+        await tester.pumpAndSettle();
+      }
+
+      void change(String isbn, {required bool isArchived}) => store.handle(
+        LibraryChanged(
+          viewId(),
+          books: [one(isbn, progress: finished, isArchived: isArchived)],
+        ),
+      );
+      expect(find.widgetWithText(FilterChip, 'Archived'), findsNothing);
+
+      await choose(tester, 'Archive', title: 'Title 2');
+      SetArchived last() => sent.last as SetArchived;
+      expect((last().isbn, last().isArchived), ('2', true));
+      change('2', isArchived: true);
+      await tester.pumpAndSettle();
+      expect(shown(tester), {'1', '3', '4'});
+      await tester.tap(find.text('Undo'));
+      expect((last().isbn, last().isArchived), ('2', false));
+      await tester.pumpAndSettle();
+
+      await tapFilter('Finished');
+      expect(shown(tester), isEmpty);
+      await tapFilter('Archived');
+      expect(shown(tester), {'2'});
+      await tapFilter('Finished');
+      expect(shown(tester), {'2'});
+      await choose(tester, 'Unarchive', title: 'Title 2');
+      expect((last().isbn, last().isArchived), ('2', false));
+      change('2', isArchived: false);
+      await tester.pumpAndSettle();
+      // It can still be turned off.
+      expect(shown(tester), isEmpty);
+      await tapFilter('Archived');
+      expect(shown(tester), {'1', '2', '3', '4'});
+      expect(find.widgetWithText(FilterChip, 'Archived'), findsNothing);
+    });
+
+    testWidgets('finds archived books after the others, and says so', (
+      tester,
+    ) async {
+      showBooks([one('1', isArchived: true), one('2')]);
+      await pumpApp(tester);
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'title');
+      await tester.pumpAndSettle();
+      expect(
+        [
+          for (final row in tester.widgetList<BookRow>(find.byType(BookRow)))
+            row.book.value.isbn,
+        ],
+        ['2', '1'],
+      );
+      expect(find.text('Archived'), findsOne);
+      await tester.tap(find.text('Title 1'));
+      await tester.pumpAndSettle();
+      await scrollTo(tester, find.text('Unarchive'));
+      await tester.tap(find.text('Unarchive'));
+      expect((sent.last as SetArchived).isArchived, isFalse);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('takes over what changed in the library', (tester) async {
       showBooks(library(), '1');
       await pumpApp(tester);
@@ -983,7 +1063,11 @@ void main() {
     testWidgets('filters what changed too', (tester) async {
       showBooks(library());
       await pumpApp(tester);
-      store.library.setFilter((isDownloaded: false, reading: Reading.finished));
+      store.library.setFilter((
+        isDownloaded: false,
+        reading: Reading.finished,
+        isArchived: false,
+      ));
       await tester.pump();
       expect(shown(tester), {'2'});
       store.handle(
@@ -2156,11 +2240,36 @@ void main() {
         store.library.setFilter((
           isDownloaded: true,
           reading: Reading.inProgress,
+          isArchived: false,
         ));
       },
+      'the archived books': (tester) async {
+        showBooks([
+          const BookView(
+            isbn: '1',
+            title: 'A Book',
+            authors: 'An Author',
+            isArchived: true,
+          ),
+        ]);
+        await tester.pump();
+        await tester.tap(find.text('Show archived books'));
+      },
+      'a library with only archived books': (tester) async => showBooks([
+        const BookView(
+          isbn: '1',
+          title: 'A Book',
+          authors: 'An Author',
+          isArchived: true,
+        ),
+      ]),
       'a filter without books': (tester) async {
         showBooks([book(const NotDownloaded())]);
-        store.library.setFilter((isDownloaded: true, reading: null));
+        store.library.setFilter((
+          isDownloaded: true,
+          reading: null,
+          isArchived: false,
+        ));
       },
       'searching': (tester) async {
         showBooks([

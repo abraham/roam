@@ -52,6 +52,30 @@ Future<void> confirmRemoveDownload(
   if (isSure) store.removeDownload(isbn);
 }
 
+/// Archives a book, or brings it back. It can be gone from the page then, so this can be
+/// undone.
+void setArchived(
+  BuildContext context,
+  AppStore store,
+  String isbn, {
+  required bool isArchived,
+}) {
+  store.library.setArchived(isbn, isArchived: isArchived);
+  ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(
+      SnackBar(
+        persist: false,
+        content: Text(isArchived ? 'Book archived' : 'Back in your library'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () =>
+              store.library.setArchived(isbn, isArchived: !isArchived),
+        ),
+      ),
+    );
+}
+
 /// The most useful thing to do with a book.
 ({IconData icon, String label, VoidCallback run}) mainAction(
   BuildContext context,
@@ -116,6 +140,18 @@ void openActions(
               isFinished ? 'Mark as not finished' : 'Mark as finished',
               () =>
                   store.library.setFinished(book.isbn, isFinished: !isFinished),
+            ),
+            action(
+              book.isArchived
+                  ? Icons.unarchive_outlined
+                  : Icons.archive_outlined,
+              book.isArchived ? 'Unarchive' : 'Archive',
+              () => setArchived(
+                page,
+                store,
+                book.isbn,
+                isArchived: !book.isArchived,
+              ),
             ),
             if (book.download is Downloaded)
               action(

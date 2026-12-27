@@ -8,7 +8,7 @@ Libro.fm.
 
 The app can sign in, show and search your library, download books, and play them
 offline. It has a sleep timer, speeds, chapters, bookmarks, and pages for authors and
-series. Your progress is the same as in Libro.fm's own apps. [PLAN.md](PLAN.md)
+series, and can archive books. Your progress is the same as in Libro.fm's own apps. [PLAN.md](PLAN.md)
 describes what is planned, and [docs/architecture.md](docs/architecture.md) how the code
 is organized.
 

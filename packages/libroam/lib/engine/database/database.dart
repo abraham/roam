@@ -30,6 +30,9 @@ typedef StoredBook = ({
 
   /// Whether [speed] is only of this book.
   bool hasOwnSpeed,
+
+  /// By the listener, on any device. Libro.fm calls that hidden.
+  bool isArchived,
 });
 
 /// The rest of what is known about a book.
@@ -95,6 +98,10 @@ typedef StoredProgress = ({
 
   /// Whether the listener changed [isFinished] since Libro.fm heard about it.
   bool isFinishNew,
+
+  /// Whether the listener archived the book, or brought it back, since Libro.fm heard
+  /// about it. Null if they did neither.
+  bool? wantsHidden,
 });
 
 /// A change that Libro.fm doesn't have yet.
@@ -102,6 +109,10 @@ typedef UnsyncedProgress = ({
   String isbn,
   StoredPosition position,
   DateTime changedAt,
+
+  /// What to tell Libro.fm about when the listener was there. Archiving a book isn't
+  /// listening to it.
+  DateTime listenedAt,
   bool isHidden,
 
   /// If it isn't [changedAt], Libro.fm can have a newer position.
@@ -297,6 +308,13 @@ final class AppDatabase {
     '''
     ALTER TABLE settings ADD COLUMN sort TEXT NOT NULL DEFAULT 'newest';
     ''',
+    '''
+    -- The changed_at of Libro.fm that is_hidden is from, since its answers can be older
+    -- than what it was told.
+    ALTER TABLE books ADD COLUMN hidden_at INTEGER;
+    -- What the listener chose since Libro.fm heard about it, or null.
+    ALTER TABLE positions ADD COLUMN wants_hidden INTEGER;
+    ''',
   ];
 
   final Database _db;
@@ -380,7 +398,8 @@ final class AppDatabase {
 
   static const _progressColumns = '''
     track, offset_ms, time_ms, positions.duration_ms AS file_ms, listened_at,
-      changed_at, is_finished, is_synced, is_before_sync, moved_at, is_finish_new
+      changed_at, is_finished, is_synced, is_before_sync, moved_at, is_finish_new,
+      wants_hidden
   ''';
 
   static const _shownBooks =
@@ -388,6 +407,7 @@ final class AppDatabase {
     SELECT isbn, title, subtitle, series, series_number, cover_url, color, books.duration_ms AS book_ms,
       status, problem, validator, file, books.speed IS NOT NULL AS has_speed,
       coalesce(books.speed, (SELECT speed FROM settings), 100) AS speed,
+      coalesce(wants_hidden, is_hidden, 0) AS is_archived,
       $_progressColumns
     FROM books
     LEFT JOIN covers ON covers.url = cover_url
@@ -471,6 +491,7 @@ final class AppDatabase {
     progress: row['track'] == null ? null : _progress(row),
     speed: row['speed'] as int,
     hasOwnSpeed: row['has_speed'] == 1,
+    isArchived: row['is_archived'] == 1,
   );
 
   static StoredProgress _progress(Row row) => (
@@ -484,6 +505,7 @@ final class AppDatabase {
     isBeforeSync: row['is_before_sync'] == 1,
     movedAt: _date(row['moved_at']),
     isFinishNew: row['is_finish_new'] == 1,
+    wantsHidden: _bool(row['wants_hidden']),
   );
 
   static StoredPosition _position(Row row) => (
@@ -493,6 +515,14 @@ final class AppDatabase {
 
   static Duration? _duration(Object? milliseconds) =>
       milliseconds is int ? Duration(milliseconds: milliseconds) : null;
+
+  static bool? _bool(Object? value) => value == null ? null : value == 1;
+
+  static int? _int(bool? value) => switch (value) {
+    true => 1,
+    false => 0,
+    null => null,
+  };
 
   static DateTime? _date(Object? milliseconds) => milliseconds is int
       ? DateTime.fromMillisecondsSinceEpoch(milliseconds, isUtc: true)
@@ -518,6 +548,9 @@ final class AppDatabase {
     );
   }
 
+  /// Whether an answer of Libro.fm from the time ?13 isn't older than what it was told.
+  static const _isHiddenNew = 'hidden_at IS NULL OR ?13 >= hidden_at';
+
   /// Replaces what is known about the library. [books] has to be all of it.
   ///
   /// Books that are missing are only marked, so their downloads and positions
@@ -527,13 +560,16 @@ final class AppDatabase {
     final insertBook = _db.prepare('''
       INSERT INTO books (
         isbn, title, place, is_owned, subtitle, series, series_number,
-        description, publisher, published_at, duration_ms, cover_url, is_hidden
+        description, publisher, published_at, duration_ms, cover_url, is_hidden,
+        hidden_at
       )
-      VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+      VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
       ON CONFLICT DO UPDATE SET
         title = ?2, place = ?3, is_owned = 1, subtitle = ?4, series = ?5,
         series_number = ?6, description = ?7, publisher = ?8, published_at = ?9,
-        duration_ms = ?10, cover_url = ?11, is_hidden = ?12
+        duration_ms = ?10, cover_url = ?11,
+        is_hidden = iif($_isHiddenNew, ?12, is_hidden),
+        hidden_at = iif($_isHiddenNew, ?13, hidden_at)
     ''');
     final insertAuthor = _db.prepare(
       'INSERT INTO book_authors VALUES (?, ?, ?)',
@@ -556,11 +592,8 @@ final class AppDatabase {
           book.publicationDate?.millisecondsSinceEpoch,
           book.duration?.inMilliseconds,
           cover != null && cover.isScheme('https') ? '$cover' : null,
-          switch (book.state?.isHidden) {
-            true => 1,
-            false => 0,
-            null => null,
-          },
+          _int(book.state?.isHidden),
+          book.state?.changedAt?.millisecondsSinceEpoch,
         ]);
       }
       // The others keep their names, since they can still be downloaded.
@@ -745,9 +778,9 @@ final class AppDatabase {
 
   /// Saves what the listener did on this device, which Libro.fm doesn't know yet.
   ///
-  /// [isFinished] is null if that didn't change, and [hasMoved] false if only
-  /// that did. Does nothing if the book is gone,
-  /// such as after removing the account.
+  /// [isFinished] and [isHidden] are null if that didn't change, and [hasMoved] is
+  /// false if only they did. Does nothing if the book is gone, such as after removing
+  /// the account.
   void writeProgress(
     String isbn,
     StoredPosition position, {
@@ -757,22 +790,24 @@ final class AppDatabase {
     required DateTime changedAt,
     bool hasMoved = true,
     bool? isFinished,
+    bool? isHidden,
   }) => _db.execute(
     '''
     INSERT INTO positions (
       isbn, track, offset_ms, listened_at, time_ms, duration_ms, changed_at,
-      is_finished, is_finish_new, moved_at, is_before_sync
+      is_finished, is_finish_new, moved_at, is_before_sync, wants_hidden
     )
     -- Without is_hidden, nobody has asked Libro.fm about this book yet.
     SELECT isbn, ?2, ?3, ?4, ?5, ?6, ?7, coalesce(?8, 0), ?8 IS NOT NULL, iif(?9, ?7, NULL),
-      is_hidden IS NULL
+      is_hidden IS NULL, ?10
     FROM books WHERE isbn = ?1
     ON CONFLICT DO UPDATE SET
       track = ?2, offset_ms = ?3, listened_at = ?4, time_ms = ?5,
       duration_ms = ?6, changed_at = ?7, is_synced = 0,
       is_finished = coalesce(?8, is_finished),
       is_finish_new = is_finish_new OR ?8 IS NOT NULL,
-      moved_at = iif(?9, ?7, moved_at)
+      moved_at = iif(?9, ?7, moved_at),
+      wants_hidden = coalesce(?10, wants_hidden)
     ''',
     [
       isbn,
@@ -782,12 +817,9 @@ final class AppDatabase {
       time?.inMilliseconds,
       duration?.inMilliseconds,
       changedAt.millisecondsSinceEpoch,
-      switch (isFinished) {
-        true => 1,
-        false => 0,
-        null => null,
-      },
+      _int(isFinished),
       hasMoved ? 1 : 0,
+      _int(isHidden),
     ],
   );
 
@@ -798,9 +830,10 @@ final class AppDatabase {
         '''
         INSERT OR REPLACE INTO positions (
           isbn, track, offset_ms, listened_at, time_ms, duration_ms, changed_at,
-          is_finished, is_synced, is_before_sync, moved_at, is_finish_new
+          is_finished, is_synced, is_before_sync, moved_at, is_finish_new,
+          wants_hidden
         )
-        SELECT isbn, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+        SELECT isbn, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13
         FROM books WHERE isbn = ?1
         ''',
         [
@@ -816,15 +849,22 @@ final class AppDatabase {
           progress.isBeforeSync ? 1 : 0,
           progress.movedAt?.millisecondsSinceEpoch,
           progress.isFinishNew ? 1 : 0,
+          _int(progress.wantsHidden),
         ],
       );
     }
   });
 
-  /// What Libro.fm said about one book since the library was updated.
-  void writeHidden(String isbn, {required bool isHidden}) => _db.execute(
-    'UPDATE books SET is_hidden = ? WHERE isbn = ?',
-    [isHidden ? 1 : 0, isbn],
+  /// What Libro.fm said about one book since the library was updated. Does nothing if
+  /// that is from before what it was told.
+  void writeHidden(
+    String isbn, {
+    required bool isHidden,
+    required DateTime? changedAt,
+  }) => _db.execute(
+    'UPDATE books SET is_hidden = ?1, hidden_at = ?2 '
+    'WHERE isbn = ?3 AND (hidden_at IS NULL OR ?2 >= hidden_at)',
+    [isHidden ? 1 : 0, changedAt?.millisecondsSinceEpoch, isbn],
   );
 
   /// Where a position is in the whole book, once its tracks are known.
@@ -947,15 +987,20 @@ final class AppDatabase {
   /// Leaves out books of which it isn't known yet what to send.
   List<UnsyncedProgress> readUnsynced() => [
     for (final row in _db.select(
-      'SELECT isbn, track, offset_ms, changed_at, is_hidden, is_finished, '
-      'is_finish_new, moved_at $_unsynced AND is_before_sync = 0 '
+      'SELECT isbn, track, offset_ms, changed_at, is_finished, is_finish_new, '
+      'moved_at, coalesce(wants_hidden, is_hidden) AS hide, '
+      // Libro.fm's own apps take finishing a book for listening to it.
+      'iif(wants_hidden IS NOT NULL AND is_finish_new = 0 '
+      'AND moved_at IS NOT changed_at, listened_at, changed_at) AS heard_at '
+      '$_unsynced AND is_before_sync = 0 '
       'AND is_hidden IS NOT NULL ORDER BY changed_at LIMIT 100',
     ))
       (
         isbn: row['isbn'] as String,
         position: _position(row),
         changedAt: _date(row['changed_at'])!,
-        isHidden: row['is_hidden'] == 1,
+        listenedAt: _date(row['heard_at'])!,
+        isHidden: row['hide'] == 1,
         movedAt: _date(row['moved_at']),
         isFinished: row['is_finish_new'] == 1 ? row['is_finished'] == 1 : null,
       ),
@@ -964,10 +1009,34 @@ final class AppDatabase {
   int countUnsynced() =>
       _db.select('SELECT count(*) AS count $_unsynced').single['count'] as int;
 
-  /// Does nothing if the position changed again after [changedAt].
-  void markSynced(String isbn, DateTime changedAt) => _db.execute(
-    'UPDATE positions SET is_synced = 1, is_finish_new = 0 '
-    'WHERE isbn = ? AND changed_at = ?',
-    [isbn, changedAt.millisecondsSinceEpoch],
-  );
+  /// The change at [changedAt] doesn't have to be sent anymore, but another one since
+  /// does. [isHidden] is what Libro.fm accepted along with it, or null if it didn't.
+  void markSynced(
+    String isbn,
+    DateTime changedAt, {
+    required bool? isHidden,
+  }) => _transaction(() {
+    final time = changedAt.millisecondsSinceEpoch;
+    if (isHidden != null) {
+      // Another device can have changed it before this answer came.
+      _db.execute(
+        'UPDATE books SET is_hidden = ?1, hidden_at = ?2 '
+        'WHERE isbn = ?3 AND (hidden_at IS NULL OR ?2 >= hidden_at)',
+        [isHidden ? 1 : 0, time, isbn],
+      );
+    } else {
+      // Libro.fm doesn't have the book anymore, so only the listener decides.
+      _db.execute(
+        'UPDATE books SET is_hidden = p.wants_hidden FROM positions p '
+        'WHERE p.isbn = books.isbn AND p.isbn = ? AND p.changed_at = ? '
+        'AND p.wants_hidden IS NOT NULL',
+        [isbn, time],
+      );
+    }
+    _db.execute(
+      'UPDATE positions SET is_synced = 1, is_finish_new = 0, '
+      'wants_hidden = NULL WHERE isbn = ? AND changed_at = ?',
+      [isbn, time],
+    );
+  });
 }

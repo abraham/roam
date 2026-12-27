@@ -22,8 +22,9 @@ typedef _Move = ({
   bool? isFinished,
 });
 
-/// The listener marked a book, wherever they are in it.
-typedef _Mark = ({bool isFinished, DateTime at});
+/// The listener marked a book as finished or archived it, wherever they are in it. Null
+/// for what they didn't change.
+typedef _Mark = ({bool? isFinished, bool? isArchived, DateTime at});
 
 /// What couldn't be saved about a book.
 typedef _Unsaved = ({
@@ -149,13 +150,19 @@ final class Progress {
     final started = [
       for (final book in _database.readBooks())
         if (book.download?.file != null)
-          if (_read(book.isbn) case final progress?
-              when !progress.isFinished && (progress.time ?? _again) > _still)
-            (isbn: book.isbn, at: progress.listenedAt),
+          if (!(_unsaved[book.isbn]?.mark?.isArchived ?? book.isArchived))
+            if (_read(book.isbn) case final progress?
+                when !progress.isFinished && _hasStarted(progress))
+              (isbn: book.isbn, at: progress.listenedAt),
     ];
     if (started.isEmpty) return null;
     return started.reduce((a, b) => a.at.isAfter(b.at) ? a : b).isbn;
   }
+
+  static bool _hasStarted(StoredProgress progress) => switch (progress.time) {
+    final time? => time > _still,
+    null => progress.position != (track: 0, offset: Duration.zero),
+  };
 
   /// Null if the book isn't downloaded.
   File? _fileOf(String isbn) {
@@ -213,6 +220,7 @@ final class Progress {
       isBeforeSync: saved?.isBeforeSync ?? false,
       movedAt: move?.at ?? saved?.movedAt,
       isFinishNew: true,
+      wantsHidden: mark?.isArchived ?? saved?.wantsHidden,
     );
   }
 
@@ -328,8 +336,36 @@ final class Progress {
 
   void setFinished(String isbn, {required bool isFinished}) {
     _replayed.remove(isbn);
-    _change(isbn, mark: (isFinished: isFinished, at: DateTime.now()));
+    _change(
+      isbn,
+      mark: (isFinished: isFinished, isArchived: null, at: DateTime.now()),
+    );
     _sync.pushSoon();
+  }
+
+  void setArchived(String isbn, {required bool isArchived}) {
+    _change(
+      isbn,
+      mark: (isFinished: null, isArchived: isArchived, at: DateTime.now()),
+    );
+    _sync.pushSoon();
+  }
+
+  static _Mark? _merge(_Mark? before, _Mark? mark, _Move? move) {
+    if (before == null) return mark;
+    final (:isFinished, :isArchived, :at) = before;
+    if (mark != null) {
+      return (
+        isFinished: mark.isFinished ?? isFinished,
+        isArchived: mark.isArchived ?? isArchived,
+        at: mark.at,
+      );
+    }
+    // Getting to the end, or playing it again, is what the listener did last.
+    if (move?.isFinished == null) return before;
+    return isArchived == null
+        ? null
+        : (isFinished: null, isArchived: isArchived, at: at);
   }
 
   /// Saves a change, or keeps it to try again.
@@ -346,8 +382,7 @@ final class Progress {
               at: move.at,
               isFinished: move.isFinished ?? before?.move?.isFinished,
             ),
-      // Getting to the end, or playing it again, is what the listener did last.
-      mark: mark ?? (move?.isFinished == null ? before?.mark : null),
+      mark: _merge(before?.mark, mark, move),
       after: before == null
           ? _database.readProgress(isbn)?.changedAt
           : before.after,
@@ -451,6 +486,7 @@ final class Progress {
           duration: progress?.duration,
           at: latestMark.at,
           isFinished: latestMark.isFinished,
+          isArchived: latestMark.isArchived,
           hasMoved: false,
         );
       }
@@ -471,6 +507,7 @@ final class Progress {
     required Duration? duration,
     required DateTime at,
     required bool? isFinished,
+    bool? isArchived,
     bool hasMoved = true,
   }) {
     final before = _database.readProgress(isbn);
@@ -488,6 +525,7 @@ final class Progress {
           : before.changedAt.add(const Duration(milliseconds: 1)),
       hasMoved: hasMoved,
       isFinished: isFinished,
+      isHidden: isArchived,
     );
   }
 

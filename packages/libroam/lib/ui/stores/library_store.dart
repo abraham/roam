@@ -13,8 +13,13 @@ import 'package:libroam/model/remote_data.dart';
 typedef LibraryState = RemoteData<List<String>, EngineFailed>;
 typedef RefreshState = RemoteData<void, LoadProblem>;
 
-/// Which books to show. Null, or false, for all.
-typedef LibraryFilter = ({bool isDownloaded, Reading? reading});
+/// Which books to show. Null, or false for [isDownloaded], for all. Archived books are
+/// only shown on their own.
+typedef LibraryFilter = ({
+  bool isDownloaded,
+  Reading? reading,
+  bool isArchived,
+});
 
 /// The books in the library. Each has its own listenable, so a change of one
 /// doesn't rebuild the others.
@@ -30,6 +35,7 @@ final class LibraryStore {
   var _isbns = const <String>[];
   final _filter = ValueNotifier<LibraryFilter>(everything);
   final _shown = ValueNotifier<List<String>>(const []);
+  final _hasArchived = ValueNotifier(false);
   final _groups = <GroupId, ValueNotifier<GroupView?>>{};
   final _books = <String, ValueNotifier<BookView>>{};
   final _details = <String, ValueNotifier<BookDetails?>>{};
@@ -39,7 +45,12 @@ final class LibraryStore {
   final _updatedAt = ValueNotifier<DateTime?>(null);
   var _viewId = 0;
 
-  static const LibraryFilter everything = (isDownloaded: false, reading: null);
+  /// Except for what is archived.
+  static const LibraryFilter everything = (
+    isDownloaded: false,
+    reading: null,
+    isArchived: false,
+  );
 
   ValueListenable<LibraryState> get state => _state;
 
@@ -47,6 +58,9 @@ final class LibraryStore {
 
   /// The books in [state] that [filter] lets through.
   ValueListenable<List<String>> get shown => _shown;
+
+  /// Whether any book in [state] is archived.
+  ValueListenable<bool> get hasArchived => _hasArchived;
 
   /// Asking Libro.fm for changes.
   ValueListenable<RefreshState> get refreshState => _refresh;
@@ -71,8 +85,10 @@ final class LibraryStore {
   }
 
   void _updateShown() {
+    if (_state.value case Success(:final data)) {
+      _hasArchived.value = data.any((isbn) => _books[isbn]!.value.isArchived);
+    }
     final shown = switch (_state.value) {
-      Success(:final data) when _filter.value == everything => data,
       Success(:final data) => [
         for (final isbn in data)
           if (_isShown(_books[isbn]!.value)) isbn,
@@ -84,18 +100,26 @@ final class LibraryStore {
   }
 
   bool _isShown(BookView book) {
-    final (:isDownloaded, :reading) = _filter.value;
-    return (!isDownloaded || book.download is Downloaded) &&
+    final (:isDownloaded, :reading, :isArchived) = _filter.value;
+    return book.isArchived == isArchived &&
+        (!isDownloaded || book.download is Downloaded) &&
         (reading == null || book.reading == reading);
   }
 
-  /// The books that have every word of [query] somewhere.
+  /// The books that have every word of [query] somewhere, the archived ones last.
   List<String> search(String query) {
     final words = fold(query).split(' ');
     if (words.first.isEmpty) return const [];
-    return [
+    final found = [
       for (final isbn in _isbns)
-        if (words.every(_books[isbn]!.value.searchText.contains)) isbn,
+        if (_books[isbn]!.value case final book
+            when words.every(book.searchText.contains))
+          book,
+    ];
+    return [
+      for (final isArchived in const [false, true])
+        for (final book in found)
+          if (book.isArchived == isArchived) book.isbn,
     ];
   }
 
@@ -145,6 +169,9 @@ final class LibraryStore {
 
   void setFinished(String isbn, {required bool isFinished}) =>
       _send(SetFinished(isbn, isFinished: isFinished));
+
+  void setArchived(String isbn, {required bool isArchived}) =>
+      _send(SetArchived(isbn, isArchived: isArchived));
 
   /// Asks for the downloads to manage. Null until they are there.
   ValueListenable<DownloadsLoaded?> openDownloads() {

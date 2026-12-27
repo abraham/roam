@@ -146,6 +146,7 @@ final class Library {
       if (view == before) return;
       // Then it can be another one that is in progress, or to continue with.
       if (view.reading != before.reading ||
+          view.isArchived != before.isArchived ||
           view.download is Downloaded != before.download is Downloaded) {
         return sendChanges();
       }
@@ -232,9 +233,10 @@ final class Library {
   static String? _lastPlayed(List<StoredBook> started) =>
       started.firstWhereOrNull((book) => book.download?.file != null)?.isbn;
 
-  /// The books that aren't finished, the one that was played last first.
+  /// The books that aren't finished or archived, the one that was played last first.
   static List<StoredBook> _started(List<StoredBook> books) => [
     for (final book in books)
-      if (progressView(book) case BookProgress(isFinished: false)) book,
+      if (!book.isArchived)
+        if (progressView(book) case BookProgress(isFinished: false)) book,
   ].sorted((a, b) => b.progress!.listenedAt.compareTo(a.progress!.listenedAt));
 }

@@ -175,7 +175,7 @@ final class BookState {
   final ListeningPosition? position;
   final bool isFinished;
 
-  /// Null if Libro.fm doesn't say.
+  /// Whether the listener archived the book. Null if Libro.fm doesn't say.
   final bool? isHidden;
   final DateTime? addedAt;
 
