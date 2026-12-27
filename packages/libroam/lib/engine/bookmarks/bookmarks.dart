@@ -66,7 +66,7 @@ final class Bookmarks {
         .toTrack(time);
     final now = DateTime.now();
     _database.writeBookmarks([
-      (
+      StoredBookmark(
         id: id,
         isbn: isbn,
         kind: kind,
@@ -87,7 +87,10 @@ final class Bookmarks {
   void edit(EditBookmark command) {
     final bookmark = _database.readBookmark(command.id);
     if (bookmark == null || bookmark.note == command.note) return;
-    _database.writeBookmarks([_changed(bookmark, note: command.note)]);
+    _database.writeBookmarks([
+      // One that was deleted in the meantime comes back with its note.
+      bookmark.copyWith(note: command.note, isEdited: true, isDeleted: false),
+    ]);
     open(bookmark.isbn);
   }
 
@@ -95,29 +98,12 @@ final class Bookmarks {
     final bookmark = _database.readBookmark(id);
     if (bookmark == null) return;
     bookmark.kind == BookmarkKind.libroFm
-        ? _database.writeBookmarks([_changed(bookmark, isDeleted: true)])
+        ? _database.writeBookmarks([
+            bookmark.copyWith(isEdited: true, isDeleted: true),
+          ])
         : _database.writeBookmarks([], gone: [id]);
     open(bookmark.isbn);
   }
-
-  static StoredBookmark _changed(
-    StoredBookmark bookmark, {
-    String? note,
-    bool isDeleted = false,
-  }) => (
-    id: bookmark.id,
-    isbn: bookmark.isbn,
-    kind: bookmark.kind,
-    position: bookmark.position,
-    time: bookmark.time,
-    chapterTitle: bookmark.chapterTitle,
-    note: note ?? bookmark.note,
-    createdAt: bookmark.createdAt,
-    // Stays the one of Libro.fm, to notice when it changes there again.
-    changedAt: bookmark.changedAt,
-    isEdited: true,
-    isDeleted: isDeleted,
-  );
 
   /// Takes over what changed in Libro.fm. A change there replaces one that was made
   /// here. Has to get all bookmarks of each book, by ISBN.
@@ -163,7 +149,7 @@ final class Bookmarks {
       offset: bookmark.position.offset,
     );
     final (:time, :title) = places.find(position);
-    return (
+    return StoredBookmark(
       id: bookmark.id,
       isbn: isbn,
       kind: BookmarkKind.libroFm,
@@ -186,18 +172,9 @@ final class Bookmarks {
     _database.writeBookmarks([
       for (final bookmark in bookmarks)
         switch (places.find(bookmark.position)) {
-          (:final time, :final title) => (
-            id: bookmark.id,
-            isbn: isbn,
-            kind: bookmark.kind,
-            position: bookmark.position,
-            time: time,
-            chapterTitle: title,
-            note: bookmark.note,
-            createdAt: bookmark.createdAt,
-            changedAt: bookmark.changedAt,
-            isEdited: bookmark.isEdited,
-            isDeleted: bookmark.isDeleted,
+          (:final time, :final title) => bookmark.copyWith(
+            time: () => time,
+            chapterTitle: () => title,
           ),
         },
     ]);

@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/library/views.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_view.dart';
+
+import 'stored.dart';
 
 void main() {
   BookProgress? progress(
@@ -12,35 +15,20 @@ void main() {
     int track = 0,
     bool isFinished = false,
     int speed = 100,
-  }) => bookView((
-    isbn: '1',
-    title: 'One',
-    subtitle: null,
-    authors: const [],
-    narrators: const [],
-    series: null,
-    seriesNumber: null,
-    coverUrl: null,
-    color: null,
-    duration: inLibrary,
-    download: null,
-    speed: speed,
-    hasOwnSpeed: false,
-    isArchived: false,
-    progress: (
-      position: (track: track, offset: Duration.zero),
-      time: time,
-      duration: inFile,
-      listenedAt: DateTime.utc(2026),
-      changedAt: DateTime.utc(2026),
-      isFinished: isFinished,
-      isSynced: false,
-      isBeforeSync: false,
-      movedAt: null,
-      isFinishNew: false,
-      wantsHidden: null,
+  }) => bookView(
+    storedBook(
+      duration: inLibrary,
+      speed: speed,
+      progress: storedProgress(
+        at: DateTime.utc(2026),
+        track: track,
+        time: time,
+        duration: inFile,
+        isFinished: isFinished,
+      ),
     ),
-  ), percent: null).progress;
+    percent: null,
+  ).progress;
 
   test('says how much is left', () {
     const length = Duration(hours: 10);
@@ -102,17 +90,21 @@ void main() {
     expect(progress(Duration.zero, inFile: const Duration(hours: 1)), isNull);
   });
 
-  BookDetails details({String? series, num? number}) => bookDetails('1', (
-    subtitle: null,
-    narrators: const [],
-    genres: const [],
-    series: series,
-    seriesNumber: number,
-    duration: null,
-    publisher: null,
-    publishedAt: null,
-    description: null,
-  ), const []);
+  BookDetails details({String? series, num? number}) => bookDetails(
+    '1',
+    StoredDetails(
+      subtitle: null,
+      narrators: const [],
+      genres: const [],
+      series: series,
+      seriesNumber: number,
+      duration: null,
+      publisher: null,
+      publishedAt: null,
+      description: null,
+    ),
+    const [],
+  );
 
   test('describes a book with what is known', () {
     expect(details(series: 'S', number: 2.0).series, 'S, book 2');

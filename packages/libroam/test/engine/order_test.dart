@@ -3,6 +3,8 @@ import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/library/order.dart';
 import 'package:libroam/model/settings.dart';
 
+import 'stored.dart';
+
 void main() {
   StoredBook book(
     String title, {
@@ -12,36 +14,19 @@ void main() {
     int? playedAt,
     int? markedAt,
     int track = 1,
-  }) => (
+  }) => storedBook(
     isbn: title,
     title: title,
-    subtitle: null,
     authors: [?author],
-    narrators: const [],
     series: series,
     seriesNumber: number,
-    coverUrl: null,
-    color: null,
-    duration: null,
-    download: null,
     progress: playedAt == null && markedAt == null
         ? null
-        : (
-            position: (track: track, offset: Duration.zero),
-            time: null,
-            duration: null,
-            listenedAt: DateTime.utc(2026, 1, playedAt ?? markedAt!),
-            changedAt: DateTime.utc(2026),
-            isFinished: false,
-            isSynced: true,
-            isBeforeSync: false,
+        : storedProgress(
+            at: DateTime.utc(2026, 1, playedAt ?? markedAt!),
+            track: track,
             movedAt: playedAt == null ? null : DateTime.utc(2026, 1, playedAt),
-            isFinishNew: false,
-            wantsHidden: null,
           ),
-    speed: 100,
-    hasOwnSpeed: false,
-    isArchived: false,
   );
 
   List<String> titles(List<StoredBook> books, LibrarySort sort) => [

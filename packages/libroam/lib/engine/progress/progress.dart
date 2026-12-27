@@ -205,22 +205,17 @@ final class Progress {
     final mark = unsaved?.mark;
     final at = mark?.at ?? move?.at;
     if (at == null) return saved;
-    return (
-      position:
-          move?.position ??
-          saved?.position ??
-          (track: 0, offset: Duration.zero),
-      time: move == null ? saved?.time : move.time,
-      duration: move == null ? saved?.duration : move.duration,
-      listenedAt: move?.at ?? saved?.listenedAt ?? at,
+    return (saved ?? StoredProgress.unplayed(at)).copyWith(
+      position: move?.position,
+      time: move == null ? null : () => move.time,
+      duration: move == null ? null : () => move.duration,
+      listenedAt: move?.at,
       changedAt: at,
-      isFinished:
-          mark?.isFinished ?? move?.isFinished ?? saved?.isFinished ?? false,
+      isFinished: mark?.isFinished ?? move?.isFinished,
       isSynced: false,
-      isBeforeSync: saved?.isBeforeSync ?? false,
-      movedAt: move?.at ?? saved?.movedAt,
+      movedAt: move == null ? null : () => move.at,
       isFinishNew: true,
-      wantsHidden: mark?.isArchived ?? saved?.wantsHidden,
+      wantsHidden: mark?.isArchived == null ? null : () => mark!.isArchived,
     );
   }
 

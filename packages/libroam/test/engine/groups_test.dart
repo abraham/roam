@@ -3,6 +3,8 @@ import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/library/groups.dart';
 import 'package:libroam/model/group_view.dart';
 
+import 'stored.dart';
+
 void main() {
   StoredBook book(
     String isbn, {
@@ -10,22 +12,13 @@ void main() {
     List<String> narrators = const [],
     String? series,
     num? number,
-  }) => (
+  }) => storedBook(
     isbn: isbn,
     title: isbn,
-    subtitle: null,
     authors: authors,
     narrators: narrators,
     series: series,
     seriesNumber: number,
-    coverUrl: null,
-    color: null,
-    duration: null,
-    download: null,
-    progress: null,
-    speed: 100,
-    hasOwnSpeed: false,
-    isArchived: false,
   );
 
   /// One line for each section.

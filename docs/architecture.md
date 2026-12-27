@@ -158,6 +158,10 @@ library.
 - [database.dart](../packages/libroam/lib/engine/database/database.dart) has the schema
   as a list of migrations. Only add to it. If the database can't be opened, the app says
   so and leaves the file alone.
+- [stored.dart](../packages/libroam/lib/engine/database/stored.dart) has what it reads
+  and writes. Types with many fields are classes, and all of their fields are required, so
+  the analyzer finds every place that has to know about a new one. Change progress and
+  bookmarks with `copyWith`, never field by field.
 - The token is in Android's secure storage, and never in the database.
 - The account stays when its login is rejected, and only that account can sign in
   again. Books that are removed from the library stay in the database, and are shown
