@@ -154,6 +154,19 @@ final class _Device {
     return events.skip(from).whereType<LibraryLoaded>().single.books;
   }
 
+  /// The book that the UI offers to continue with.
+  String? get offered => events
+      .map(
+        (event) => switch (event) {
+          LibraryLoaded(:final lastPlayed) => (lastPlayed,),
+          LibraryChanged(:final lastPlayed) => (lastPlayed,),
+          _ => null,
+        },
+      )
+      .nonNulls
+      .last
+      .$1;
+
   BookView book(String isbn) => books.singleWhere((book) => book.isbn == isbn);
 
   List<String> get audioFiles => [
@@ -447,7 +460,7 @@ void main() {
       device.listen(isbn, const Duration(minutes: 6));
       expect(loaded().lastPlayed, isbn);
       device.engine.handle(RemoveDownload(isbn));
-      expect(device.events.whereType<LibraryLoaded>().last.lastPlayed, isNull);
+      expect(device.offered, isNull);
     });
 
     test('marking a book does not count as listening to it', () async {
@@ -461,8 +474,6 @@ void main() {
         ..listen(otherIsbn, const Duration(minutes: 5), time: ago(20))
         ..listen(isbn, const Duration(minutes: 5), time: ago(10));
       // The UI has to hear about it, since that can be the one that it offers.
-      String? offered() =>
-          device.events.whereType<LibraryLoaded>().last.lastPlayed;
       Future<String?> forHeadset() async {
         final found = device.next<LastPlayedFound>();
         device.engine.handle(const FindLastPlayed());
@@ -470,18 +481,18 @@ void main() {
       }
 
       device.engine.handle(SetFinished(otherIsbn, isFinished: true));
-      expect(offered(), isbn);
+      expect(device.offered, isbn);
       expect(await forHeadset(), isbn);
       device.engine.handle(SetFinished(otherIsbn, isFinished: false));
-      expect(offered(), isbn);
+      expect(device.offered, isbn);
       expect(await forHeadset(), isbn);
 
       // Now the one that was played last.
       device.engine.handle(SetFinished(isbn, isFinished: true));
-      expect(offered(), otherIsbn);
+      expect(device.offered, otherIsbn);
       expect(await forHeadset(), otherIsbn);
       device.engine.handle(SetFinished(otherIsbn, isFinished: true));
-      expect(offered(), isNull);
+      expect(device.offered, isNull);
       expect(await forHeadset(), isNull);
     });
 
@@ -540,7 +551,7 @@ void main() {
       final before = device.book(isbn);
       device.libroFm.books.clear();
       device.engine.handle(const RefreshLibrary());
-      await device.next<LibraryLoaded>();
+      await device.next<LibraryChanged>();
       expect(device.books.single, before);
       // So it is still found by its author and narrator.
       expect(before.authorNames, isNotEmpty);
@@ -560,7 +571,138 @@ void main() {
       final before = device.events.length;
       device.engine.handle(const RefreshLibrary());
       await device.next<RefreshEnded>();
-      expect(device.events.skip(before).whereType<LibraryLoaded>(), isEmpty);
+      expect(
+        device.events
+            .skip(before)
+            .where(
+              (event) => event is LibraryLoaded || event is LibraryChanged,
+            ),
+        isEmpty,
+      );
+    });
+  });
+
+  group('after the first time, the library only sends', () {
+    const minutes5 = Duration(minutes: 5);
+
+    setUp(() async {
+      await device.signIn();
+      await device.download(isbn);
+      await device.download(otherIsbn);
+      device
+        ..listen(isbn, minutes5)
+        ..listen(otherIsbn, minutes5);
+      // Everything, as when the app is opened.
+      device.engine.handle(const OpenLibrary(1));
+    });
+
+    /// All events about books since [action], and none that has all of them.
+    Future<List<LibraryChanged>> changesOf(
+      FutureOr<void> Function() action,
+    ) async {
+      final before = device.events.length;
+      await action();
+      final events = device.events.skip(before);
+      expect(events.whereType<LibraryLoaded>(), isEmpty);
+      return events.whereType<LibraryChanged>().toList();
+    }
+
+    List<String> isbnsOf(LibraryChanged change) => [
+      for (final book in change.books) book.isbn,
+    ];
+
+    test('nothing when no book looks different', () async {
+      final settings = Settings(skipBack: Settings.skips.first);
+      expect(
+        await changesOf(() => device.engine.handle(ChangeSettings(settings))),
+        isEmpty,
+      );
+      expect(await changesOf(device.refresh), isEmpty);
+      final before = device.events.length;
+      // At the same place.
+      device.engine.handle(SetSpeed(isbn, 100));
+      expect(device.events, hasLength(before));
+    });
+
+    test('books that take longer or shorter at another speed', () async {
+      device.engine.handle(SetSpeed(otherIsbn, 150));
+      final [change] = await changesOf(
+        () => device.engine.handle(const ChangeSettings(Settings(speed: 200))),
+      );
+      expect(isbnsOf(change), [isbn]);
+      expect(change.isbns, isNull);
+      expect(change.lastPlayed, otherIsbn);
+    });
+
+    test('a book that is marked, and what to continue with', () async {
+      final [change] = await changesOf(
+        () => device.engine.handle(SetFinished(otherIsbn, isFinished: true)),
+      );
+      expect(isbnsOf(change), [otherIsbn]);
+      expect(change.isbns, isNull);
+      expect(change.lastPlayed, isbn);
+    });
+
+    test('what to continue with after removing a download', () async {
+      final before = device.events.length;
+      final [change] = await changesOf(
+        () => device.engine.handle(RemoveDownload(otherIsbn)),
+      );
+      // The book came already.
+      final books = device.events.skip(before).whereType<BookChanged>();
+      expect(books.last.book.download, isA<NotDownloaded>());
+      expect(change.books, isEmpty);
+      expect(change.isbns, isNull);
+      expect(change.lastPlayed, isbn);
+    });
+
+    test('the order without a book that is gone', () async {
+      device.libroFm.books.removeAt(1);
+      expect(
+        (await changesOf(device.refresh)).single.isbns,
+        // Still there while it is downloaded, but last.
+        [isbn, FakeLibroFm.isbn(3), otherIsbn],
+      );
+      final [change] = await changesOf(
+        () => device.engine.handle(RemoveDownload(otherIsbn)),
+      );
+      expect(change.isbns, [isbn, FakeLibroFm.isbn(3)]);
+      expect(change.books, isEmpty);
+    });
+
+    test('new books and those that Libro.fm changed', () async {
+      device.libroFm.books[2]['title'] = 'Another Title';
+      device.libroFm.books.insert(0, {
+        ...device.libroFm.books.first,
+        'isbn': 9780000000099,
+      });
+      final [change] = await changesOf(device.refresh);
+      expect(isbnsOf(change), ['9780000000099', FakeLibroFm.isbn(3)]);
+      expect(change.books.last.title, 'Another Title');
+      expect(change.isbns, [
+        '9780000000099',
+        isbn,
+        otherIsbn,
+        FakeLibroFm.isbn(3),
+      ]);
+    });
+
+    test('the downloads that wait for a login', () async {
+      final waiting = FakeLibroFm.isbn(3);
+      device.engine.handle(DownloadBook(waiting));
+      final [change] = await changesOf(() async {
+        device.engine.handle(const SignOut());
+        await device.next<LibraryChanged>();
+      });
+      expect(isbnsOf(change), [waiting]);
+      expect(change.isbns, isNull);
+    });
+
+    test('all of them again to a new view', () {
+      final before = device.events.length;
+      device.engine.handle(const OpenLibrary(2));
+      final loaded = device.events.skip(before).single as LibraryLoaded;
+      expect((loaded.viewId, loaded.books.length), (2, 3));
     });
   });
 
@@ -678,7 +820,7 @@ void main() {
       device.engine.handle(DownloadBook(isbn));
       await device.runJob();
       device.engine.handle(const SignOut());
-      await device.next<LibraryLoaded>();
+      await device.next<LibraryChanged>();
       expect(
         device.book(isbn).download,
         const DownloadFailed(DownloadProblem.signedOut),
@@ -828,7 +970,7 @@ void main() {
       device.listen(isbn, position);
       File('${device.folder.path}/books/$isbn.m4b').deleteSync();
       device.engine.handle(PlayBook(isbn));
-      await device.next<LibraryLoaded>();
+      await device.next<LibraryChanged>();
       expect(device.events.whereType<PlaybackReady>(), isEmpty);
       expect(device.book(isbn).download, isA<NotDownloaded>());
 
@@ -1289,11 +1431,12 @@ void main() {
       device.listen(isbn, const Duration(minutes: 5));
       final before = device.events.length;
       device.engine.handle(const ChangeSettings(Settings(speed: 200)));
-      final loaded = device.events.skip(before).whereType<LibraryLoaded>().last;
-      expect(
-        loaded.books.singleWhere((book) => book.isbn == isbn).progress?.text,
-        '5 min left',
-      );
+      final changed = device.events
+          .skip(before)
+          .whereType<LibraryChanged>()
+          .single;
+      expect(changed.books.single.isbn, isbn);
+      expect(changed.books.single.progress?.text, '5 min left');
     });
   });
 

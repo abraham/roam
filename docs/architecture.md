@@ -52,6 +52,11 @@ Folders without code hold a `.gitkeep`. Delete it when adding the first file.
 - `OpenLibrary` has a number that goes up with each request, and its answer repeats
   it. [LibraryStore](../packages/libroam/lib/ui/stores/library_store.dart) ignores
   answers to earlier ones. Do the same for everything else that can be asked twice.
+- `LibraryLoaded` has all books, for a new view only. After that,
+  [Library](../packages/libroam/lib/engine/library/library.dart) knows what the UI has,
+  and sends what is different: `BookChanged` for one book, and `LibraryChanged` for
+  several, their order, or the one to continue with. Call its `sendChanges` after
+  changing more than one book.
 - An error that nothing expected is logged without its message, which could be
   private, and the engine continues. If the engine can't start, or stops, there is one
   `EngineFailed`. The library then shows an error with a button that starts a new

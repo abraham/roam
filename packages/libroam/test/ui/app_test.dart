@@ -589,6 +589,75 @@ void main() {
       expect(shown(tester), hasLength(4));
     });
 
+    testWidgets('takes over what changed in the library', (tester) async {
+      showBooks(library(), '1');
+      await pumpApp(tester);
+      final rebuilt = <String>[];
+      for (final isbn in ['1', '2', '3']) {
+        store.library.book(isbn).addListener(() => rebuilt.add(isbn));
+      }
+      store.library.openGroup(const GroupId.author('An Author'));
+      final before = sent.length;
+      store.handle(
+        LibraryChanged(
+          viewId(),
+          books: [one('2', progress: started)],
+          lastPlayed: '1',
+        ),
+      );
+      await tester.pump();
+      expect(rebuilt, ['2']);
+      expect(shown(tester), {'1', '2', '3', '4'});
+      expect(find.text('Continue'), findsOne);
+      // Its books are the same.
+      expect(sent.skip(before).whereType<OpenGroup>(), isEmpty);
+
+      store.handle(
+        LibraryChanged(viewId(), books: [one('5')], isbns: const ['5', '3']),
+      );
+      await tester.pump();
+      expect(shown(tester), {'5', '3'});
+      expect(find.text('Continue'), findsNothing);
+      expect(store.library.search('title'), ['5', '3']);
+      expect(sent.skip(before).whereType<OpenGroup>(), hasLength(1));
+
+      // It belongs to another author now.
+      store.handle(
+        LibraryChanged(
+          viewId(),
+          books: [
+            const BookView(
+              isbn: '3',
+              title: 'Title 3',
+              authors: 'Another',
+              searchText: 'title 3 another',
+            ),
+          ],
+        ),
+      );
+      expect(sent.skip(before).whereType<OpenGroup>(), hasLength(2));
+
+      // Of an engine that was replaced since.
+      store
+        ..handle(const EngineFailed('Stopped'))
+        ..restart()
+        ..handle(LibraryChanged(viewId() - 1, isbns: const []));
+      expect(store.library.search('title'), ['5', '3']);
+    });
+
+    testWidgets('filters what changed too', (tester) async {
+      showBooks(library());
+      await pumpApp(tester);
+      store.library.setFilter((isDownloaded: false, reading: Reading.finished));
+      await tester.pump();
+      expect(shown(tester), {'2'});
+      store.handle(
+        LibraryChanged(viewId(), books: [one('3', progress: finished)]),
+      );
+      await tester.pump();
+      expect(shown(tester), {'2', '3'});
+    });
+
     testWidgets('searches while typing', (tester) async {
       showBooks(library());
       await pumpApp(tester);
