@@ -45,3 +45,41 @@ To measure how fast it is, connect a phone and run `tool/fling.sh` and
 
 After changing a `uses:` line in a workflow, run
 [`gh actions-lock`](https://github.com/github/gh-actions-lock).
+
+## Releases
+
+Raise both parts of `version` in
+[packages/libroam/pubspec.yaml](packages/libroam/pubspec.yaml), such as from `0.1.0+1` to
+`0.2.0+2`, and merge that into `main`. Then push a tag with the first part:
+
+```sh
+git switch main && git pull
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+[release.yml](.github/workflows/release.yml) builds the app, signs it, and publishes it as
+`libroam-v0.2.0.apk` in a GitHub release. A published release can't be changed, so fix
+mistakes with another version.
+
+### Signing key
+
+This is needed once. Android only installs an update if it has the same key as the app
+before, so **keep a copy of the file and its password somewhere safe**. Without them,
+everyone has to uninstall the app to get the next version.
+
+```sh
+keytool -genkeypair -keystore ~/libroam.keystore -alias libroam \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=LibroAM"
+```
+
+Only workflows for tags that start with `v` get the key:
+
+```sh
+gh api -X PUT repos/abraham/libroam/environments/release \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api repos/abraham/libroam/environments/release/deployment-branch-policies \
+  -f name='v*' -f type=tag
+base64 -i ~/libroam.keystore | gh secret set ANDROID_KEYSTORE_BASE64 --env release
+gh secret set ANDROID_KEYSTORE_PASSWORD --env release   # asks for it
+```
