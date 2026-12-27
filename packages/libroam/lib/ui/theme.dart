@@ -62,7 +62,8 @@ ThemeData _theme(ColorScheme colors) {
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
       fillColor: colors.surfaceContainerHigh,
-      border: const OutlineInputBorder(
+      // Not an outline, which would have the label on its edge, half outside.
+      border: const UnderlineInputBorder(
         borderRadius: BorderRadius.all(Radius.circular(20)),
         borderSide: BorderSide.none,
       ),

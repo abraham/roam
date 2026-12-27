@@ -743,6 +743,42 @@ void main() {
       expect(find.text('A Book'), findsOne);
     });
 
+    testWidgets('only lets a password be saved once it is known to be right', (
+      tester,
+    ) async {
+      /// What password managers were told: to save it, or not to.
+      List<bool> told() => [
+        for (final call in tester.testTextInput.log)
+          if (call.method == 'TextInput.finishAutofillContext')
+            call.arguments as bool,
+      ];
+      showBooks();
+      store.handle(signedOut);
+      await pumpApp(tester);
+      Future<void> open() async {
+        await tester.tap(find.text('Sign back in'));
+        await tester.pumpAndSettle();
+        await submit(tester);
+      }
+
+      await open();
+      store.handle(const SignInFailed(SignInProblem.wrongCredentials));
+      await tester.pump();
+      expect(told(), isEmpty);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(told(), [false]);
+
+      tester.testTextInput.log.clear();
+      await open();
+      expect(told(), isEmpty);
+      store.handle(signedIn);
+      expect(told(), [true]);
+      await tester.pumpAndSettle();
+      // Closing the form comes after that, when there is nothing left to save.
+      expect(told(), [true, false]);
+    });
+
     testWidgets('does not close the library after going back', (tester) async {
       showBooks();
       store.handle(signedOut);
