@@ -155,9 +155,13 @@ library.
 
 ## Data
 
-- [database.dart](../packages/libroam/lib/engine/database/database.dart) has the schema
-  as a list of migrations. Only add to it. If the database can't be opened, the app says
-  so and leaves the file alone.
+- [database.dart](../packages/libroam/lib/engine/database/database.dart) opens the
+  database. If it can't be opened, the app says so and leaves the file alone. Everything
+  else is in parts of it, with one extension of `AppDatabase` for each topic, such as
+  [positions.dart](../packages/libroam/lib/engine/database/positions.dart). Only they can
+  use SQL, and the others only see `AppDatabase`.
+- [migrations.dart](../packages/libroam/lib/engine/database/migrations.dart) has the
+  schema as a list of migrations. Only add to it.
 - [stored.dart](../packages/libroam/lib/engine/database/stored.dart) has what it reads
   and writes. Types with many fields are classes, and all of their fields are required, so
   the analyzer finds every place that has to know about a new one. Change progress and
