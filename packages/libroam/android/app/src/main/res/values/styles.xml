@@ -7,5 +7,8 @@
     <!-- The window behind the Flutter UI. -->
     <style name="NormalTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
+        <!-- Flutter shows what has the focus. With a keyboard, Android would also draw over
+             the whole UI, which is one view to it. -->
+        <item name="android:defaultFocusHighlightEnabled">false</item>
     </style>
 </resources>
