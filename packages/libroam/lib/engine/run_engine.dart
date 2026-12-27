@@ -23,29 +23,41 @@ void runEngine(EngineArguments arguments) => runEngineWith(arguments);
 /// An error that nothing expected is logged, and the engine continues. It would
 /// end the isolate otherwise.
 ///
-/// [adapter] answers requests in place of the network.
-void runEngineWith(EngineArguments arguments, {HttpClientAdapter? adapter}) =>
-    runZonedGuarded(() => _run(arguments, adapter), report);
+/// [adapter] answers requests in place of the network. [signIn] is done if there is
+/// no account.
+void runEngineWith(
+  EngineArguments arguments, {
+  HttpClientAdapter? adapter,
+  SignIn? signIn,
+}) => runZonedGuarded(() => _run(arguments, adapter, signIn), report);
 
-Future<void> _run(EngineArguments arguments, HttpClientAdapter? adapter) async {
+Future<void> _run(
+  EngineArguments arguments,
+  HttpClientAdapter? adapter,
+  SignIn? signIn,
+) async {
   final (events, token) = arguments;
   try {
     BackgroundIsolateBinaryMessenger.ensureInitialized(token);
     DartPluginRegistrant.ensureInitialized();
 
     final folder = await getApplicationSupportDirectory();
+    final cache = await getApplicationCacheDirectory();
+    final database = AppDatabase.open('${folder.path}/libroam.db');
     final engine = Engine(
       events.send,
-      database: AppDatabase.open('${folder.path}/libroam.db'),
+      database: database,
       tokens: const SecureTokenStore(),
       dio: _dio(adapter),
       fileDio: _dio(adapter),
       folder: Directory('${folder.path}/books'),
+      coverCache: Directory('${cache.path}/covers'),
     );
     log('ENGINE_STARTED');
     final commands = ReceivePort('commands');
     events.send(commands.sendPort);
     engine.start();
+    if (signIn != null && database.readAccount() == null) engine.handle(signIn);
     commands.listen((command) => engine.handle(command as Command));
   } catch (error, stack) {
     // Without the database, there is nothing it can do.

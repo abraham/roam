@@ -1,0 +1,230 @@
+import 'dart:math';
+
+import 'package:libroam/model/playback.dart';
+import 'package:libroam/ui/cover.dart';
+import 'package:libroam/ui/player_bar.dart';
+import 'package:libroam/ui/position_builder.dart';
+import 'package:libroam/ui/stores/app_store.dart';
+import 'package:libroam/ui/theme.dart';
+import 'package:libroam/ui/time.dart';
+import 'package:material_ui/material_ui.dart';
+
+void openPlayer(BuildContext context, AppStore store) =>
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (context) => PlayerPage(store)));
+
+/// Everything to control what is playing. Empty if that stops.
+class PlayerPage extends StatefulWidget {
+  const PlayerPage(this.store, {super.key});
+
+  final AppStore store;
+
+  @override
+  State<PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends State<PlayerPage> {
+  /// Where the listener drags to.
+  Duration? _dragged;
+
+  AppStore get _store => widget.store;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: PositionBuilder(
+      _store.playback,
+      builder: (context, state, position) {
+        final book = _store.library.find(state.isbn)?.value;
+        return DecoratedBox(
+          decoration: coverBackground(book?.color),
+          child: CustomScrollView(
+            slivers: [
+              CoverAppBar(book?.color),
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: SafeArea(
+                  top: false,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: maxContentWidth,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (book != null)
+                              Center(
+                                child: Cover(
+                                  _store.covers,
+                                  book,
+                                  size: _coverSize(context),
+                                  heroTag: PlayerBar.coverTag,
+                                ),
+                              ),
+                            const SizedBox(height: 32),
+                            ..._text(context, state, book?.authors ?? ''),
+                            const SizedBox(height: 24),
+                            _seekBar(context, state, _dragged ?? position),
+                            const SizedBox(height: 16),
+                            _buttons(state),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+
+  /// Leaves space for the controls, also when the phone is held sideways.
+  static double _coverSize(BuildContext context) {
+    final Size(:width, :height) = MediaQuery.sizeOf(context);
+    return min(width - 48, height * 0.42).clamp(0, 360);
+  }
+
+  List<Widget> _text(
+    BuildContext context,
+    PlaybackState state,
+    String authors,
+  ) {
+    final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
+    return [
+      Semantics(
+        header: true,
+        child: Text(
+          state.title,
+          style: textTheme.headlineSmallEmphasized,
+          textAlign: TextAlign.center,
+        ),
+      ),
+      if (authors.isNotEmpty)
+        Text(
+          authors,
+          style: textTheme.titleMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      if (state.hasFailed)
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            "This book can't be played. Remove its download, and download it "
+            'again.',
+            style: TextStyle(color: colors.error),
+            textAlign: TextAlign.center,
+          ),
+        ),
+    ];
+  }
+
+  Widget _seekBar(
+    BuildContext context,
+    PlaybackState state,
+    Duration position,
+  ) {
+    final duration = state.duration;
+    final end = (duration ?? position).inMilliseconds.toDouble();
+    return Column(
+      children: [
+        Slider(
+          max: end,
+          value: position.inMilliseconds.toDouble().clamp(0, end),
+          semanticFormatterCallback: (value) =>
+              describeTime(Duration(milliseconds: value.round())),
+          onChanged: duration == null
+              ? null
+              : (value) => setState(
+                  () => _dragged = Duration(milliseconds: value.round()),
+                ),
+          onChangeEnd: (value) {
+            _store.player.seekTo(Duration(milliseconds: value.round()));
+            setState(() => _dragged = null);
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          // The slider says the same to screen readers.
+          child: ExcludeSemantics(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                // As wide as there is space, so the times are at the ends.
+                const SizedBox(width: double.infinity),
+                Text(formatTime(position)),
+                if (duration != null)
+                  Text('-${formatTime(duration - position)}'),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buttons(PlaybackState state) => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    spacing: 16,
+    children: [
+      _SkipButton(
+        AppStore.skipBack,
+        isForward: false,
+        onPressed: () => _store.skip(-AppStore.skipBack),
+      ),
+      PlayButton(_store, state, size: ButtonSizeVariant.large),
+      _SkipButton(
+        AppStore.skipForward,
+        isForward: true,
+        onPressed: () => _store.skip(AppStore.skipForward),
+      ),
+    ],
+  );
+}
+
+/// An arrow around how many seconds it skips.
+class _SkipButton extends StatelessWidget {
+  const _SkipButton(
+    this.time, {
+    required this.isForward,
+    required this.onPressed,
+  });
+
+  final Duration time;
+  final bool isForward;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton.filledTonal(
+    style: const ButtonStyle(sizeVariant: ButtonSizeVariant.medium),
+    icon: Stack(
+      alignment: Alignment.center,
+      children: [
+        Transform.flip(
+          flipX: isForward,
+          child: const Icon(Icons.replay_rounded, size: 36),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          // Part of the icon, so it doesn't grow with the text.
+          child: ExcludeSemantics(
+            child: Text(
+              '${time.inSeconds}',
+              textScaler: TextScaler.noScaling,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      ],
+    ),
+    tooltip: '${isForward ? 'Forward' : 'Back'} ${time.inSeconds} seconds',
+    onPressed: onPressed,
+  );
+}

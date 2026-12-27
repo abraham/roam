@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:image/image.dart' show Image, encodeJpg;
 
 /// Answers like Libro.fm, for tests and for `tool/fake_main.dart`.
 ///
@@ -15,12 +16,30 @@ final class FakeLibroFm implements HttpClientAdapter {
     this.trackCount = 3,
     this.trackLength = const Duration(minutes: 5),
     this.bytesPerSecond,
+    this.coverSize = 32,
   }) : books = [
          for (var i = 1; i <= bookCount; i++)
            {
              'isbn': 9780000000000 + i,
-             'title': 'Book $i',
+             'title': i % 5 == 0
+                 ? 'Book $i, with a Title That Is Quite a Bit Longer Than Others'
+                 : 'Book $i',
+             'subtitle': i % 3 == 0 ? 'A Subtitle' : null,
              'authors': ['Author ${i % 7}'],
+             'series': i % 4 == 0 ? 'Series ${i % 11}' : '',
+             'series_num': i % 8 == 0 ? i % 9 + 1 : null,
+             'publisher': 'Publisher ${i % 3}',
+             'publication_date': '20${10 + i % 15}-06-15T00:00:00.000Z',
+             'description':
+                 '<p>The <b>first</b> paragraph of book $i &amp; more.</p>'
+                 '<p>The second one is longer, so there is something to '
+                 'scroll through.<br />After a line break, it goes on for a '
+                 'while about nothing in particular.</p>',
+             'cover_url': '//covers.test/$i.jpg',
+             'audiobook_info': {
+               'narrators': ['Narrator ${i % 5}'],
+               'duration': trackLength.inSeconds * trackCount,
+             },
            },
        ];
 
@@ -33,6 +52,9 @@ final class FakeLibroFm implements HttpClientAdapter {
 
   /// How fast files download, or null for as fast as possible.
   final int? bytesPerSecond;
+
+  /// The width and height of covers in pixels.
+  final int coverSize;
 
   var accountId = 1;
   var isReachable = true;
@@ -66,6 +88,7 @@ final class FakeLibroFm implements HttpClientAdapter {
     if (!isReachable) throw const SocketException('Fake');
     final path = options.uri.path;
     if (options.uri.host == 'files.test') return _file(options);
+    if (options.uri.host == 'covers.test') return _cover(options);
     switch (path) {
       case '/oauth/token':
         final body = options.data as Map<String, Object?>;
@@ -124,6 +147,25 @@ final class FakeLibroFm implements HttpClientAdapter {
       for (final MapEntry(:key, :value) in headers.entries) key: [value],
     },
   );
+
+  static final _covers = <(int, int), Uint8List>{};
+
+  /// One of 12 gradients, since making a large one takes a while.
+  ResponseBody _cover(RequestOptions options) {
+    final number =
+        int.parse(options.uri.pathSegments.last.split('.').first) % 12;
+    final bytes = _covers.putIfAbsent((number, coverSize), () {
+      final image = Image(width: coverSize, height: coverSize);
+      for (final pixel in image) {
+        final (x, y) = (pixel.x / coverSize, pixel.y / coverSize);
+        double part(int shift) =>
+            128 + 100 * sin(number * 1.3 + shift * 2.1 + x * 2 - y * 3);
+        pixel.setRgb(part(0), part(1), part(2));
+      }
+      return encodeJpg(image, quality: 85);
+    });
+    return ResponseBody.fromBytes(bytes, 200);
+  }
 
   ResponseBody _file(RequestOptions options) {
     if (options.uri.path.startsWith('/expired/')) {

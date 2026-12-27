@@ -21,6 +21,8 @@ final class Downloads {
     required this._dio,
     required this._folder,
     required this._onChanged,
+    required this._onDownloaded,
+    required this._onRemoved,
   });
 
   final void Function(EngineEvent) _emit;
@@ -34,6 +36,10 @@ final class Downloads {
   /// Called with the ISBN of a book after its download changed.
   final void Function(String isbn) _onChanged;
 
+  /// Called with the address of the cover of a book, which is kept with it.
+  final void Function(String coverUrl) _onDownloaded;
+  final void Function(String coverUrl) _onRemoved;
+
   /// The book that is being downloaded.
   ({String isbn, int percent})? _current;
 
@@ -41,6 +47,8 @@ final class Downloads {
   Future<void> _jobs = Future.value();
   int? _runningJob;
   int? _lastStoppedJob;
+
+  /// Of the current book.
   var _cancelToken = CancelToken();
 
   int? percentOf(String isbn) =>
@@ -49,16 +57,44 @@ final class Downloads {
   /// Continues what was left when the app stopped.
   void start() => _askForJob();
 
-  /// Continues what failed because there was no login.
-  void continueSignedIn() {
-    _database.queueSignedOutDownloads();
+  /// Keeps what was downloaded so far, until there is a login again.
+  void pause() {
+    _database.pauseDownloads();
+    _cancelToken.cancel();
+  }
+
+  void resume() {
+    _database.continueDownloads();
     _askForJob();
   }
 
   void add(String isbn) {
     _database.queueDownload(isbn, DateTime.now());
+    if (!_accounts.isSignedIn) _database.pauseDownloads();
     _onChanged(isbn);
     _askForJob();
+  }
+
+  /// Deletes the audio of a book, or stops downloading it.
+  void remove(String isbn) {
+    if (_current?.isbn == isbn) _cancelToken.cancel();
+    final book = _database.readBook(isbn);
+    _database.forgetDownload(isbn);
+    for (final file in [
+      _partialFile(isbn),
+      if (book?.download?.file case final name?) File('${_folder.path}/$name'),
+    ]) {
+      _delete(file);
+    }
+    if (book?.coverUrl case final url?) _onRemoved(url);
+    _onChanged(isbn);
+  }
+
+  /// Deletes everything, after the account was removed from the database.
+  Future<void> clear() async {
+    _cancelToken.cancel();
+    await _jobs;
+    if (await _folder.exists()) await _folder.delete(recursive: true);
   }
 
   void _askForJob() {
@@ -79,12 +115,12 @@ final class Downloads {
     // It can have been stopped while it waited for the one before.
     if (_lastStoppedJob case final stopped? when jobId <= stopped) return;
     _runningJob = jobId;
-    _cancelToken = CancelToken();
     var retry = false;
     try {
-      while (!retry) {
+      while (!retry && _lastStoppedJob != jobId) {
         final isbn = _database.nextDownload();
         if (isbn == null) break;
+        _cancelToken = CancelToken();
         retry = !await _download(isbn);
       }
     } catch (error, stack) {
@@ -92,7 +128,8 @@ final class Downloads {
       retry = true;
     } finally {
       _runningJob = null;
-      _emit(DownloadJobEnded(jobId, retry: retry));
+      final isStopped = _lastStoppedJob == jobId;
+      _emit(DownloadJobEnded(jobId, retry: retry || isStopped));
     }
   }
 
@@ -104,15 +141,20 @@ final class Downloads {
       problem = await _tryDownload(isbn);
     } on FileDownloadException catch (error) {
       switch (error) {
-        case ConnectionLost() || DownloadCancelled():
+        case ConnectionLost():
           isDone = false;
+        case DownloadCancelled():
+          // Whoever cancelled it has changed the queue, or stopped the job.
+          break;
         case LinkRefused() || UnexpectedAnswer():
           problem = DownloadProblem.failed;
       }
     } on LibroFmException catch (error) {
       switch (error) {
-        case LibroFmNetworkException() || LibroFmCancelledException():
+        case LibroFmNetworkException():
           isDone = false;
+        case LibroFmCancelledException():
+          break;
         default:
           problem = DownloadProblem.failed;
       }
@@ -123,8 +165,7 @@ final class Downloads {
       if (error.osError?.errorCode == noSpaceLeft) {
         problem = DownloadProblem.noSpace;
         // The rest of the device needs the space too.
-        final partial = _partialFile(isbn);
-        if (partial.existsSync()) partial.deleteSync();
+        _delete(_partialFile(isbn));
       }
     } catch (error, stack) {
       report(error, stack);
@@ -168,7 +209,12 @@ final class Downloads {
       }
 
       final name = '${_fileName(isbn)}.m4b';
-      await download.file.rename('${_folder.path}/$name');
+      final file = await download.file.rename('${_folder.path}/$name');
+      if (_cancelToken.isCancelled) {
+        // Too late to stop, but it isn't wanted anymore.
+        _delete(file);
+        throw const DownloadCancelled();
+      }
       _database.finishDownload(
         isbn,
         file: name,
@@ -177,6 +223,7 @@ final class Downloads {
             (duration: duration ?? Duration.zero, chapterTitle: chapterTitle),
         ],
       );
+      if (book.coverUrl case final url?) _onDownloaded(url);
       return null;
     } on LibroFmUnauthorizedException {
       await _accounts.reject(client);
@@ -189,6 +236,16 @@ final class Downloads {
     _current = (isbn: isbn, percent: percent);
     _onChanged(isbn);
     _emit(DownloadJobProgress(title, percent));
+  }
+
+  static void _delete(File file) {
+    try {
+      file.deleteSync();
+    } on PathNotFoundException {
+      // It is gone already.
+    } on FileSystemException catch (error, stack) {
+      report(error, stack);
+    }
   }
 
   File _partialFile(String isbn) =>

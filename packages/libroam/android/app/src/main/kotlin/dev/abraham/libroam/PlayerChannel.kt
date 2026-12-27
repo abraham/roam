@@ -59,6 +59,8 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
             "play" -> play(call)
             "resume" -> withController(Util::handlePlayButtonAction)
             "pause" -> withController(Player::pause)
+            // Without a connection, there is nothing to stop.
+            "stop" -> if (connection != null) withController(::stop)
             "seekTo" -> {
                 val position = (call.arguments as Number).toLong()
                 withController { it.seekTo(position) }
@@ -91,6 +93,12 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
             it.prepare()
             it.play()
         }
+    }
+
+    private fun stop(controller: MediaController) {
+        controller.stop()
+        controller.clearMediaItems()
+        channel.invokeMethod("state", null)
     }
 
     private fun withController(action: (MediaController) -> Unit) {

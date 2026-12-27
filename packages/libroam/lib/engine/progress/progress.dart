@@ -13,14 +13,18 @@ final class Progress {
     required this._database,
     required this._folder,
     required this._onChanged,
+    required this._onMissing,
   });
 
   final void Function(EngineEvent) _emit;
   final AppDatabase _database;
   final Directory _folder;
 
-  /// Called with the ISBN of a book whose file turned out to be gone.
+  /// Called with the ISBN of a book after its position changed.
   final void Function(String isbn) _onChanged;
+
+  /// Called when the file of a book turned out to be gone.
+  final void Function() _onMissing;
 
   /// The books whose [_compareDurations] was logged.
   final _compared = <String>{};
@@ -32,7 +36,7 @@ final class Progress {
     final file = File('${_folder.path}/$name');
     if (!file.existsSync()) {
       _database.forgetDownload(isbn);
-      return _onChanged(isbn);
+      return _onMissing();
     }
     _emit(
       PlaybackReady(
@@ -57,7 +61,12 @@ final class Progress {
   void save(SavePosition command) {
     final SavePosition(:isbn, :position, :fileDuration, :time) = command;
     final timeline = TrackTimeline(_database.readTracks(isbn));
-    _database.writePosition(isbn, timeline.toTrack(position), time);
+    _database.writePosition(isbn, timeline.toTrack(position), (
+      time: position,
+      duration: fileDuration,
+      listenedAt: time,
+    ));
+    _onChanged(isbn);
     if (fileDuration != null && _compared.add(isbn)) {
       _compareDurations(fileDuration, timeline.total);
     }

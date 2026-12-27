@@ -18,7 +18,27 @@ final class OpenLibrary extends Command {
 
 /// Asks Libro.fm for changes to the library.
 final class RefreshLibrary extends Command {
-  const RefreshLibrary();
+  const RefreshLibrary({this.onlyIfStale = false});
+
+  /// Does nothing if that was done a short while ago.
+  final bool onlyIfStale;
+}
+
+/// Asks for what the page of a book shows.
+final class OpenBook extends Command {
+  const OpenBook(this.isbn);
+
+  final String isbn;
+}
+
+/// Asks for covers, most urgent first. Repeating a request is harmless.
+final class WantCovers extends Command {
+  const WantCovers(this.urls, {this.used = const []});
+
+  final List<String> urls;
+
+  /// The covers that were shown again since the last request, so they are kept.
+  final List<String> used;
 }
 
 final class SignIn extends Command {
@@ -28,8 +48,26 @@ final class SignIn extends Command {
   final String password;
 }
 
+/// Forgets the login. Everything else on this device stays.
+final class SignOut extends Command {
+  const SignOut();
+}
+
+/// Deletes the account and everything that belongs to it from this device.
+final class RemoveAccount extends Command {
+  const RemoveAccount();
+}
+
 final class DownloadBook extends Command {
   const DownloadBook(this.isbn);
+
+  final String isbn;
+}
+
+/// Deletes the audio of a book, or stops downloading it. The book and the
+/// listener's position stay.
+final class RemoveDownload extends Command {
+  const RemoveDownload(this.isbn);
 
   final String isbn;
 }
@@ -96,12 +134,38 @@ final class SignInFailed extends EngineEvent {
 
 /// Answers [OpenLibrary], and is sent again when the library changes.
 final class LibraryLoaded extends EngineEvent {
-  const LibraryLoaded(this.viewId, this.books);
+  const LibraryLoaded(
+    this.viewId,
+    this.books, {
+    this.lastPlayed,
+    this.updatedAt,
+  });
 
   final int viewId;
 
   /// In the order to show them.
   final List<BookView> books;
+
+  /// The ISBN of the downloaded book to continue with, if there is one.
+  final String? lastPlayed;
+
+  /// When Libro.fm last said what is in the library.
+  final DateTime? updatedAt;
+}
+
+/// Answers [OpenBook].
+final class BookOpened extends EngineEvent {
+  const BookOpened(this.details);
+
+  final BookDetails details;
+}
+
+/// Answers [WantCovers], once for each cover that is there.
+final class CoverReady extends EngineEvent {
+  const CoverReady(this.url, this.path);
+
+  final String url;
+  final String path;
 }
 
 final class BookChanged extends EngineEvent {
@@ -115,10 +179,13 @@ final class RefreshStarted extends EngineEvent {
 }
 
 final class RefreshEnded extends EngineEvent {
-  const RefreshEnded(this.problem);
+  const RefreshEnded(this.problem, {this.updatedAt});
 
   /// Null if it worked.
   final LoadProblem? problem;
+
+  /// When it last worked.
+  final DateTime? updatedAt;
 }
 
 /// Something waits to be downloaded, so Android has to be asked for time.

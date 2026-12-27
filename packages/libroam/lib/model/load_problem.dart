@@ -1,4 +1,6 @@
 /// Why the library couldn't be updated.
+///
+/// These are saved by name, so renaming one needs a migration.
 enum LoadProblem {
   unreachable,
   signedOut,

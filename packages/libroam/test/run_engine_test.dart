@@ -15,6 +15,9 @@ final class _Paths extends PathProviderPlatform {
 
   @override
   Future<String?> getApplicationSupportPath() async => path;
+
+  @override
+  Future<String?> getApplicationCachePath() async => path;
 }
 
 /// Runs the engine in the isolate of the test, since plugins can't be replaced in

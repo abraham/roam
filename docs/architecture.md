@@ -31,7 +31,8 @@ packages/libroam/lib/
     run_engine.dart    # entry point of the isolate
     engine.dart        # passes each command to its domain
     accounts/  artwork/  database/  downloads/  library/  progress/  sync/
-  jobs/                # asks Android for time to download
+  frame_recorder.dart  # logs how fast the app is, for the scripts in tool/
+  jobs/                # asks Android for time to download and refresh
   playback/            # controls the audio player
   ui/
     stores/            # what is shown, as ValueListenables
@@ -73,6 +74,14 @@ The Kotlin code is in
   in Kotlin. Dart calls `attach` first, so nothing is sent before it listens.
 - Backups are off, since they would have the login.
 
+### Refreshing
+
+`RefreshWorker` asks Dart to refresh the library, and starts it if it isn't running.
+WorkManager runs it every 12 hours while there is a login. After a refresh that failed
+for a reason that can go away, another one tries again as soon as there is a network,
+and waits longer each time. The app also refreshes when it starts, and when it is opened
+again after more than 15 minutes.
+
 ### Playback
 
 `PlaybackService` is a Media3 session service with ExoPlayer. It handles audio focus,
@@ -91,7 +100,9 @@ works out the time in between.
   continues after signing in. After any other problem, the listener has to try again.
 - A partial file has the extension `.part`. It continues only if the server confirms
   with its `ETag` or `Last-Modified` that the file is the same.
-- The access token isn't sent to the server that has the files.
+- The access token isn't sent to the servers that have the files and covers.
+- Without a login, downloads stop and keep what they have. They continue after signing
+  in.
 
 ## Data
 
@@ -102,9 +113,29 @@ works out the time in between.
 - The account stays when its login is rejected, and only that account can sign in
   again. Books that are removed from the library stay in the database, and are shown
   while they are downloaded.
+- Signing out only deletes the token, and tells Libro.fm if it can be reached. Removing
+  the account deletes every table's rows, the audio, and the covers.
+- What Libro.fm says replaces the library in one transaction. The table `refreshes`
+  has when that last worked, and how it last failed.
 - Positions are stored as Libro.fm does: a track, counted from zero, and the time since
   its start. [TrackTimeline](../packages/libroam/lib/engine/progress/track_timeline.dart)
-  converts them to time in the file.
+  converts them to time in the file. That time is stored too, since the tracks are gone
+  once a download is removed.
+
+### Covers
+
+[Artwork](../packages/libroam/lib/engine/artwork/artwork.dart) downloads them, 8 at a
+time with up to 60 waiting.
+
+- They are a cache of 200 MB. The ones that were shown the longest ago are deleted
+  first, and Android can delete any of them.
+- The cover of a downloaded book is moved to the folder of the books, doesn't count,
+  and stays until the download is removed.
+- Each has a dark color, found in another isolate since decoding is slow. It is the
+  placeholder, and the background of the book's page.
+- Rows ask for a cover when they are built.
+  [CoverStore](../packages/libroam/lib/ui/stores/cover_store.dart) sends all requests of
+  a frame at once.
 
 ## UI
 
@@ -113,8 +144,15 @@ works out the time in between.
 - What is loaded is a [RemoteData](../packages/libroam/lib/model/remote_data.dart).
 - The library is the home page, and other pages open on top of it. There is no
   navigation bar, which leaves the bottom of the screen for the player.
-- The theme is always dark. Its background is also in `res/values/colors.xml`, so the
+- The design is in [theme.dart](../packages/libroam/lib/ui/theme.dart). It is always
+  dark and nearly neutral, so covers have the strongest colors. There is one accent
+  color, for what can be done. The background is also in `res/values/colors.xml`, so the
   window doesn't flash while the app starts.
+- Controls are Material 3 Expressive wherever Flutter has it. Set that in the theme, not
+  for single buttons.
+- Everything that is only shown by color, a line, or a gesture is also there as text or
+  a button, such as "Update library" in the settings for pulling down.
+- Covers move between pages, unless animations are turned off in Android.
 - [app_test.dart](../packages/libroam/test/ui/app_test.dart) checks every page for
   contrast, labels, touch targets, and large text on a small screen. Add new pages
   there.
@@ -138,7 +176,15 @@ enforces, so that the test recognizes them.
 
 ## Measurements
 
-Nothing has been measured on a phone yet.
+**Nothing has been measured on a phone yet.** Both scripts install an app of their own
+with 1,000 made-up books, so the real one is left alone:
+
+- `tool/fling.sh` prints frame times while flinging, and how long pages take to open.
+  With `--busy`, it downloads and plays at the same time.
+- `tool/cold_start.sh` prints how long the stored library takes to appear.
+
+They were only tried on an emulator, which says nothing about a phone. The filter
+target can't be measured before there are filters.
 
 What was tried on an emulator with Android API 37, with generated audio unless noted:
 
@@ -147,6 +193,8 @@ What was tried on an emulator with Android API 37, with generated audio unless n
 - Playing in airplane mode with the screen off, and after swiping the app away.
 - Resuming at the saved position after a force-stop and a restart of the device.
 - Playing a real M4B file made with `afconvert`.
+- Refreshing from WorkManager while the app wasn't running.
+- Removing a download, and removing the account, which left no files or rows.
 
 On a phone, a real book from Libro.fm was downloaded and played, and kept its position.
 

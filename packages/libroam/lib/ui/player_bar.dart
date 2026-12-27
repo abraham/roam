@@ -1,146 +1,142 @@
-import 'dart:async';
-
+import 'package:libroam/model/length.dart';
 import 'package:libroam/model/playback.dart';
+import 'package:libroam/ui/cover.dart';
+import 'package:libroam/ui/player_page.dart';
+import 'package:libroam/ui/position_builder.dart';
 import 'package:libroam/ui/stores/app_store.dart';
-import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Controls what is playing. Takes no space until a book is played.
-class PlayerBar extends StatefulWidget {
+/// What is playing, at the bottom of every page. Opens the player. Takes no space
+/// until a book is played.
+class PlayerBar extends StatelessWidget {
   const PlayerBar(this.store, {super.key});
+
+  static const coverTag = 'player';
 
   final AppStore store;
 
   @override
-  State<PlayerBar> createState() => _PlayerBarState();
-}
-
-class _PlayerBarState extends State<PlayerBar> with WidgetsBindingObserver {
-  /// Moves the position while playing on the screen.
-  Timer? _timer;
-
-  /// Where the listener drags to.
-  Duration? _dragged;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    widget.store.playback.state.addListener(_update);
-    _update();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    widget.store.playback.state.removeListener(_update);
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => _update();
-
-  void _update() {
-    final isPlaying = widget.store.playback.state.value?.isPlaying ?? false;
-    final isVisible = switch (WidgetsBinding.instance.lifecycleState) {
-      AppLifecycleState.resumed || AppLifecycleState.inactive || null => true,
-      _ => false,
-    };
-    if (isPlaying && isVisible) {
-      _timer ??= Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => setState(() {}),
-      );
-    } else {
-      _timer?.cancel();
-      _timer = null;
-    }
-    setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = widget.store.playback.state.value;
-    if (state == null) return const SizedBox.shrink();
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+  Widget build(BuildContext context) => PositionBuilder(
+    store.playback,
+    builder: (context, state, position) {
+      final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
+      return Material(
+        color: colors.surfaceContainerHigh,
+        child: SafeArea(
+          top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                state.hasFailed
-                    ? "${state.title} can't be played"
-                    : state.title,
-                style: Theme.of(context).textTheme.titleMedium,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              ExcludeSemantics(
+                child: LinearProgressIndicator(value: _part(state, position)),
               ),
-              _seekBar(state),
-              _buttons(state),
+              Row(
+                children: [
+                  Expanded(
+                    child: MergeSemantics(
+                      child: Semantics(
+                        hint: 'Opens the player',
+                        child: InkWell(
+                          onTap: () => openPlayer(context, store),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                            child: Row(
+                              spacing: 12,
+                              children: [
+                                if (store.library.find(state.isbn)
+                                    case final book?)
+                                  Cover(
+                                    store.covers,
+                                    book.value,
+                                    size: 48,
+                                    heroTag: coverTag,
+                                  ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        state.title,
+                                        style: textTheme.titleMedium,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      if (_status(state, position)
+                                          case final status?)
+                                        Text(
+                                          status,
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: PlayButton(store, state),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 
-  Widget _seekBar(PlaybackState state) {
-    final duration = state.duration;
-    final position = _dragged ?? state.positionAt(DateTime.now());
-    final end = (duration ?? position).inMilliseconds.toDouble();
-    return Column(
-      children: [
-        Slider(
-          max: end,
-          value: position.inMilliseconds.toDouble().clamp(0, end),
-          semanticFormatterCallback: (value) =>
-              describeTime(Duration(milliseconds: value.round())),
-          onChanged: duration == null
-              ? null
-              : (value) => setState(
-                  () => _dragged = Duration(milliseconds: value.round()),
-                ),
-          onChangeEnd: (value) {
-            widget.store.player.seekTo(Duration(milliseconds: value.round()));
-            setState(() => _dragged = null);
-          },
-        ),
-        Text(
-          [
-            formatTime(position),
-            if (duration != null) formatTime(duration),
-          ].join(' / '),
-        ),
-      ],
-    );
-  }
+  static double _part(PlaybackState state, Duration position) =>
+      switch (state.duration) {
+        final duration? when duration > Duration.zero =>
+          (position.inMilliseconds / duration.inMilliseconds).clamp(0, 1),
+        _ => 0,
+      };
 
-  Widget _buttons(PlaybackState state) => Row(
-    mainAxisAlignment: MainAxisAlignment.center,
-    spacing: 16,
-    children: [
-      IconButton(
-        icon: const Icon(Icons.fast_rewind),
-        tooltip: 'Back ${AppStore.skipBack.inSeconds} seconds',
-        onPressed: () => widget.store.skip(-AppStore.skipBack),
-      ),
-      IconButton.filled(
-        icon: Icon(state.isPlaying ? Icons.pause : Icons.play_arrow),
-        tooltip: state.isPlaying ? 'Pause' : 'Resume',
-        onPressed: state.isPlaying
-            ? widget.store.player.pause
-            : () => widget.store.play(state.isbn),
-      ),
-      IconButton(
-        icon: const Icon(Icons.fast_forward),
-        tooltip: 'Forward ${AppStore.skipForward.inSeconds} seconds',
-        onPressed: () => widget.store.skip(AppStore.skipForward),
-      ),
-    ],
+  static String? _status(PlaybackState state, Duration position) {
+    if (state.hasFailed) return "This book can't be played";
+    return switch (state.duration) {
+      final duration? => '${formatLength(duration - position)} left',
+      null => null,
+    };
+  }
+}
+
+/// Pauses or resumes.
+class PlayButton extends StatelessWidget {
+  const PlayButton(
+    this.store,
+    this.state, {
+    this.size = ButtonSizeVariant.small,
+    super.key,
+  });
+
+  final AppStore store;
+  final PlaybackState state;
+  final ButtonSizeVariant size;
+
+  @override
+  Widget build(BuildContext context) => IconButton.filled(
+    // Round while there is something to start, and square while it plays.
+    style: ButtonStyle(
+      sizeVariant: size,
+      shapeVariant: state.isPlaying
+          ? ButtonShapeVariant.square
+          : ButtonShapeVariant.round,
+    ),
+    icon: Icon(
+      state.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+    ),
+    tooltip: state.isPlaying ? 'Pause' : 'Resume',
+    onPressed: state.isPlaying
+        ? store.player.pause
+        : () => store.play(state.isbn),
   );
 }

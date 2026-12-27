@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/load_problem.dart';
@@ -17,6 +19,9 @@ final class LibraryStore {
   final _state = ValueNotifier<LibraryState>(const Initial());
   final _refresh = ValueNotifier<RefreshState>(const Initial());
   final _books = <String, ValueNotifier<BookView>>{};
+  final _details = <String, ValueNotifier<BookDetails?>>{};
+  final _lastPlayed = ValueNotifier<String?>(null);
+  final _updatedAt = ValueNotifier<DateTime?>(null);
   var _viewId = 0;
 
   ValueListenable<LibraryState> get state => _state;
@@ -24,15 +29,50 @@ final class LibraryStore {
   /// Asking Libro.fm for changes.
   ValueListenable<RefreshState> get refreshState => _refresh;
 
+  /// The ISBN of the book to continue with, as of when the app was opened.
+  ValueListenable<String?> get lastPlayed => _lastPlayed;
+
+  /// When Libro.fm last said what is in the library.
+  ValueListenable<DateTime?> get updatedAt => _updatedAt;
+
   /// Only for books in [state].
   ValueListenable<BookView> book(String isbn) => _books[isbn]!;
+
+  ValueListenable<BookView>? find(String isbn) => _books[isbn];
 
   void open() {
     _state.value = const Pending();
     _send(OpenLibrary(++_viewId));
   }
 
-  void refresh() => _send(const RefreshLibrary());
+  void refresh({bool onlyIfStale = false}) =>
+      _send(RefreshLibrary(onlyIfStale: onlyIfStale));
+
+  /// Completes when that is done.
+  Future<void> refreshNow() {
+    final completer = Completer<void>();
+    var hasStarted = _refresh.value is Pending;
+    void listen() {
+      final isPending = _refresh.value is Pending;
+      hasStarted = hasStarted || isPending;
+      if (!hasStarted || isPending) return;
+      _refresh.removeListener(listen);
+      completer.complete();
+    }
+
+    _refresh.addListener(listen);
+    refresh();
+    return completer.future;
+  }
+
+  /// Asks for what the page of a book shows. Null until it is there.
+  ValueListenable<BookDetails?> details(String isbn) {
+    _send(OpenBook(isbn));
+    return _details.putIfAbsent(isbn, () => ValueNotifier(null));
+  }
+
+  void showDetails(BookOpened event) =>
+      _details[event.details.isbn]?.value = event.details;
 
   void download(String isbn) => _send(DownloadBook(isbn));
 
@@ -41,6 +81,8 @@ final class LibraryStore {
     for (final book in event.books) {
       _books.putIfAbsent(book.isbn, () => ValueNotifier(book)).value = book;
     }
+    _lastPlayed.value = event.lastPlayed;
+    _updatedAt.value = event.updatedAt;
     final isbns = [for (final book in event.books) book.isbn];
     if (_state.value case Success(:final data) when listEquals(data, isbns)) {
       return;
@@ -53,10 +95,13 @@ final class LibraryStore {
 
   void startRefresh() => _refresh.value = const Pending();
 
-  void endRefresh(RefreshEnded event) => _refresh.value = switch (event) {
-    RefreshEnded(:final problem?) => Failure(problem),
-    _ => const Success(null),
-  };
+  void endRefresh(RefreshEnded event) {
+    _updatedAt.value = event.updatedAt;
+    _refresh.value = switch (event) {
+      RefreshEnded(:final problem?) => Failure(problem),
+      _ => const Success(null),
+    };
+  }
 
   void fail(EngineFailed event) {
     _state.value = Failure(event);
