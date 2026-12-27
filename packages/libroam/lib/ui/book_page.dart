@@ -18,19 +18,26 @@ import 'package:material_ui/material_ui.dart';
 /// Of the cover that moves between the library and the page of its book.
 String coverTag(String isbn) => 'book-$isbn';
 
+/// [heroTag] is the one of the cover that was tapped, since a page can have the same
+/// book twice.
 void openBook(
   BuildContext context,
   AppStore store,
-  ValueListenable<BookView> book,
-) => Navigator.of(context)
-    .push(MaterialPageRoute<void>(builder: (context) => BookPage(store, book)));
+  ValueListenable<BookView> book, {
+  String? heroTag,
+}) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (context) => BookPage(store, book, heroTag: heroTag),
+  ),
+);
 
 /// Everything about a book. The rest of it is there before its description.
 class BookPage extends StatefulWidget {
-  const BookPage(this.store, this.book, {super.key});
+  const BookPage(this.store, this.book, {this.heroTag, super.key});
 
   final AppStore store;
   final ValueListenable<BookView> book;
+  final String? heroTag;
 
   @override
   State<BookPage> createState() => _BookPageState();
@@ -92,7 +99,7 @@ class _BookPageState extends State<BookPage> {
               widget.store.covers,
               book,
               size: constraints.maxWidth.clamp(0, 280),
-              heroTag: coverTag(book.isbn),
+              heroTag: widget.heroTag ?? coverTag(book.isbn),
             ),
           ),
         ),

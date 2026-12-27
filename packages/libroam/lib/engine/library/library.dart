@@ -4,11 +4,13 @@ import 'package:libroam/engine/accounts/accounts.dart';
 import 'package:libroam/engine/bookmarks/bookmarks.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/library/groups.dart';
+import 'package:libroam/engine/library/order.dart';
 import 'package:libroam/engine/library/views.dart';
 import 'package:libroam/engine/report.dart';
 import 'package:libroam/engine/sync/sync.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/chapter_view.dart';
+import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/group_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
@@ -29,6 +31,9 @@ final class Library {
   /// How long an answer of Libro.fm is good enough when the app is opened again.
   static const _fresh = Duration(minutes: 15);
 
+  /// How many books in progress the UI gets, which shows them side by side.
+  static const _maxInProgress = 20;
+
   final void Function(EngineEvent) _emit;
   final AppDatabase _database;
   final Accounts _accounts;
@@ -46,6 +51,10 @@ final class Library {
   /// What the UI has, in its order, so only what is different has to be sent.
   var _sent = const <String, BookView>{};
   String? _sentLastPlayed;
+  var _sentInProgress = const <String>[];
+
+  /// The book that was listened to since the order was sent.
+  String? _listened;
 
   void open(int viewId) {
     _viewId = viewId;
@@ -56,14 +65,18 @@ final class Library {
   void sendAll() {
     final viewId = _viewId;
     if (viewId == null) return;
-    final books = _database.readBooks();
+    final books = _readInOrder();
+    final started = _started(books);
     _sent = _views(books);
-    _sentLastPlayed = _lastPlayed(books);
+    _sentLastPlayed = _lastPlayed(started);
+    _listened = null;
+    _sentInProgress = _inProgress(started);
     _emit(
       LibraryLoaded(
         viewId,
         [..._sent.values],
         lastPlayed: _sentLastPlayed,
+        inProgress: _sentInProgress,
         updatedAt: _database.readRefresh().updatedAt,
       ),
     );
@@ -74,9 +87,11 @@ final class Library {
   void sendChanges() {
     final viewId = _viewId;
     if (viewId == null) return;
-    final books = _database.readBooks();
+    final books = _readInOrder();
+    final started = _started(books);
     final views = _views(books);
-    final lastPlayed = _lastPlayed(books);
+    final lastPlayed = _lastPlayed(started);
+    final inProgress = _inProgress(started);
     final changed = [
       for (final MapEntry(key: isbn, value: view) in views.entries)
         if (view != _sent[isbn]) view,
@@ -86,9 +101,14 @@ final class Library {
       _sent.keys,
     );
     final isSame =
-        changed.isEmpty && hasSameOrder && lastPlayed == _sentLastPlayed;
+        changed.isEmpty &&
+        hasSameOrder &&
+        lastPlayed == _sentLastPlayed &&
+        const ListEquality<String>().equals(inProgress, _sentInProgress);
     _sent = views;
     _sentLastPlayed = lastPlayed;
+    _listened = null;
+    _sentInProgress = inProgress;
     if (isSame) return;
     _emit(
       LibraryChanged(
@@ -96,8 +116,24 @@ final class Library {
         books: changed,
         isbns: hasSameOrder ? null : [...views.keys],
         lastPlayed: lastPlayed,
+        inProgress: inProgress,
       ),
     );
+  }
+
+  List<StoredBook> _readInOrder() =>
+      inOrder(_database.readBooks(), _database.readSettings().sort);
+
+  static List<String> _inProgress(List<StoredBook> started) => [
+    for (final book in started.take(_maxInProgress)) book.isbn,
+  ];
+
+  /// Sends a book again after the listener moved in it. Playing another one than before
+  /// also changes the order of those that were played.
+  void updateListened(String isbn) {
+    if (isbn == _listened) return update(isbn);
+    sendChanges();
+    _listened = isbn;
   }
 
   /// Sends a book again after its download, position, or cover changed.
@@ -108,6 +144,11 @@ final class Library {
     if (_database.readBook(isbn) case final book?) {
       final view = _view(book);
       if (view == before) return;
+      // Then it can be another one that is in progress, or to continue with.
+      if (view.reading != before.reading ||
+          view.download is Downloaded != before.download is Downloaded) {
+        return sendChanges();
+      }
       _sent[isbn] = view;
       _emit(BookChanged(view));
     }
@@ -186,20 +227,14 @@ final class Library {
       bookView(book, percent: _percentOf(book.isbn));
 
   /// The downloaded book that was played last, of those that aren't finished.
-  String? get lastPlayed => _lastPlayed(_database.readBooks());
+  String? get lastPlayed => _lastPlayed(_started(_database.readBooks()));
 
-  static String? _lastPlayed(List<StoredBook> books) {
-    final started = [
-      for (final book in books)
-        if (book.progress != null && book.download?.file != null)
-          if (bookView(book, percent: null).reading == Reading.inProgress) book,
-    ];
-    if (started.isEmpty) return null;
-    return started
-        .reduce(
-          (a, b) =>
-              a.progress!.listenedAt.isAfter(b.progress!.listenedAt) ? a : b,
-        )
-        .isbn;
-  }
+  static String? _lastPlayed(List<StoredBook> started) =>
+      started.firstWhereOrNull((book) => book.download?.file != null)?.isbn;
+
+  /// The books that aren't finished, the one that was played last first.
+  static List<StoredBook> _started(List<StoredBook> books) => [
+    for (final book in books)
+      if (progressView(book) case BookProgress(isFinished: false)) book,
+  ].sorted((a, b) => b.progress!.listenedAt.compareTo(a.progress!.listenedAt));
 }

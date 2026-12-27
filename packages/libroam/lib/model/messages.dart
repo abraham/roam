@@ -243,6 +243,7 @@ final class LibraryLoaded extends EngineEvent {
     this.viewId,
     this.books, {
     this.lastPlayed,
+    this.inProgress = const [],
     this.updatedAt,
   });
 
@@ -253,6 +254,10 @@ final class LibraryLoaded extends EngineEvent {
 
   /// The ISBN of the downloaded book to continue with, if there is one.
   final String? lastPlayed;
+
+  /// The books that were started and not finished, the one that was played last first.
+  /// Only the first ones if there are many.
+  final List<String> inProgress;
 
   /// When Libro.fm last said what is in the library.
   final DateTime? updatedAt;
@@ -265,6 +270,7 @@ final class LibraryChanged extends EngineEvent {
     this.books = const [],
     this.isbns,
     this.lastPlayed,
+    this.inProgress = const [],
   });
 
   final int viewId;
@@ -277,6 +283,9 @@ final class LibraryChanged extends EngineEvent {
 
   /// The same as [LibraryLoaded.lastPlayed], also if that didn't change.
   final String? lastPlayed;
+
+  /// The same as [LibraryLoaded.inProgress], also if that didn't change.
+  final List<String> inProgress;
 }
 
 /// Answers [OpenBook].

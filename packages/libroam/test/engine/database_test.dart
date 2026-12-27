@@ -151,6 +151,27 @@ void main() {
     expect(database.readSettings().speed, 125);
   });
 
+  test('keeps the settings from before there was an order', () {
+    final old = sqlite3.open(path);
+    for (final migration in AppDatabase.migrations.take(4)) {
+      old.execute(migration);
+    }
+    old
+      ..execute('INSERT INTO settings VALUES (1, 5000, 45000, 150)')
+      ..userVersion = 4
+      ..close();
+    const settings = Settings(
+      skipBack: Duration(seconds: 5),
+      skipForward: Duration(seconds: 45),
+      speed: 150,
+    );
+    final database = open();
+    expect(database.readSettings(), settings);
+    final sorted = settings.copyWith(sort: LibrarySort.author);
+    database.writeSettings(sorted);
+    expect(database.readSettings(), sorted);
+  });
+
   test('knows what Libro.fm does not have yet', () {
     final database = open()
       ..writeLibrary([

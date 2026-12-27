@@ -9,6 +9,11 @@ const pageMargin = 16.0;
 /// Text and controls don't get wider than this on large screens.
 const maxContentWidth = 600.0;
 
+/// How much larger the listener wants text, as a factor. Android makes large text less
+/// larger than small text, so this is about the size of most text.
+double textScaleOf(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(14) / 14;
+
 /// Dark and close to neutral, so book covers have the strongest colors.
 ///
 /// Material 3 Expressive wherever Flutter has it.

@@ -1,9 +1,13 @@
+/// The order of the books in the library.
+enum LibrarySort { newest, title, author, recentlyPlayed }
+
 /// What the listener chose for all books.
 final class Settings {
   const Settings({
     this.skipBack = const Duration(seconds: 15),
     this.skipForward = const Duration(seconds: 30),
     this.speed = 100,
+    this.sort = LibrarySort.newest,
   });
 
   /// The choices for [skipBack] and [skipForward].
@@ -24,15 +28,21 @@ final class Settings {
 
   /// Of books without one of their own, in percent.
   final int speed;
+  final LibrarySort sort;
 
-  Settings copyWith({Duration? skipBack, Duration? skipForward, int? speed}) =>
-      Settings(
-        skipBack: skipBack ?? this.skipBack,
-        skipForward: skipForward ?? this.skipForward,
-        speed: speed ?? this.speed,
-      );
+  Settings copyWith({
+    Duration? skipBack,
+    Duration? skipForward,
+    int? speed,
+    LibrarySort? sort,
+  }) => Settings(
+    skipBack: skipBack ?? this.skipBack,
+    skipForward: skipForward ?? this.skipForward,
+    speed: speed ?? this.speed,
+    sort: sort ?? this.sort,
+  );
 
-  Object get _values => (skipBack, skipForward, speed);
+  Object get _values => (skipBack, skipForward, speed, sort);
 
   @override
   bool operator ==(Object other) =>

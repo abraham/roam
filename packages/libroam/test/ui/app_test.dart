@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,12 +18,26 @@ import 'package:libroam/model/settings.dart';
 import 'package:libroam/playback/player.dart';
 import 'package:libroam/ui/app.dart';
 import 'package:libroam/ui/book_row.dart';
+import 'package:libroam/ui/book_tile.dart';
 import 'package:libroam/ui/chapters_page.dart';
+import 'package:libroam/ui/continue_card.dart';
 import 'package:libroam/ui/library_page.dart';
 import 'package:libroam/ui/stores/app_store.dart';
+import 'package:libroam/ui/stores/library_store.dart';
 import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart'
     show AppBar, ChoiceChip, FilterChip, ListTile, ListView, TextField;
+
+/// The largest that Android has. Text that is large already gets less of it.
+final class _LargeText extends TextScaler {
+  const _LargeText();
+
+  @override
+  double scale(double fontSize) => fontSize < 24 ? fontSize * 2 : fontSize + 24;
+
+  @override
+  double get textScaleFactor => 2;
+}
 
 final class _FakePlayer implements Player {
   final calls = <String>[];
@@ -195,8 +210,47 @@ void main() {
     hasFailed: hasFailed,
   );
 
+  Finder tile(String title) => find.byWidgetPredicate(
+    (widget) =>
+        widget is BookTile &&
+        !widget.showsStatus &&
+        widget.book.value.title == title,
+  );
+
+  /// What is further down isn't built yet.
+  Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
+
   Future<void> openPage(WidgetTester tester) async {
-    await tester.tap(find.text('A Book'));
+    // A row with large text.
+    final book = find.byWidgetPredicate(
+      (widget) => switch (widget) {
+        BookTile(showsStatus: false, :final book) ||
+        BookRow(:final book) => book.value.title == 'A Book',
+        _ => false,
+      },
+    );
+    await scrollTo(tester, book);
+    await tester.tapAt(tester.getTopLeft(book) + const Offset(40, 40));
+    await tester.pumpAndSettle();
+  }
+
+  /// What a long press on a book offers.
+  Future<void> choose(
+    WidgetTester tester,
+    String action, {
+    String title = 'A Book',
+  }) async {
+    await scrollTo(tester, tile(title));
+    await tester.longPress(tile(title));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, action));
     await tester.pumpAndSettle();
   }
 
@@ -243,7 +297,7 @@ void main() {
     testWidgets('can be pulled down to update it', (tester) async {
       showBooks();
       await pumpApp(tester);
-      await tester.fling(find.text('A Book'), const Offset(0, 400), 1000);
+      await tester.fling(tile('A Book'), const Offset(0, 400), 1000);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
@@ -320,6 +374,190 @@ void main() {
       jobs.tell(const DownloadJobStarted(1));
       expect(restarts, 1);
       expect(sent.last, isA<DownloadJobStarted>());
+    });
+  });
+
+  group('the grid', () {
+    const finished = BookProgress(
+      percent: 100,
+      text: 'Finished',
+      isFinished: true,
+    );
+    BookView one(String isbn, {BookProgress? progress}) => BookView(
+      isbn: isbn,
+      title: 'Title $isbn',
+      authors: 'An Author',
+      download: const Downloaded(),
+      progress: progress,
+    );
+    void showInProgress() => store
+      ..handle(signedIn)
+      ..handle(
+        LibraryLoaded(
+          viewId(),
+          [
+            one('1', progress: started),
+            one('2', progress: started),
+            one('3'),
+            one('4', progress: finished),
+          ],
+          lastPlayed: '1',
+          inProgress: const ['1', '2'],
+        ),
+      )
+      ..handle(const RefreshEnded(null));
+    List<String> inProgress(WidgetTester tester) => [
+      for (final tile in tester.widgetList<BookTile>(find.byType(BookTile)))
+        if (tile.showsStatus) tile.book.value.isbn,
+    ];
+
+    testWidgets('has as many columns as fit, and is a list with large text', (
+      tester,
+    ) async {
+      showBooks([for (var i = 0; i < 20; i++) one('$i')]);
+      for (final (width, columns) in [
+        (320.0, 2),
+        (360.0, 3),
+        (412.0, 3),
+        (900.0, 5),
+      ]) {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = Size(width, 915);
+        addTearDown(tester.view.reset);
+        await pumpApp(tester);
+        final top = tester.getTopLeft(tile('Title 0')).dy;
+        final row = [
+          for (var i = 0; i < 6; i++)
+            if (tester.getTopLeft(tile('Title $i')).dy == top) i,
+        ];
+        expect(row, hasLength(columns), reason: '$width wide');
+        // Up to the margin on the right.
+        expect(
+          tester.getTopRight(tile('Title ${columns - 1}')).dx,
+          moreOrLessEquals(width - 16),
+        );
+      }
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(412, 915),
+            textScaler: _LargeText(),
+          ),
+          child: LibroamApp(store),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BookTile), findsNothing);
+      expect(find.byType(BookRow), findsWidgets);
+    });
+
+    testWidgets('says everything to screen readers that a cover shows', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      showBooks([book(const Downloaded(), progress: started)]);
+      await pumpApp(tester);
+      final tile = find.semantics.byLabel(
+        'A Book, An Author, 3 h 12 min left, Downloaded',
+      );
+      expect(tile, findsOne);
+      // Without a long press.
+      tester.semantics.customAction(
+        tile,
+        const CustomSemanticsAction(label: 'Resume'),
+      );
+      expect((sent.last as PlayBook).isbn, '1');
+      semantics.dispose();
+    });
+
+    testWidgets('has the books to go on with above it, without the one that '
+        'is there already', (tester) async {
+      showInProgress();
+      await pumpApp(tester);
+      expect(find.text('Continue'), findsOne);
+      expect(inProgress(tester), ['2']);
+      // A book can be there twice, which has to work while its cover moves.
+      await tester.tap(
+        find.byWidgetPredicate((w) => w is BookTile && w.showsStatus),
+      );
+      await tester.pumpAndSettle();
+      expect((sent.last as OpenBookmarks).isbn, '2');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ContinueCard));
+      await tester.pumpAndSettle();
+      expect(sent.whereType<OpenBook>().last.isbn, '1');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      player.tell(playback(isPlaying: false));
+      await tester.pump();
+      expect(find.text('Continue'), findsNothing);
+      expect(inProgress(tester), ['1', '2']);
+
+      store.handle(LibraryChanged(viewId(), inProgress: const ['2', '1']));
+      await tester.pump();
+      expect(inProgress(tester), ['2', '1']);
+      store.library.setFilter((isDownloaded: true, reading: null));
+      await tester.pump();
+      expect(inProgress(tester), isEmpty);
+      store.library.setFilter(LibraryStore.everything);
+      store.handle(LibraryChanged(viewId()));
+      await tester.pump();
+      expect(inProgress(tester), isEmpty);
+    });
+
+    testWidgets('can be sorted', (tester) async {
+      showInProgress();
+      await pumpApp(tester);
+      expect(find.bySemanticsLabel(RegExp('Sorted by newest')), findsOne);
+      await tester.tap(find.byTooltip('Sort books'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recently played'));
+      await tester.pumpAndSettle();
+      final settings = (sent.last as ChangeSettings).settings;
+      expect(settings, const Settings(sort: LibrarySort.recentlyPlayed));
+      store
+        ..handle(SettingsChanged(settings))
+        ..handle(LibraryChanged(viewId(), isbns: const ['4', '3', '2', '1']));
+      await tester.pumpAndSettle();
+      expect(find.text('Recently played'), findsOne);
+      expect(
+        tester.getTopLeft(tile('Title 4')).dx,
+        lessThan(tester.getTopLeft(tile('Title 3')).dx),
+      );
+    });
+
+    testWidgets('does what was chosen although the books moved since', (
+      tester,
+    ) async {
+      showInProgress();
+      await pumpApp(tester);
+      await tester.longPress(tile('Title 3'));
+      await tester.pumpAndSettle();
+      // Its tile isn't there anymore.
+      store.library.setFilter((isDownloaded: false, reading: Reading.finished));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Remove download'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect((sent.last as RemoveDownload).isbn, '3');
+    });
+
+    testWidgets('marks books and removes downloads after a long press', (
+      tester,
+    ) async {
+      showInProgress();
+      await pumpApp(tester);
+      await choose(tester, 'Mark as not finished', title: 'Title 4');
+      final command = sent.last as SetFinished;
+      expect((command.isbn, command.isFinished), ('4', false));
+      await choose(tester, 'Remove download', title: 'Title 4');
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect((sent.last as RemoveDownload).isbn, '4');
     });
   });
 
@@ -453,11 +691,9 @@ void main() {
       showBooks();
       store.handle(signedOut);
       await pumpApp(tester);
-      await tester.tap(find.byTooltip('Download A Book'));
-      await tester.pumpAndSettle();
+      await choose(tester, 'Download');
       // Only once, however often it is tried.
-      await tester.tap(find.byTooltip('Download A Book'));
-      await tester.pumpAndSettle();
+      await choose(tester, 'Download');
       expect(sent.whereType<DownloadBook>(), isEmpty);
       expect(find.text('Sign in to Libro.fm to download books.'), findsOne);
       await tester.tap(find.text('Sign in'));
@@ -538,7 +774,11 @@ void main() {
       one('3', progress: started),
       one('4', download: const Downloaded()),
     ];
+
+    /// In the grid of the library, or in a list.
     Set<String> shown(WidgetTester tester) => {
+      for (final tile in tester.widgetList<BookTile>(find.byType(BookTile)))
+        if (!tile.showsStatus) tile.book.value.isbn,
       for (final row in tester.widgetList<BookRow>(find.byType(BookRow)))
         row.book.value.isbn,
     };
@@ -718,7 +958,7 @@ void main() {
     testWidgets('leads from a book to its author and series', (tester) async {
       showBooks(library());
       await pumpApp(tester);
-      await tester.tap(find.text('Title 1'));
+      await tester.tap(tile('Title 1'));
       await tester.pumpAndSettle();
       store.handle(
         const BookOpened(
@@ -795,7 +1035,7 @@ void main() {
   testWidgets('downloads a book, and then plays it', (tester) async {
     showBooks();
     await pumpApp(tester);
-    await tester.tap(find.byTooltip('Download A Book'));
+    await choose(tester, 'Download');
     expect((sent.last as DownloadBook).isbn, '1');
 
     store
@@ -805,18 +1045,20 @@ void main() {
     expect(jobs.calls.last, 'ask and schedule');
     store.handle(const DownloadJobNeeded(isRequested: false));
     expect(jobs.calls.last, 'schedule');
-    expect(find.text('Waiting to download'), findsOne);
+    expect(find.bySemanticsLabel(RegExp('Waiting to download')), findsOne);
 
     store.handle(BookChanged(book(const Downloading(42))));
     await tester.pump();
-    expect(find.text('Downloading, 42%'), findsOne);
+    expect(find.bySemanticsLabel(RegExp('Downloading, 42%')), findsOne);
+    await choose(tester, 'Cancel download');
+    expect((sent.last as RemoveDownload).isbn, '1');
 
     store
       ..handle(BookChanged(book(const Downloaded())))
       ..handle(const DownloadJobEnded(3, retry: false));
     await tester.pump();
     expect(jobs.calls.last, 'end 3');
-    await tester.tap(find.byTooltip('Play A Book'));
+    await choose(tester, 'Play');
     expect((sent.last as PlayBook).isbn, '1');
 
     store.handle(
@@ -834,8 +1076,8 @@ void main() {
 
     store.handle(BookChanged(book(const Downloaded(), progress: started)));
     await tester.pump();
-    expect(find.text('3 h 12 min left'), findsOne);
-    expect(find.byTooltip('Resume A Book'), findsOne);
+    await choose(tester, 'Resume');
+    expect(sent.last, isA<PlayBook>());
   });
 
   group('bookmarks:', () {
@@ -962,8 +1204,8 @@ void main() {
   testWidgets('says why a download failed', (tester) async {
     showBooks([book(const DownloadFailed(DownloadProblem.noSpace))]);
     await pumpApp(tester);
-    expect(find.textContaining('Not enough space'), findsOne);
-    await tester.tap(find.byTooltip('Download A Book again'));
+    expect(find.bySemanticsLabel(RegExp('Not enough space')), findsOne);
+    await choose(tester, 'Download again');
     expect(sent.last, isA<DownloadBook>());
   });
 
@@ -1645,6 +1887,39 @@ void main() {
         ]);
         store.handle(signedOut);
         player.tell(playback(isPlaying: false));
+      },
+      'books in progress and their order': (tester) async {
+        store
+          ..handle(signedIn)
+          ..handle(
+            LibraryLoaded(
+              viewId(),
+              [
+                for (final isbn in ['1', '2', '3'])
+                  BookView(
+                    isbn: isbn,
+                    title: 'A Book with a Long Title $isbn',
+                    authors: 'An Author',
+                    download: const Downloaded(),
+                    progress: started,
+                    color: 0xFF4D4D1A,
+                  ),
+              ],
+              lastPlayed: '1',
+              inProgress: const ['1', '2', '3'],
+            ),
+          )
+          ..handle(const RefreshEnded(null));
+        await tester.pump();
+        await scrollTo(tester, find.byTooltip('Sort books'));
+        await tester.tap(find.byTooltip('Sort books'));
+      },
+      'what can be done with a book': (tester) async {
+        showBooks([book(const Downloaded(), progress: started)]);
+        await tester.pump();
+        await tester.longPress(
+          find.byWidgetPredicate((w) => w is BookTile || w is BookRow),
+        );
       },
       'a book to continue': (tester) async =>
           showBooks([book(const Downloaded(), progress: started)], '1'),
