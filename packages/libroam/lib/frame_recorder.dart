@@ -15,8 +15,10 @@ import 'package:libroam/ui/stores/app_store.dart';
 /// - `FIRST_BOOKS`: when the first books were drawn, for `cold_start.sh`.
 /// - `FRAMES`: frame times after each burst of scrolling, from the first touch on,
 ///   for `fling.sh`.
+/// - `EVENT`: each event that took more than a millisecond to apply.
 /// - `PAGE`: how long a page took to appear or go away, and the slowest frame while
 ///   it moved.
+/// - `FILTER`: how long it took from choosing a filter until its books were drawn.
 /// - `PLAY`: how long it took from tapping play until the player said it plays.
 final class FrameRecorder extends NavigatorObserver {
   FrameRecorder() {
@@ -39,6 +41,9 @@ final class FrameRecorder extends NavigatorObserver {
   var _hasShownBooks = false;
   int? _played;
 
+  /// When a filter was chosen.
+  int? _filtered;
+
   /// When a page started to change.
   int? _changed;
 
@@ -46,12 +51,16 @@ final class FrameRecorder extends NavigatorObserver {
   (int end, double millis, List<FrameTiming> after)? _page;
   Timer? _timer;
 
-  void watch(AppStore store) => store.playback.state.addListener(() {
-    final played = _played;
-    if (played == null || store.playback.state.value?.isPlaying != true) return;
-    _played = null;
-    _log('PLAY ${_millis(Timeline.now - played)} ms');
-  });
+  void watch(AppStore store) {
+    store.library.filter.addListener(() => _filtered = Timeline.now);
+    store.playback.state.addListener(() {
+      final played = _played;
+      if (played == null) return;
+      if (store.playback.state.value?.isPlaying != true) return;
+      _played = null;
+      _log('PLAY ${_millis(Timeline.now - played)} ms');
+    });
+  }
 
   void seeCommand(Command command) {
     if (command is PlayBook) _played = Timeline.now;
@@ -60,7 +69,9 @@ final class FrameRecorder extends NavigatorObserver {
   void timeEvent(EngineEvent event, void Function() apply) {
     final watch = Stopwatch()..start();
     apply();
-    _events.add(watch.elapsedMicroseconds);
+    final time = watch.elapsedMicroseconds;
+    _events.add(time);
+    if (time > 1000) _log('EVENT ${event.runtimeType} ${_millis(time)} ms');
     if (event is LibraryLoaded && event.books.isNotEmpty) {
       _firstBooks ??= Timeline.now;
     }
@@ -92,6 +103,13 @@ final class FrameRecorder extends NavigatorObserver {
       }
     }
     _recordPage(frames);
+    if (_filtered case final filtered?) {
+      if (_firstAfter(filtered, frames) case final frame?) {
+        _filtered = null;
+        final end = frame.timestampInMicroseconds(FramePhase.rasterFinish);
+        _log('FILTER ${_millis(end - filtered)} ms');
+      }
+    }
 
     final touched = _touched;
     if (touched == null) return;

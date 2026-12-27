@@ -7,6 +7,8 @@ final class BookView {
     required this.isbn,
     required this.title,
     required this.authors,
+    this.authorNames = const [],
+    this.searchText = '',
     this.coverUrl,
     this.color,
     this.progress,
@@ -19,6 +21,12 @@ final class BookView {
   /// The names of all authors, or empty if they are unknown.
   final String authors;
 
+  /// The same one by one, for the links to their pages.
+  final List<String> authorNames;
+
+  /// Everything to find the book by, after `fold`.
+  final String searchText;
+
   /// What to ask the engine for, to get the file of the cover.
   final String? coverUrl;
 
@@ -30,8 +38,15 @@ final class BookView {
   final BookProgress? progress;
   final DownloadState download;
 
+  Reading get reading => switch (progress) {
+    null => Reading.notStarted,
+    BookProgress(isFinished: true) => Reading.finished,
+    _ => Reading.inProgress,
+  };
+
+  /// The names are in [authors] too.
   Object get _values =>
-      (isbn, title, authors, coverUrl, color, progress, download);
+      (isbn, title, authors, searchText, coverUrl, color, progress, download);
 
   @override
   bool operator ==(Object other) =>
@@ -40,6 +55,8 @@ final class BookView {
   @override
   int get hashCode => _values.hashCode;
 }
+
+enum Reading { notStarted, inProgress, finished }
 
 /// How far the listener is in a book.
 final class BookProgress {
@@ -75,6 +92,7 @@ final class BookDetails {
     this.subtitle,
     this.narrators,
     this.series,
+    this.seriesName,
     this.length,
     this.publisher,
     this.description,
@@ -87,6 +105,9 @@ final class BookDetails {
 
   /// Such as `Mistborn, book 1`.
   final String? series;
+
+  /// The same without the number, for the link to its page.
+  final String? seriesName;
 
   /// Such as `10 h 31 min`.
   final String? length;

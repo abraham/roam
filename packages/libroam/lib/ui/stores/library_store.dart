@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/download_state.dart';
+import 'package:libroam/model/fold.dart';
+import 'package:libroam/model/group_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/remote_data.dart';
@@ -10,6 +12,9 @@ import 'package:libroam/model/remote_data.dart';
 /// The ISBNs of the books, in the order to show them.
 typedef LibraryState = RemoteData<List<String>, EngineFailed>;
 typedef RefreshState = RemoteData<void, LoadProblem>;
+
+/// Which books to show. Null, or false, for all.
+typedef LibraryFilter = ({bool isDownloaded, Reading? reading});
 
 /// The books in the library. Each has its own listenable, so a change of one
 /// doesn't rebuild the others.
@@ -19,6 +24,13 @@ final class LibraryStore {
   final void Function(Command) _send;
   final _state = ValueNotifier<LibraryState>(const Initial());
   final _refresh = ValueNotifier<RefreshState>(const Initial());
+
+  /// The books as of the last time that they were loaded, also after the engine
+  /// failed.
+  var _isbns = const <String>[];
+  final _filter = ValueNotifier<LibraryFilter>(everything);
+  final _shown = ValueNotifier<List<String>>(const []);
+  final _groups = <GroupId, ValueNotifier<GroupView?>>{};
   final _books = <String, ValueNotifier<BookView>>{};
   final _details = <String, ValueNotifier<BookDetails?>>{};
   final _downloads = ValueNotifier<DownloadsLoaded?>(null);
@@ -26,7 +38,14 @@ final class LibraryStore {
   final _updatedAt = ValueNotifier<DateTime?>(null);
   var _viewId = 0;
 
+  static const LibraryFilter everything = (isDownloaded: false, reading: null);
+
   ValueListenable<LibraryState> get state => _state;
+
+  ValueListenable<LibraryFilter> get filter => _filter;
+
+  /// The books in [state] that [filter] lets through.
+  ValueListenable<List<String>> get shown => _shown;
 
   /// Asking Libro.fm for changes.
   ValueListenable<RefreshState> get refreshState => _refresh;
@@ -41,6 +60,40 @@ final class LibraryStore {
   ValueListenable<BookView> book(String isbn) => _books[isbn]!;
 
   ValueListenable<BookView>? find(String isbn) => _books[isbn];
+
+  void setFilter(LibraryFilter filter) {
+    _filter.value = filter;
+    _updateShown();
+  }
+
+  void _updateShown() {
+    final shown = switch (_state.value) {
+      Success(:final data) when _filter.value == everything => data,
+      Success(:final data) => [
+        for (final isbn in data)
+          if (_isShown(_books[isbn]!.value)) isbn,
+      ],
+      // They stay until there are others, such as after the engine was restarted.
+      _ => _shown.value,
+    };
+    if (!listEquals(_shown.value, shown)) _shown.value = shown;
+  }
+
+  bool _isShown(BookView book) {
+    final (:isDownloaded, :reading) = _filter.value;
+    return (!isDownloaded || book.download is Downloaded) &&
+        (reading == null || book.reading == reading);
+  }
+
+  /// The books that have every word of [query] somewhere.
+  List<String> search(String query) {
+    final words = fold(query).split(' ');
+    if (words.first.isEmpty) return const [];
+    return [
+      for (final isbn in _isbns)
+        if (words.every(_books[isbn]!.value.searchText.contains)) isbn,
+    ];
+  }
 
   void open() {
     _state.value = const Pending();
@@ -76,6 +129,14 @@ final class LibraryStore {
   void showDetails(BookOpened event) =>
       _details[event.details.isbn]?.value = event.details;
 
+  /// Asks for the books of an author or a series. Null until they are there.
+  ValueListenable<GroupView?> openGroup(GroupId group) {
+    _send(OpenGroup(group));
+    return _groups.putIfAbsent(group, () => ValueNotifier(null));
+  }
+
+  void showGroup(GroupOpened event) => _groups[event.group]?.value = event.view;
+
   void download(String isbn) => _send(DownloadBook(isbn));
 
   void setFinished(String isbn, {required bool isFinished}) =>
@@ -94,15 +155,22 @@ final class LibraryStore {
     event.books.forEach(_showBook);
     _lastPlayed.value = event.lastPlayed;
     _updatedAt.value = event.updatedAt;
-    final isbns = [for (final book in event.books) book.isbn];
-    if (_state.value case Success(:final data) when listEquals(data, isbns)) {
-      return;
-    }
-    _state.value = Success(isbns);
+    final isbns = _isbns = [for (final book in event.books) book.isbn];
+    final isSame = switch (_state.value) {
+      Success(:final data) => listEquals(data, isbns),
+      _ => false,
+    };
+    if (!isSame) _state.value = Success(isbns);
+    _updateShown();
+    // Their books can be others now.
+    _groups.keys.map(OpenGroup.new).forEach(_send);
   }
 
   void showBook(BookChanged event) {
-    if (_books.containsKey(event.book.isbn)) _showBook(event.book);
+    final before = _books[event.book.isbn]?.value;
+    if (before == null) return;
+    _showBook(event.book);
+    if (_isShown(before) != _isShown(event.book)) _updateShown();
   }
 
   void _showBook(BookView book) {

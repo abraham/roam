@@ -214,6 +214,22 @@ is removed.
 They are in the table `settings`, and stay when the account is removed. The engine sends
 them when it starts, before anything can play.
 
+### Finding books
+
+- The engine sends each book with its state and `searchText`, which has everything to
+  find it by. [fold](../packages/libroam/lib/model/fold.dart) takes away case, accents,
+  and punctuation, there and in what is typed.
+- Filters and search only compare those, so
+  [LibraryStore](../packages/libroam/lib/ui/stores/library_store.dart) does it right away
+  in the UI isolate. A book that changes appears or disappears by itself.
+- Authors and series have no IDs in Libro.fm, only names.
+  [groupKey](../packages/libroam/lib/engine/library/groups.dart) makes one from the name,
+  which is the same for "J.R.R. Tolkien" and "J. R. R. Tolkien", or with and without "The"
+  and "Series". Two authors with the same name can't be told apart, and neither can two
+  series, so rows always show the authors.
+- Series are in the order of their numbers, and books without one come last. The page
+  says how many of the books are in the library, and never that a series is complete.
+
 ### Covers
 
 [Artwork](../packages/libroam/lib/engine/artwork/artwork.dart) downloads them, 8 at a
@@ -244,6 +260,8 @@ time with up to 60 waiting.
   for single buttons.
 - Everything that is only shown by color, a line, or a gesture is also there as text or
   a button, such as "Update library" in the settings for pulling down.
+- The seek bar moves as far as the skip buttons for screen readers and keyboards. A
+  slider would move by 5%, which is half an hour in a long book.
 - Covers move between pages, unless animations are turned off in Android.
 - [app_test.dart](../packages/libroam/test/ui/app_test.dart) checks every page for
   contrast, labels, touch targets, and large text on a small screen. Add new pages
@@ -271,12 +289,15 @@ enforces, so that the test recognizes them.
 **Nothing has been measured on a phone yet.** Both scripts install an app of their own
 with 1,000 made-up books, so the real one is left alone:
 
-- `tool/fling.sh` prints frame times while flinging, and how long pages take to open.
-  With `--busy`, it downloads and plays at the same time.
+- `tool/fling.sh` prints frame times while flinging, events that took longer than a
+  millisecond, and how long pages and filters take. With `--busy`, it downloads and
+  plays at the same time.
 - `tool/cold_start.sh` prints how long the stored library takes to appear.
 
-They were only tried on an emulator, which says nothing about a phone. The filter
-target can't be measured before there are filters.
+They were only tried on an emulator, which says nothing about a phone. It can compare
+two versions, though: author and series pages, search, and filters didn't change its
+frame times. A filter took 9 to 22 ms there. Making 1,000 books searchable takes 3.5 ms
+in the engine, and a search 0.4 ms, on an M-series Mac.
 
 What was tried on an emulator with Android API 37, with generated audio unless noted:
 

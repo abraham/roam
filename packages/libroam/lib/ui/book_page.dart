@@ -2,14 +2,17 @@ import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
+import 'package:libroam/model/group_view.dart';
 import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/book_row.dart';
 import 'package:libroam/ui/bookmarks_page.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/cover.dart';
+import 'package:libroam/ui/group_page.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/theme.dart';
+import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Of the cover that moves between the library and the page of its book.
@@ -77,7 +80,6 @@ class _BookPageState extends State<BookPage> {
     final quiet = textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant);
     final facts = [
       if (details?.narrators case final narrators?) 'Narrated by $narrators',
-      ?details?.series,
       ?details?.length,
       ?details?.publisher,
     ];
@@ -105,17 +107,19 @@ class _BookPageState extends State<BookPage> {
         ),
         if (details?.subtitle case final subtitle?)
           Text(subtitle, style: quiet, textAlign: TextAlign.center),
-        if (book.authors.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              book.authors,
-              style: textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-          ),
-        const SizedBox(height: 24),
-        ..._actions(context, book, details?.chapters ?? const []),
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            for (final author in book.authorNames)
+              TextButton(
+                onPressed: () =>
+                    openGroup(context, widget.store, GroupId.author(author)),
+                child: Text(author, textAlign: TextAlign.center),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        ..._actions(context, book, details),
         if (facts.isNotEmpty) ...[
           const SizedBox(height: 24),
           for (final fact in facts) Text(fact, style: quiet),
@@ -131,9 +135,10 @@ class _BookPageState extends State<BookPage> {
   List<Widget> _actions(
     BuildContext context,
     BookView book,
-    List<ChapterView> chapters,
+    BookDetails? details,
   ) {
     final BookView(:isbn, :download, :progress) = book;
+    final chapters = details?.chapters ?? const [];
     final status = describeDownload(download) ?? progress?.text;
     final hasStarted = progress != null && !progress.isFinished;
     void startDownloading() => startDownload(context, widget.store, isbn);
@@ -184,6 +189,13 @@ class _BookPageState extends State<BookPage> {
           child: Text(status, textAlign: TextAlign.center),
         ),
       const SizedBox(height: 8),
+      if (details case BookDetails(:final series?, :final seriesName?))
+        TextButton.icon(
+          onPressed: () =>
+              openGroup(context, widget.store, GroupId.series(seriesName)),
+          icon: const Icon(Icons.auto_stories_outlined),
+          label: Text(series),
+        ),
       if (chapters.length > 1)
         TextButton.icon(
           onPressed: () => _openChapters(context, book, chapters),
@@ -194,11 +206,7 @@ class _BookPageState extends State<BookPage> {
         TextButton.icon(
           onPressed: () => openBookmarks(context, widget.store, isbn),
           icon: const Icon(Icons.bookmarks_outlined),
-          label: Text(
-            bookmarks.length == 1
-                ? '1 bookmark'
-                : '${bookmarks.length} bookmarks',
-          ),
+          label: Text(formatCount(bookmarks.length, 'bookmark')),
         ),
       TextButton(
         onPressed: () => widget.store.library.setFinished(

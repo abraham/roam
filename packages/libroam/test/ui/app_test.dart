@@ -9,18 +9,20 @@ import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/download_view.dart';
+import 'package:libroam/model/group_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/model/settings.dart';
 import 'package:libroam/playback/player.dart';
 import 'package:libroam/ui/app.dart';
+import 'package:libroam/ui/book_row.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/library_page.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart'
-    show AppBar, ChoiceChip, ListTile, TextField;
+    show AppBar, ChoiceChip, FilterChip, ListTile, ListView, TextField;
 
 final class _FakePlayer implements Player {
   final calls = <String>[];
@@ -157,6 +159,7 @@ void main() {
     isbn: '1',
     title: 'A Book',
     authors: 'An Author',
+    authorNames: const ['An Author'],
     download: download,
     progress: progress,
   );
@@ -504,6 +507,216 @@ void main() {
         ..handle(LibraryLoaded(viewId(), const []));
       await tester.pump();
       expect(find.text('Sign in to Libro.fm'), findsOne);
+    });
+  });
+
+  group('finding books:', () {
+    const finished = BookProgress(
+      percent: 100,
+      text: 'Finished',
+      isFinished: true,
+    );
+    BookView one(
+      String isbn, {
+      BookProgress? progress,
+      DownloadState download = const NotDownloaded(),
+    }) => BookView(
+      isbn: isbn,
+      title: 'Title $isbn',
+      authors: 'An Author',
+      authorNames: const ['An Author'],
+      searchText: 'title $isbn an author',
+      progress: progress,
+      download: download,
+    );
+    List<BookView> library() => [
+      one('1', progress: started, download: const Downloaded()),
+      one('2', progress: finished),
+      one('3', progress: started),
+      one('4', download: const Downloaded()),
+    ];
+    Set<String> shown(WidgetTester tester) => {
+      for (final row in tester.widgetList<BookRow>(find.byType(BookRow)))
+        row.book.value.isbn,
+    };
+
+    testWidgets('filters the library, also while books change', (tester) async {
+      showBooks(library(), '1');
+      await pumpApp(tester);
+      Future<void> tap(String filter) async {
+        await tester.ensureVisible(find.widgetWithText(FilterChip, filter));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilterChip, filter));
+        await tester.pumpAndSettle();
+      }
+
+      expect(shown(tester), {'1', '2', '3', '4'});
+      expect(find.text('Continue'), findsOne);
+      await tap('In progress');
+      expect(shown(tester), {'1', '3'});
+      expect(find.text('2 books'), findsOne);
+      expect(find.text('Continue'), findsNothing);
+      await tap('Downloaded');
+      expect(shown(tester), {'1'});
+      expect(find.text('1 book'), findsOne);
+      // Only one of these at a time.
+      await tap('Not started');
+      expect(shown(tester), {'4'});
+
+      store.handle(
+        BookChanged(one('4', progress: started, download: const Downloaded())),
+      );
+      await tester.pumpAndSettle();
+      expect(shown(tester), isEmpty);
+      await tester.tap(find.text('Show all books'));
+      await tester.pumpAndSettle();
+      expect(shown(tester), {'1', '2', '3', '4'});
+
+      await tap('Finished');
+      expect(shown(tester), {'2'});
+      await tap('Finished');
+      expect(shown(tester), hasLength(4));
+      // The next account starts without a filter.
+      await tap('Finished');
+      store
+        ..handle(const AccountChanged(NoAccount()))
+        ..handle(LibraryLoaded(viewId(), const []));
+      showBooks(library());
+      await tester.pumpAndSettle();
+      expect(shown(tester), hasLength(4));
+    });
+
+    testWidgets('searches while typing', (tester) async {
+      showBooks(library());
+      await pumpApp(tester);
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Find a book'), findsOne);
+      Future<void> type(String text) async {
+        await tester.enterText(find.byType(TextField), text);
+        await tester.pumpAndSettle();
+      }
+
+      await type('Áuthor');
+      expect(shown(tester), {'1', '2', '3', '4'});
+      expect(find.text('4 books'), findsOne);
+      await type('AUTHOR, 3');
+      expect(shown(tester), {'3'});
+      await type('author 5');
+      expect(find.text('No books found'), findsOne);
+      // Nothing to look for isn't everything.
+      await type(' !');
+      expect(shown(tester), isEmpty);
+      await tester.tap(find.byTooltip('Clear'));
+      await tester.pumpAndSettle();
+      expect(find.text('Find a book'), findsOne);
+    });
+
+    testWidgets('shows the first results after searching for something else', (
+      tester,
+    ) async {
+      showBooks([for (var i = 100; i < 200; i++) one('$i')]);
+      await pumpApp(tester);
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'title');
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(shown(tester), isNot(contains('100')));
+      await tester.enterText(find.byType(TextField), 'title 1');
+      await tester.pumpAndSettle();
+      expect(find.text('100 books'), findsOne);
+      expect(shown(tester), contains('100'));
+    });
+
+    test('still searches after the engine failed', () {
+      showBooks(library());
+      store.handle(const EngineFailed('Stopped'));
+      expect(store.library.search('title 3'), ['3']);
+      store.restart();
+      expect(store.library.search('title 3'), ['3']);
+    });
+
+    test('has no search in an empty library', () {
+      showBooks([]);
+      expect(store.library.search('a'), isEmpty);
+    });
+
+    testWidgets('leads from a book to its author and series', (tester) async {
+      showBooks(library());
+      await pumpApp(tester);
+      await tester.tap(find.text('Title 1'));
+      await tester.pumpAndSettle();
+      store.handle(
+        const BookOpened(
+          BookDetails(isbn: '1', series: 'Tales, book 1', seriesName: 'Tales'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('An Author'));
+      await tester.pump();
+      const author = GroupId.author('An Author');
+      expect((sent.last as OpenGroup).group, author);
+      store.handle(
+        const GroupOpened(
+          author,
+          GroupView([
+            GroupSection([
+              GroupEntry('1', number: 'Book 1'),
+              GroupEntry('2', number: 'Book 2'),
+            ], series: 'Tales'),
+            GroupSection([
+              GroupEntry('4'),
+              // It was removed from the library a moment ago.
+              GroupEntry('5'),
+            ]),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(shown(tester), {'1', '2', '4'});
+      expect(find.text('Other books'), findsOne);
+      expect(find.text('Not started'), findsOne);
+      expect(
+        find.text(
+          '3 books in your library: 1 finished, 1 in progress, 1 not started',
+        ),
+        findsOne,
+      );
+
+      // It follows the books, and changes of the library.
+      store.handle(BookChanged(one('4', progress: finished)));
+      await tester.pump();
+      expect(find.textContaining('2 finished, 1 in progress'), findsOne);
+      final before = sent.length;
+      showBooks(library().sublist(1));
+      expect(sent.skip(before).whereType<OpenGroup>().single.group, author);
+
+      await tester.tap(find.text('Tales'));
+      await tester.pump();
+      const series = GroupId.series('Tales');
+      expect((sent.last as OpenGroup).group, series);
+      store.handle(
+        const GroupOpened(
+          series,
+          GroupView([
+            GroupSection([GroupEntry('2', number: 'Book 2')]),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Book 2'), findsOne);
+      expect(find.text('1 book in your library: 1 finished'), findsOne);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tales, book 1'));
+      await tester.pump();
+      expect((sent.last as OpenGroup).group, series);
+      await tester.pumpAndSettle();
     });
   });
 
@@ -992,6 +1205,44 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('moves its seek bar by as much as the skip buttons for screen '
+        'readers and keyboards', (tester) async {
+      final semantics = tester.ensureSemantics();
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pump();
+      await tester.tap(find.text('1 h 59 min left'));
+      await tester.pumpAndSettle();
+      final bar = find.semantics.byLabel('Position');
+      expect(
+        bar,
+        isSemantics(
+          isSlider: true,
+          value: '1 minute 0 seconds',
+          increasedValue: '1 minute 30 seconds',
+          decreasedValue: '0 minutes 45 seconds',
+        ),
+      );
+      tester.semantics.increase(bar);
+      expect(player.calls.last, 'seek 0:01:30.000000');
+      tester.semantics.decrease(bar);
+      expect(player.calls.last, 'seek 0:00:45.000000');
+
+      // The keyboard gets there, and doesn't need the slider itself.
+      bool isOnBar() =>
+          primaryFocus!.context!
+              .findAncestorWidgetOfExactType<CallbackShortcuts>() !=
+          null;
+      for (var i = 0; i < 12 && !isOnBar(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(player.calls.last, 'seek 0:01:30.000000');
+      semantics.dispose();
+    });
+
     testWidgets('has its controls on the screen when held sideways', (
       tester,
     ) async {
@@ -1231,6 +1482,14 @@ void main() {
     ]);
   });
 
+  test('says times to screen readers', () {
+    expect(
+      describeTime(const Duration(hours: 1, minutes: 2, seconds: 3)),
+      '1 hour 2 minutes',
+    );
+    expect(describeTime(const Duration(seconds: 61)), '1 minute 1 second');
+  });
+
   test('says how long ago something was', () {
     expect(formatAgo(const Duration(seconds: 59)), 'just now');
     expect(formatAgo(const Duration(minutes: 1)), '1 minute ago');
@@ -1289,7 +1548,8 @@ void main() {
           BookView(
             isbn: '1',
             title: 'A Book',
-            authors: 'An Author',
+            authors: 'An Author, B. Author',
+            authorNames: const ['An Author', 'B. Author'],
             download: const Downloaded(),
             progress: started,
             // As light as these get.
@@ -1305,6 +1565,7 @@ void main() {
               subtitle: 'A Subtitle',
               narrators: 'A Narrator',
               series: 'A Series, book 1',
+              seriesName: 'A Series',
               description: 'Good.\n\nVery.',
               chapters: chapters,
             ),
@@ -1401,6 +1662,57 @@ void main() {
           const DownloadsLoaded([
             DownloadView(isbn: '1', size: '336 MB'),
           ], summary: '336 MB used, 12 GB free'),
+        );
+      },
+      'a filter': (tester) async {
+        showBooks([book(const Downloaded(), progress: started)]);
+        store.library.setFilter((
+          isDownloaded: true,
+          reading: Reading.inProgress,
+        ));
+      },
+      'a filter without books': (tester) async {
+        showBooks([book(const NotDownloaded())]);
+        store.library.setFilter((isDownloaded: true, reading: null));
+      },
+      'searching': (tester) async {
+        showBooks([
+          const BookView(
+            isbn: '1',
+            title: 'A Book',
+            authors: 'An Author',
+            searchText: 'a book',
+          ),
+        ]);
+        await tester.pump();
+        await tester.tap(find.byTooltip('Search'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'book');
+      },
+      'an author': (tester) async {
+        showBooks([
+          BookView(
+            isbn: '1',
+            title: 'A Book',
+            authors: 'An Author',
+            authorNames: const ['An Author'],
+            progress: started,
+          ),
+        ]);
+        await tester.pump();
+        await openPage(tester);
+        await tester.ensureVisible(find.text('An Author'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('An Author'));
+        store.handle(
+          const GroupOpened(
+            GroupId.author('An Author'),
+            GroupView([
+              GroupSection([
+                GroupEntry('1', number: 'Book 1'),
+              ], series: 'A Series with a Long Name'),
+            ]),
+          ),
         );
       },
       'no books': (tester) async => showBooks([]),

@@ -15,7 +15,11 @@ void main() {
   }) => bookView((
     isbn: '1',
     title: 'One',
+    subtitle: null,
     authors: const [],
+    narrators: const [],
+    series: null,
+    seriesNumber: null,
     coverUrl: null,
     color: null,
     duration: inLibrary,

@@ -33,7 +33,13 @@ void main() {
 
 void _runFakeEngine(EngineArguments arguments) => runEngineWith(
   arguments,
-  adapter:
+  adapter: _fakeLibroFm(),
+  signIn: const SignIn('listener@example.com', FakeLibroFm.password),
+);
+
+FakeLibroFm _fakeLibroFm() {
+  final now = DateTime.now();
+  final libroFm =
       FakeLibroFm(
         bookCount: _bookCount,
         trackCount: 36,
@@ -44,11 +50,21 @@ void _runFakeEngine(EngineArguments arguments) => runEngineWith(
         '00000000-0000-4000-8000-000000000000',
         track: 6,
         seconds: 7,
-        at: DateTime.now().subtract(const Duration(days: 3)),
+        at: now.subtract(const Duration(days: 3)),
         note: 'From an app of Libro.fm',
-      ),
-  signIn: const SignIn('listener@example.com', FakeLibroFm.password),
-);
+      );
+  // The listener finished some books, and is in others, but not in the first one.
+  for (var i = 4; i <= _bookCount; i++) {
+    if (i % 4 > 1) continue;
+    libroFm.listenElsewhere(
+      FakeLibroFm.isbn(i),
+      at: now.subtract(Duration(days: i)),
+      track: i % 36,
+      finished: i % 4 == 0,
+    );
+  }
+  return libroFm;
+}
 
 /// Plays one book, and downloads others for as long as there are any.
 Future<void> _keepBusy(AppStore store) async {
