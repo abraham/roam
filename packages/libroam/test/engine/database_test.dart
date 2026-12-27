@@ -101,19 +101,22 @@ void main() {
 
     final database = open();
     final [first, second] = database.readBooks();
-    expect(first.progress, (
-      position: (track: 2, offset: const Duration(milliseconds: 500)),
-      time: const Duration(milliseconds: 9500),
-      duration: const Duration(minutes: 1),
-      listenedAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
-      changedAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
-      isFinished: false,
-      isSynced: false,
-      isBeforeSync: true,
-      movedAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
-      isFinishNew: false,
-      wantsHidden: null,
+    final progress = first.progress!;
+    final savedAt = DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true);
+    expect(progress.position, (
+      track: 2,
+      offset: const Duration(milliseconds: 500),
     ));
+    expect(progress.time, const Duration(milliseconds: 9500));
+    expect(progress.duration, const Duration(minutes: 1));
+    expect(progress.listenedAt, savedAt);
+    expect(progress.changedAt, savedAt);
+    expect(progress.movedAt, savedAt);
+    expect(progress.isBeforeSync, isTrue);
+    expect(progress.isSynced, isFalse);
+    expect(progress.isFinished, isFalse);
+    expect(progress.isFinishNew, isFalse);
+    expect(progress.wantsHidden, isNull);
     expect(second.progress?.isFinished, isTrue);
     expect(database.readDownloads(), [(isbn: '1', file: '1.m4b', bytes: null)]);
     // Libro.fm can have a better one, so these can't be sent yet.
@@ -312,7 +315,7 @@ void main() {
         tracks: [(duration: Duration.zero, chapterTitle: null)],
       );
     writeTrack(database, '1', 0);
-    final bookmark = (
+    final bookmark = StoredBookmark(
       id: 'a',
       isbn: '1',
       kind: BookmarkKind.own,

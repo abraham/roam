@@ -18,6 +18,7 @@ import 'package:libroam/model/settings.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../fake_libro_fm.dart';
+import 'stored.dart';
 
 final class _MemoryTokens implements TokenStore {
   String? token;
@@ -1530,18 +1531,12 @@ void main() {
       // As if a refresh had saved it a moment before.
       repairDatabase();
       device.database.replaceProgress({
-        isbn: (
-          position: (track: 2, offset: Duration.zero),
+        isbn: storedProgress(
+          at: ago(const Duration(minutes: 5)),
+          track: 2,
           time: const Duration(minutes: 10),
           duration: const Duration(minutes: 15),
-          listenedAt: ago(const Duration(minutes: 5)),
-          changedAt: ago(const Duration(minutes: 5)),
-          isFinished: false,
-          isSynced: true,
-          isBeforeSync: false,
           movedAt: ago(const Duration(minutes: 5)),
-          isFinishNew: false,
-          wantsHidden: null,
         ),
       });
       await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
@@ -1795,6 +1790,12 @@ void main() {
       device.libroFm.bookmarks.clear();
       await device.refresh();
       expect(notes(), {'edited': 'Mine again', 'own': ''});
+
+      // Writing a note about a deleted one brings it back.
+      device.engine.handle(const DeleteBookmark('edited'));
+      expect(notes(), {'own': ''});
+      device.engine.handle(const EditBookmark('edited', 'After all'));
+      expect(notes(), {'edited': 'After all', 'own': ''});
     });
   });
 

@@ -151,7 +151,7 @@ final class PositionSync {
     final isSynced = !keepsPosition && !keepsFinished && !keepsHidden;
     final (:position, :time, :duration) = _place(isbn, state.position, local);
     final nextChange = isSynced ? changedAt : _after(changedAt, changedAt);
-    return (
+    return StoredProgress(
       position: position,
       time: time,
       duration: duration,
@@ -181,24 +181,19 @@ final class PositionSync {
     final position = heard?.position;
     final place = _place(isbn, position, local);
     final nextChange = _after(local.changedAt, changedAt);
-    return (
+    return local.copyWith(
       position: place.position,
-      time: place.time,
-      duration: place.duration,
-      listenedAt: position == null
-          ? local.listenedAt
-          : heard?.listenedAt ?? local.listenedAt,
+      time: () => place.time,
+      duration: () => place.duration,
+      listenedAt: position == null ? null : heard?.listenedAt,
       changedAt: nextChange,
-      isFinished: local.isFinished,
       isSynced: false,
       isBeforeSync: false,
-      movedAt: position != null
+      movedAt: () => position != null
           ? changedAt
           : local.movedAt == null
           ? null
           : nextChange,
-      isFinishNew: local.isFinishNew,
-      wantsHidden: local.wantsHidden,
     );
   }
 

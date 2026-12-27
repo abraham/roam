@@ -1,170 +1,11 @@
+import 'package:libroam/engine/database/stored.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/settings.dart';
 import 'package:librofm/librofm.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-typedef StoredAccount = ({String id, String email});
-
-/// What the library shows of a book.
-typedef StoredBook = ({
-  String isbn,
-  String title,
-  String? subtitle,
-  List<String> authors,
-  List<String> narrators,
-  String? series,
-  num? seriesNumber,
-  String? coverUrl,
-
-  /// From the cover, once it was downloaded.
-  int? color,
-
-  /// According to Libro.fm.
-  Duration? duration,
-  StoredDownload? download,
-  StoredProgress? progress,
-
-  /// How fast to play it, in percent.
-  int speed,
-
-  /// Whether [speed] is only of this book.
-  bool hasOwnSpeed,
-
-  /// By the listener, on any device. Libro.fm calls that hidden.
-  bool isArchived,
-});
-
-/// The rest of what is known about a book.
-typedef StoredDetails = ({
-  String? subtitle,
-  List<String> narrators,
-  List<String> genres,
-  String? series,
-  num? seriesNumber,
-  Duration? duration,
-  String? publisher,
-  DateTime? publishedAt,
-
-  /// HTML.
-  String? description,
-});
-
-enum DownloadStatus { queued, done, failed }
-
-typedef StoredDownload = ({
-  DownloadStatus status,
-
-  /// Of a failed download.
-  DownloadProblem? problem,
-
-  /// Tells whether a partial file is of what the server has now.
-  String? validator,
-
-  /// The name of the finished file.
-  String? file,
-});
-
-/// A position the way Libro.fm stores it: a track, counted from zero, and the
-/// time since its start.
-typedef StoredPosition = ({int track, Duration offset});
-
-/// Where the listener is in a book, and what Libro.fm knows about it.
-typedef StoredProgress = ({
-  StoredPosition position,
-
-  /// The position as time in the whole book, which also works after its tracks
-  /// were removed with the download. Null if the tracks were never known, or don't
-  /// have the position.
-  Duration? time,
-
-  /// Of the whole book, as far as [time] is about it.
-  Duration? duration,
-  DateTime listenedAt,
-
-  /// When any of this last changed, which decides between two devices.
-  DateTime changedAt,
-  bool isFinished,
-
-  /// Whether Libro.fm has it.
-  bool isSynced,
-
-  /// Saved without knowing the position in Libro.fm, so that one can be further
-  /// along although it is older.
-  bool isBeforeSync,
-
-  /// When the position itself changed, unlike [changedAt] not by marking the book as
-  /// finished. Null if nobody has played it yet.
-  DateTime? movedAt,
-
-  /// Whether the listener changed [isFinished] since Libro.fm heard about it.
-  bool isFinishNew,
-
-  /// Whether the listener archived the book, or brought it back, since Libro.fm heard
-  /// about it. Null if they did neither.
-  bool? wantsHidden,
-});
-
-/// A change that Libro.fm doesn't have yet.
-typedef UnsyncedProgress = ({
-  String isbn,
-  StoredPosition position,
-  DateTime changedAt,
-
-  /// What to tell Libro.fm about when the listener was there. Archiving a book isn't
-  /// listening to it.
-  DateTime listenedAt,
-  bool isHidden,
-
-  /// If it isn't [changedAt], Libro.fm can have a newer position.
-  DateTime? movedAt,
-
-  /// Null if the listener didn't change it.
-  bool? isFinished,
-});
-
-enum BookmarkKind {
-  /// Made on this device, and nowhere else.
-  own,
-
-  /// Made in one of Libro.fm's apps.
-  libroFm,
-
-  /// Where the sleep timer paused. Each book has at most one.
-  sleepStop,
-}
-
-typedef StoredBookmark = ({
-  String id,
-  String isbn,
-  BookmarkKind kind,
-  StoredPosition position,
-
-  /// The position in the whole book, and the title of its chapter, which also work
-  /// after the tracks were removed with the download. Null if they aren't known.
-  Duration? time,
-  String? chapterTitle,
-  String note,
-  DateTime createdAt,
-  DateTime changedAt,
-
-  /// Whether the listener changed one of Libro.fm on this device.
-  bool isEdited,
-
-  /// Only for one of Libro.fm, which would come back otherwise.
-  bool isDeleted,
-});
-
-typedef StoredTrack = ({Duration duration, String? chapterTitle});
-
-typedef StoredFile = ({String isbn, String? file, int? bytes});
-
-/// How asking Libro.fm for the library went the last time.
-typedef StoredRefresh = ({
-  DateTime? updatedAt,
-  DateTime? failedAt,
-  LoadProblem? problem,
-});
+export 'package:libroam/engine/database/stored.dart';
 
 /// What the app knows, and the only place that has it.
 ///
@@ -487,7 +328,7 @@ final class AppDatabase {
     Row row,
     List<String> authors,
     List<String> narrators,
-  ) => (
+  ) => StoredBook(
     isbn: row['isbn'] as String,
     title: row['title'] as String,
     subtitle: row['subtitle'] as String?,
@@ -516,7 +357,7 @@ final class AppDatabase {
     isArchived: row['is_archived'] == 1,
   );
 
-  static StoredProgress _progress(Row row) => (
+  static StoredProgress _progress(Row row) => StoredProgress(
     position: _position(row),
     time: _duration(row['time_ms']),
     duration: _duration(row['file_ms']),
@@ -558,7 +399,7 @@ final class AppDatabase {
     );
     if (rows.isEmpty) return null;
     final row = rows.single;
-    return (
+    return StoredDetails(
       subtitle: row['subtitle'] as String?,
       narrators: _names('book_narrators', isbn),
       genres: _names('book_genres', isbn),
@@ -952,7 +793,7 @@ final class AppDatabase {
     return rows.isEmpty ? null : _bookmark(rows.single);
   }
 
-  static StoredBookmark _bookmark(Row row) => (
+  static StoredBookmark _bookmark(Row row) => StoredBookmark(
     id: row['id'] as String,
     isbn: row['isbn'] as String,
     kind: BookmarkKind.values.byName(row['kind'] as String),
@@ -1027,7 +868,7 @@ final class AppDatabase {
       '$_unsynced AND is_before_sync = 0 '
       'AND is_hidden IS NOT NULL ORDER BY changed_at LIMIT 100',
     ))
-      (
+      UnsyncedProgress(
         isbn: row['isbn'] as String,
         position: _position(row),
         changedAt: _date(row['changed_at'])!,
