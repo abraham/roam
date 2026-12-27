@@ -81,19 +81,45 @@ class _CoverState extends State<Cover> {
     if (heroTag != null) {
       return HeroMode(
         enabled: !MediaQuery.disableAnimationsOf(context),
-        child: Hero(tag: heroTag, child: cover),
+        child: Hero(
+          tag: heroTag,
+          // Moves right away. The default starts slowly, which looks like a delay.
+          curve: Curves.easeOutCubic,
+          // The page that closes is a picture with the cover still on it. Leaving that
+          // as fast would show both.
+          reverseCurve: const FlippedCurve(Curves.fastOutSlowIn),
+          flightShuttleBuilder: _inFlight,
+          child: cover,
+        ),
       );
     }
     return cover;
   }
 
+  /// The cover at its new size takes a moment to decode. The one that was there is
+  /// below it until then.
+  static Widget _inFlight(
+    BuildContext context,
+    Animation<double> animation,
+    HeroFlightDirection direction,
+    BuildContext from,
+    BuildContext to,
+  ) => ClipRRect(
+    // The corners of the one below would stick out.
+    borderRadius: BorderRadius.circular(
+      coverRadius(to.findAncestorWidgetOfExactType<Cover>()!.size),
+    ),
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        (from.widget as Hero).child,
+        _AboveOther(child: (to.widget as Hero).child),
+      ],
+    ),
+  );
+
   Widget _image(BuildContext context) {
-    final placeholder = ColoredBox(
-      color: switch (widget.book.color) {
-        final color? => Color(color),
-        null => Theme.of(context).colorScheme.surfaceContainerHighest,
-      },
-    );
+    final placeholder = _Placeholder(widget.book.color);
     final path = _path;
     if (path == null) return placeholder;
     final pixels = (widget.size * MediaQuery.devicePixelRatioOf(context))
@@ -118,6 +144,33 @@ class _CoverState extends State<Cover> {
             return placeholder;
           },
         );
+      },
+    );
+  }
+}
+
+/// Shows what is below a cover until that is decoded.
+class _AboveOther extends InheritedWidget {
+  const _AboveOther({required super.child});
+
+  @override
+  bool updateShouldNotify(_AboveOther old) => false;
+}
+
+class _Placeholder extends StatelessWidget {
+  const _Placeholder(this.color);
+
+  final int? color;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.dependOnInheritedWidgetOfExactType<_AboveOther>() != null) {
+      return const SizedBox.expand();
+    }
+    return ColoredBox(
+      color: switch (color) {
+        final color? => Color(color),
+        null => Theme.of(context).colorScheme.surfaceContainerHighest,
       },
     );
   }

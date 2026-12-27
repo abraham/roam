@@ -14,6 +14,16 @@ const maxContentWidth = 600.0;
 double textScaleOf(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(14) / 14;
 
+/// Android's page transition, but Flutter's takes 450 ms, which feels slow for looking
+/// into one book after another.
+class _QuickPageTransitionsBuilder
+    extends PredictiveBackPageTransitionsBuilder {
+  const _QuickPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 300);
+}
+
 /// Dark and close to neutral, so book covers have the strongest colors.
 ///
 /// Material 3 Expressive wherever Flutter has it.
@@ -38,6 +48,9 @@ ThemeData _theme(ColorScheme colors) {
   return ThemeData(
     colorScheme: colors,
     typography: Typography.material2025(colorScheme: colors),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: _QuickPageTransitionsBuilder()},
+    ),
     filledButtonTheme: const FilledButtonThemeData(variant: expressive),
     outlinedButtonTheme: const OutlinedButtonThemeData(variant: expressive),
     textButtonTheme: const TextButtonThemeData(variant: expressive),

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -506,6 +509,98 @@ void main() {
       store.handle(LibraryChanged(viewId()));
       await tester.pump();
       expect(inProgress(tester), isEmpty);
+    });
+
+    testWidgets('moves a cover to its page without a delay, and back', (
+      tester,
+    ) async {
+      showBooks();
+      await pumpApp(tester);
+      double width() => tester
+          .getSize(
+            find
+                .descendant(
+                  of: find.byType(Overlay),
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is ClipRRect &&
+                        w.borderRadius == BorderRadius.circular(28),
+                  ),
+                )
+                .first,
+          )
+          .width;
+      final small = tester.getSize(tile('A Book')).width;
+
+      await tester.tap(tile('A Book'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(width(), greaterThan(small + (280 - small) / 4));
+      await tester.pump(const Duration(milliseconds: 251));
+      final route = ModalRoute.of(tester.element(find.text('Download')))!;
+      expect(route.animation!.isCompleted, isTrue);
+      expect(width(), 280);
+
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 301));
+      await tester.pump();
+      expect(find.text('Download'), findsNothing);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('never shows an empty cover on the way to its page', (
+      tester,
+    ) async {
+      const color = 0xFF123456;
+      const url = 'https://a.test/1.jpg';
+      final folder = Directory.systemTemp.createTempSync();
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/1.png')
+        ..writeAsBytesSync(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwAD'
+            'hgGAWjR9awAAAABJRU5ErkJggg==',
+          ),
+        );
+      showBooks([
+        const BookView(
+          isbn: '1',
+          title: 'A Book',
+          authors: '',
+          coverUrl: url,
+          color: color,
+          download: NotDownloaded(),
+        ),
+      ]);
+      store.handle(CoverReady(url, file.path));
+      await pumpApp(tester);
+      final empty = find.byWidgetPredicate(
+        (w) => w is ColoredBox && w.color == const Color(color),
+      );
+      final drawn = find.byWidgetPredicate(
+        (w) => w is RawImage && w.image != null,
+      );
+      expect(empty, findsOne);
+      for (var i = 0; i < 100 && drawn.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(drawn, findsOne);
+      expect(empty, findsNothing);
+
+      // The larger one isn't decoded, since that needs real time.
+      await tester.tap(tile('A Book'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(drawn, findsOne);
+      expect(empty, findsNothing);
+      await tester.pumpAndSettle();
     });
 
     testWidgets('can be sorted', (tester) async {
