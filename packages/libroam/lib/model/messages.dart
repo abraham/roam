@@ -319,6 +319,13 @@ final class CoverReady extends EngineEvent {
   final String path;
 }
 
+/// Answers [WantCovers] for a cover that couldn't be downloaded.
+final class CoverFailed extends EngineEvent {
+  const CoverFailed(this.url);
+
+  final String url;
+}
+
 final class BookChanged extends EngineEvent {
   const BookChanged(this.book);
 
@@ -431,6 +438,13 @@ final class PlaybackReady extends EngineEvent {
   final PlaybackItem item;
 }
 
+/// Answers [PlayBook] when its audio is gone, so it has to be downloaded again.
+final class AudioMissing extends EngineEvent {
+  const AudioMissing(this.isbn);
+
+  final String isbn;
+}
+
 /// Sent when the engine starts, and after [ChangeSettings].
 final class SettingsChanged extends EngineEvent {
   const SettingsChanged(this.settings);
@@ -452,6 +466,18 @@ final class BookmarksLoaded extends EngineEvent {
 
   /// In the order of the book, after the place where the sleep timer paused.
   final List<BookmarkView> bookmarks;
+}
+
+/// Something that nothing expected went wrong with a command, such as when the storage is
+/// full. The engine goes on.
+final class CommandFailed extends EngineEvent {
+  const CommandFailed(this.command, this.reason);
+
+  /// To try it again.
+  final Command command;
+
+  /// The kind of error, without anything private.
+  final String reason;
 }
 
 /// The engine can't start, or stopped. It does nothing until it is restarted.

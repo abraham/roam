@@ -1072,6 +1072,14 @@ void main() {
       expect(await device.startOf(isbn), position);
     });
 
+    test('says when the file is gone', () async {
+      File('${device.folder.path}/books/${device.audioFiles.single}')
+          .deleteSync();
+      final missing = device.next<AudioMissing>();
+      device.engine.handle(PlayBook(isbn));
+      expect((await missing).isbn, isbn);
+    });
+
     test('a book whose file is gone can be downloaded again, and keeps its '
         'position', () async {
       const position = Duration(minutes: 1);
@@ -1267,6 +1275,52 @@ void main() {
       expect(progress?.isFinished, isFalse);
       await device.until(() => device.remote(isbn) == (1, 120.0));
       expect(device.libroFm.states[isbn]?['hidden'], isTrue);
+    });
+
+    test('says which command failed, so none is lost silently', () async {
+      repairDatabase();
+      device.engine.handle(AddBookmark('b', isbn, const Duration(minutes: 1)));
+      onDatabase('''
+        CREATE TRIGGER no_note BEFORE INSERT ON bookmarks
+        BEGIN SELECT RAISE(FAIL, 'full'); END;
+        CREATE TRIGGER no_download BEFORE INSERT ON downloads
+        BEGIN SELECT RAISE(FAIL, 'full'); END;
+        CREATE TRIGGER no_removal BEFORE DELETE ON downloads
+        BEGIN SELECT RAISE(FAIL, 'full'); END
+      ''');
+      final before = device.events.length;
+      device.engine
+        ..handle(const EditBookmark('b', 'Good'))
+        ..handle(DownloadBook(otherIsbn))
+        ..handle(RemoveDownload(isbn));
+      final failed = device.events
+          .skip(before)
+          .whereType<CommandFailed>()
+          .toList();
+      expect(
+        [for (final event in failed) event.command.runtimeType],
+        [EditBookmark, DownloadBook, RemoveDownload],
+      );
+      expect(failed.first.reason, startsWith('SqliteException'));
+      // Which makes space, whatever the database says.
+      expect(device.audioFiles, isEmpty);
+
+      onDatabase('DROP TRIGGER no_note; DROP TRIGGER no_removal');
+      device.engine.handle(failed.first.command);
+      expect(device.bookmarks(isbn).single.note, 'Good');
+      device.engine.handle(failed.last.command);
+      expect(device.book(isbn).download, isA<NotDownloaded>());
+    });
+
+    test('forgets a download whose file is gone when it starts', () async {
+      repairDatabase();
+      File('${device.folder.path}/books/${device.audioFiles.single}')
+          .deleteSync();
+      device.restart();
+      await device.until(
+        () => device.database.readBook(isbn)?.download == null,
+      );
+      expect(device.book(isbn).progress, isNotNull);
     });
 
     test('knows that a finished book is played again', () async {

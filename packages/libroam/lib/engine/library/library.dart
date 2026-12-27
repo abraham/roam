@@ -155,11 +155,13 @@ final class Library {
     }
   }
 
-  void openBook(String isbn) {
-    if (_database.readDetails(isbn) case final details?) {
-      _emit(BookOpened(bookDetails(isbn, details, _database.readTracks(isbn))));
-    }
-  }
+  void openBook(String isbn) => _emit(
+    BookOpened(switch (_database.readDetails(isbn)) {
+      final details? => bookDetails(isbn, details, _database.readTracks(isbn)),
+      // Such as after the account was removed.
+      null => BookDetails(isbn: isbn),
+    }),
+  );
 
   void openGroup(GroupId group) {
     final names = switch (group.kind) {

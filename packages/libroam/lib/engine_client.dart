@@ -9,8 +9,8 @@ typedef EventHandler = void Function(EngineEvent);
 
 /// Starts the engine isolate, and carries messages to and from it.
 ///
-/// If the engine can't start, or stops, there is one [EngineFailed]. Commands do
-/// nothing after that, until [restart].
+/// If the engine can't start, or stops, there is one [EngineFailed]. Each command after
+/// that is answered with [CommandFailed], until [restart].
 final class EngineClient {
   EngineClient(this._onEvent, {this._run = runEngine}) {
     unawaited(_start());
@@ -29,7 +29,12 @@ final class EngineClient {
   SendPort? _commands;
 
   void send(Command command) {
-    if (_events == null) return;
+    if (_events == null) {
+      // Not right away, since a page can ask while it is being built.
+      return scheduleMicrotask(
+        () => _onEvent(CommandFailed(command, 'Stopped')),
+      );
+    }
     final commands = _commands;
     commands == null ? _waiting.add(command) : commands.send(command);
   }
@@ -67,8 +72,12 @@ final class EngineClient {
   }
 
   void _fail(EngineFailed event) {
+    final waiting = [..._waiting];
     _stop();
     _onEvent(event);
+    for (final command in waiting) {
+      _onEvent(CommandFailed(command, event.reason));
+    }
   }
 
   void _receive(Object? message) {

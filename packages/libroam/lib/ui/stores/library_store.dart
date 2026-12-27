@@ -8,6 +8,7 @@ import 'package:libroam/model/group_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/remote_data.dart';
+import 'package:libroam/ui/stores/questions.dart';
 
 /// The ISBNs of the books, in the order to show them.
 typedef LibraryState = RemoteData<List<String>, EngineFailed>;
@@ -30,19 +31,31 @@ final class LibraryStore {
   final _state = ValueNotifier<LibraryState>(const Initial());
   final _refresh = ValueNotifier<RefreshState>(const Initial());
 
+  /// Who waits for the end of a refresh.
+  final _refreshing = <Completer<void>>[];
+
   /// The books as of the last time that they were loaded, also after the engine
   /// failed.
   var _isbns = const <String>[];
   final _filter = ValueNotifier<LibraryFilter>(everything);
   final _shown = ValueNotifier<List<String>>(const []);
   final _hasArchived = ValueNotifier(false);
-  final _groups = <GroupId, ValueNotifier<GroupView?>>{};
   final _books = <String, ValueNotifier<BookView>>{};
-  final _details = <String, ValueNotifier<BookDetails?>>{};
 
-  /// The book whose details were asked for last.
-  String? _detailed;
-  final _downloads = ValueNotifier<DownloadsLoaded?>(null);
+  /// What the pages of books show, by ISBN.
+  late final details = Questions<String, BookDetails>(
+    (isbn) => _send(OpenBook(isbn)),
+  );
+
+  /// The books of authors, for example.
+  late final groups = Questions<GroupId, GroupView>(
+    (group) => _send(OpenGroup(group)),
+  );
+
+  /// The downloads to manage. There is only one list of them.
+  late final downloads = Questions<(), DownloadsLoaded>(
+    (_) => _send(const OpenDownloads()),
+  );
   final _lastPlayed = ValueNotifier<String?>(null);
   final _inProgress = ValueNotifier<List<String>>(const []);
   final _updatedAt = ValueNotifier<DateTime?>(null);
@@ -138,40 +151,20 @@ final class LibraryStore {
   void refresh({bool onlyIfStale = false}) =>
       _send(RefreshLibrary(onlyIfStale: onlyIfStale));
 
-  /// Completes when that is done.
+  /// Completes when that is done, or can't be done.
   Future<void> refreshNow() {
     final completer = Completer<void>();
-    var hasStarted = _refresh.value is Pending;
-    void listen() {
-      final isPending = _refresh.value is Pending;
-      hasStarted = hasStarted || isPending;
-      if (!hasStarted || isPending) return;
-      _refresh.removeListener(listen);
-      completer.complete();
-    }
-
-    _refresh.addListener(listen);
+    _refreshing.add(completer);
     refresh();
     return completer.future;
   }
 
-  /// Asks for what the page of a book shows. Null until it is there.
-  ValueListenable<BookDetails?> details(String isbn) {
-    _detailed = isbn;
-    _send(OpenBook(isbn));
-    return _details.putIfAbsent(isbn, () => ValueNotifier(null));
+  void _endWaiting() {
+    for (final completer in _refreshing) {
+      completer.complete();
+    }
+    _refreshing.clear();
   }
-
-  void showDetails(BookOpened event) =>
-      _details[event.details.isbn]?.value = event.details;
-
-  /// Asks for the books of an author, for example. Null until they are there.
-  ValueListenable<GroupView?> openGroup(GroupId group) {
-    _send(OpenGroup(group));
-    return _groups.putIfAbsent(group, () => ValueNotifier(null));
-  }
-
-  void showGroup(GroupOpened event) => _groups[event.group]?.value = event.view;
 
   void download(String isbn) => _send(DownloadBook(isbn));
 
@@ -181,14 +174,6 @@ final class LibraryStore {
   void setArchived(String isbn, {required bool isArchived}) =>
       _send(SetArchived(isbn, isArchived: isArchived));
 
-  /// Asks for the downloads to manage. Null until they are there.
-  ValueListenable<DownloadsLoaded?> openDownloads() {
-    _send(const OpenDownloads());
-    return _downloads;
-  }
-
-  void showDownloads(DownloadsLoaded event) => _downloads.value = event;
-
   void show(LibraryLoaded event) {
     if (event.viewId != _viewId) return;
     event.books.forEach(_showBook);
@@ -196,9 +181,12 @@ final class LibraryStore {
     _showInProgress(event.inProgress);
     _updatedAt.value = event.updatedAt;
     _isbns = [for (final book in event.books) book.isbn];
+    // Such as those of an account that was removed.
+    final all = _isbns.toSet();
+    _books.removeWhere((isbn, _) => !all.contains(isbn));
     _state.value = Success(_isbns);
     _updateShown();
-    _reopenGroups();
+    groups.askAllAgain();
   }
 
   void change(LibraryChanged event) {
@@ -217,15 +205,13 @@ final class LibraryStore {
       _state.value = Success(isbns);
     }
     _updateShown();
-    if (canBeRegrouped) _reopenGroups();
+    // Authors and series can have other books now.
+    if (canBeRegrouped) groups.askAllAgain();
   }
 
   void _showInProgress(List<String> isbns) {
     if (!listEquals(_inProgress.value, isbns)) _inProgress.value = isbns;
   }
-
-  /// Authors and series can have other books now.
-  void _reopenGroups() => _groups.keys.map(OpenGroup.new).forEach(_send);
 
   void showBook(BookChanged event) {
     final before = _books[event.book.isbn]?.value;
@@ -243,9 +229,8 @@ final class LibraryStore {
     final wasDownloaded = before.value.download is Downloaded;
     before.value = book;
     // Only a downloaded book has chapters.
-    if (_details.containsKey(book.isbn) &&
-        wasDownloaded != book.download is Downloaded) {
-      _send(OpenBook(book.isbn));
+    if (wasDownloaded != book.download is Downloaded) {
+      details.askAgain(book.isbn);
     }
   }
 
@@ -257,14 +242,30 @@ final class LibraryStore {
       RefreshEnded(:final problem?) => Failure(problem),
       _ => const Success(null),
     };
-    // Libro.fm can have said something else about it.
-    if (_detailed case final isbn? when event.problem == null) {
-      _send(OpenBook(isbn));
-    }
+    _endWaiting();
+    // Libro.fm can have said something else about them.
+    if (event.problem == null) details.askAllAgain();
+  }
+
+  /// Does nothing if the library was asked for again since.
+  void failToOpen(int viewId, String reason) {
+    if (viewId == _viewId) fail(EngineFailed(reason));
   }
 
   void fail(EngineFailed event) {
     _state.value = Failure(event);
     _refresh.value = const Initial();
+    _endWaiting();
+    final problem = EngineProblem(event.reason);
+    details.failAll(problem);
+    groups.failAll(problem);
+    downloads.failAll(problem);
+  }
+
+  /// After the engine was restarted.
+  void askAllAgain() {
+    details.askAllAgain();
+    groups.askAllAgain();
+    downloads.askAllAgain();
   }
 }

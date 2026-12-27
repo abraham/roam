@@ -4,7 +4,7 @@ import 'exceptions.dart';
 final class LibroFmConfig {
   const LibroFmConfig({
     this.baseUrl = 'https://libro.fm',
-    this.userAgent = 'librofm/0.1.0 (+https://github.com/abraham/libroam)',
+    this.userAgent = 'librofm (+https://github.com/abraham/libroam)',
     this.appVersion = '7.38.2',
     this.timeout = const Duration(seconds: 30),
   });

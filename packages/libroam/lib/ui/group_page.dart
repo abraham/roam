@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/group_view.dart';
+import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/book_grid.dart';
+import 'package:libroam/ui/loading.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/search_page.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/stores/library_store.dart';
+import 'package:libroam/ui/stores/questions.dart';
 import 'package:libroam/ui/theme.dart';
 import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,8 +31,22 @@ class GroupPage extends StatefulWidget {
 }
 
 class _GroupPageState extends State<GroupPage> {
-  late final _view = widget.store.library.openGroup(widget.group);
+  late final ValueListenable<Loaded<GroupView>> _view;
   var _filter = LibraryStore.everything;
+
+  Questions<GroupId, GroupView> get _groups => widget.store.library.groups;
+
+  @override
+  void initState() {
+    super.initState();
+    _view = _groups.open(widget.group);
+  }
+
+  @override
+  void dispose() {
+    _groups.close(widget.group);
+    super.dispose();
+  }
 
   void _setFilter(LibraryFilter filter) => setState(() => _filter = filter);
 
@@ -38,13 +55,15 @@ class _GroupPageState extends State<GroupPage> {
     body: SafeArea(
       top: false,
       bottom: false,
-      child: ValueListenableBuilder(
-        valueListenable: _view,
-        builder: (context, view, _) {
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_view, widget.store.library.state]),
+        builder: (context, _) {
+          final state = _view.value;
           final library = widget.store.library;
           // One can have been removed from the library a moment ago.
           final books = {
-            for (final section in view?.sections ?? const <GroupSection>[])
+            for (final section
+                in state.dataOrNull?.sections ?? const <GroupSection>[])
               for (final GroupEntry(:isbn) in section.entries)
                 isbn: ?library.find(isbn),
           };
@@ -53,8 +72,21 @@ class _GroupPageState extends State<GroupPage> {
             builder: (context, _) => CustomScrollView(
               slivers: [
                 SliverAppBar.medium(title: Text(widget.group.name)),
-                // Without a view, this takes a moment that isn't worth showing.
-                if (view != null) ..._content(context, view, books),
+                ...switch (state) {
+                  Initial() ||
+                  Pending() => const [WholePage(Loading('Loading books'))],
+                  Failure() => [
+                    WholePage(
+                      LoadingFailed(
+                        "The books couldn't be loaded",
+                        onRetry: () => widget.store.retry(
+                          () => _groups.askAgain(widget.group),
+                        ),
+                      ),
+                    ),
+                  ],
+                  Success(data: final view) => _content(context, view, books),
+                },
                 SliverPadding(
                   padding: EdgeInsets.only(
                     bottom: MediaQuery.paddingOf(context).bottom + 16,

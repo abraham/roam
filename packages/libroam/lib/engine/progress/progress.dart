@@ -105,7 +105,7 @@ final class Progress {
     if (request != _requests) return;
 
     final file = _fileOf(isbn);
-    if (file == null) return;
+    if (file == null) return _emit(AudioMissing(isbn));
     final progress = _read(isbn);
     final isFinished = progress?.isFinished ?? false;
     final chosen =

@@ -5,6 +5,7 @@ import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/player_page.dart';
 import 'package:libroam/ui/position_builder.dart';
 import 'package:libroam/ui/save_problem.dart';
+import 'package:libroam/ui/start_builder.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -154,7 +155,13 @@ class PlayButton extends StatelessWidget {
   final ButtonSizeVariant size;
 
   @override
-  Widget build(BuildContext context) => IconButton.filled(
+  Widget build(BuildContext context) => StartBuilder(
+    store.playback,
+    state.isbn,
+    builder: (context, isStarting) => _button(isStarting: isStarting),
+  );
+
+  Widget _button({required bool isStarting}) => IconButton.filled(
     // Round while there is something to start, and square while it plays.
     style: ButtonStyle(
       sizeVariant: size,
@@ -163,9 +170,17 @@ class PlayButton extends StatelessWidget {
           : ButtonShapeVariant.round,
     ),
     icon: Icon(
-      state.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+      state.isPlaying
+          ? Icons.pause_rounded
+          : isStarting
+          ? startingIcon
+          : Icons.play_arrow_rounded,
     ),
-    tooltip: state.isPlaying ? 'Pause' : 'Resume',
+    tooltip: state.isPlaying
+        ? 'Pause'
+        : isStarting
+        ? 'Starting'
+        : 'Resume',
     onPressed: state.isPlaying
         ? store.player.pause
         : () => store.play(state.isbn),

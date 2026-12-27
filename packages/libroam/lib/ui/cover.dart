@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/stores/cover_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,7 +43,7 @@ class Cover extends StatefulWidget {
 
 class _CoverState extends State<Cover> {
   /// Asked for once, and not again whenever this is built.
-  ValueListenable<String?>? _path;
+  ValueListenable<CoverState>? _cover;
 
   @override
   void initState() {
@@ -58,7 +59,7 @@ class _CoverState extends State<Cover> {
 
   void _want() {
     final url = widget.book.coverUrl;
-    _path = url == null ? null : widget.store.want(url);
+    _cover = url == null ? null : widget.store.want(url);
   }
 
   @override
@@ -120,15 +121,24 @@ class _CoverState extends State<Cover> {
 
   Widget _image(BuildContext context) {
     final placeholder = _Placeholder(widget.book.color);
-    final path = _path;
-    if (path == null) return placeholder;
+    final none = _Placeholder(
+      widget.book.color,
+      icon: Icon(
+        Icons.menu_book_rounded,
+        size: widget.size * 0.3,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+    final cover = _cover;
+    if (cover == null) return none;
     final pixels = (widget.size * MediaQuery.devicePixelRatioOf(context))
         .round();
     return ValueListenableBuilder(
-      valueListenable: path,
-      builder: (context, path, _) {
-        if (path == null) return placeholder;
-        return Image(
+      valueListenable: cover,
+      builder: (context, cover, _) => switch (cover) {
+        Initial() || Pending() => placeholder,
+        Failure() => none,
+        Success(data: final path) => Image(
           image: ResizeImage(FileImage(File(path)), width: pixels),
           fit: BoxFit.cover,
           gaplessPlayback: true,
@@ -141,9 +151,9 @@ class _CoverState extends State<Cover> {
               final (store, url) = (widget.store, widget.book.coverUrl!);
               scheduleMicrotask(() => store.lose(url, path));
             }
-            return placeholder;
+            return none;
           },
-        );
+        ),
       },
     );
   }
@@ -158,9 +168,12 @@ class _AboveOther extends InheritedWidget {
 }
 
 class _Placeholder extends StatelessWidget {
-  const _Placeholder(this.color);
+  const _Placeholder(this.color, {this.icon});
 
   final int? color;
+
+  /// For a cover that won't come.
+  final Widget? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -172,6 +185,7 @@ class _Placeholder extends StatelessWidget {
         final color? => Color(color),
         null => Theme.of(context).colorScheme.surfaceContainerHighest,
       },
+      child: icon == null ? null : Center(child: icon),
     );
   }
 }

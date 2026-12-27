@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart' show appBuildName;
 import 'package:libroam/engine/accounts/token_store.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/report.dart';
@@ -25,7 +26,8 @@ final class Accounts {
   });
 
   static const _config = LibroFmConfig(
-    userAgent: 'LibroAM/0.1.0 (+https://github.com/abraham/libroam)',
+    userAgent:
+        'LibroAM/${appBuildName ?? 'dev'} (+https://github.com/abraham/libroam)',
   );
 
   final void Function(EngineEvent) _emit;

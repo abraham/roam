@@ -25,15 +25,12 @@ import 'package:libroam/ui/stores/playback_store.dart';
 /// parts of Android that background isolates can't hear from.
 final class AppStore {
   AppStore(
-    this._send, {
+    this._sendToEngine, {
     required this.player,
     required this._jobs,
     required this._refreshJobs,
     required this._restartEngine,
-  }) : account = AccountStore(_send),
-       bookmarks = BookmarkStore(_send),
-       covers = CoverStore(_send),
-       library = LibraryStore(_send);
+  });
 
   /// After this long, the listener can have been somewhere else on another device.
   static const _shortPause = Duration(minutes: 1);
@@ -44,16 +41,16 @@ final class AppStore {
 
   static const _almostSame = Duration(seconds: 1);
 
-  final void Function(Command) _send;
+  final void Function(Command) _sendToEngine;
   final Player player;
   final DownloadJobs _jobs;
   final RefreshJobs _refreshJobs;
   final void Function() _restartEngine;
 
-  final AccountStore account;
-  final BookmarkStore bookmarks;
-  final CoverStore covers;
-  final LibraryStore library;
+  late final account = AccountStore(_send);
+  late final bookmarks = BookmarkStore(_send);
+  late final covers = CoverStore(_send);
+  late final library = LibraryStore(_send);
   final playback = PlaybackStore();
 
   /// Refreshes that Android waits for.
@@ -63,11 +60,16 @@ final class AppStore {
   final _settings = ValueNotifier(const Settings());
   final _lostPosition = ValueNotifier<PositionLost?>(null);
   final _canSaveProgress = ValueNotifier(true);
+  final _failed = ValueNotifier<List<Command>>(const []);
 
   ValueListenable<Settings> get settings => _settings;
 
   /// False while the engine can't save where the listener is.
   ValueListenable<bool> get canSaveProgress => _canSaveProgress;
+
+  /// What the listener did and couldn't be saved, such as a note, which is nowhere else.
+  /// Without what they changed again since.
+  ValueListenable<List<Command>> get failed => _failed;
 
   /// The book of which the listener has to choose where to continue.
   ValueListenable<PositionLost?> get lostPosition => _lostPosition;
@@ -144,11 +146,55 @@ final class AppStore {
     _restartEngine();
     // The new one finds out by itself.
     _canSaveProgress.value = true;
-    library.open();
+    library
+      ..open()
+      ..askAllAgain();
+    bookmarks.books.askAllAgain();
     covers.retry();
     // The new engine doesn't know what is playing, or about a job that is running.
     _attach();
   }
+
+  /// Does something again after it failed, which can be because the engine stopped.
+  void retry(void Function() action) {
+    if (library.state.value is Failure) restart();
+    action();
+  }
+
+  void repeatFailed() {
+    final commands = _failed.value;
+    forgetFailed();
+    retry(() => commands.forEach(_send));
+  }
+
+  void forgetFailed() => _failed.value = const [];
+
+  void _send(Command command) {
+    if (_changedBy(command) case final changed?) _dropFailed(changed);
+    _sendToEngine(command);
+  }
+
+  void _dropFailed(Object changed) {
+    final others = [
+      for (final command in _failed.value)
+        if (_changedBy(command) != changed) command,
+    ];
+    if (others.length != _failed.value.length) _failed.value = others;
+  }
+
+  /// What a command changes for the listener, or null. Of two that change the same, only
+  /// the later one counts.
+  static Object? _changedBy(Command command) => switch (command) {
+    DownloadBook(:final isbn) ||
+    RemoveDownload(:final isbn) => ('download', isbn),
+    SetFinished(:final isbn) => ('finished', isbn),
+    SetArchived(:final isbn) => ('archived', isbn),
+    SetSpeed(:final isbn) => ('speed', isbn),
+    EditBookmark(:final id) || DeleteBookmark(:final id) => ('bookmark', id),
+    ChangeSettings() => 'settings',
+    SignOut() || RemoveAccount() => 'account',
+    _ => null,
+  };
 
   /// The state of a book if it is in the player and can be played.
   PlaybackState? _loaded(String isbn) => switch (playback.state.value) {
@@ -162,23 +208,40 @@ final class AppStore {
     if (state != null) {
       final pause = DateTime.now().difference(state.time);
       if (pause < _shortPause || library.state.value is Failure) {
+        playback.cancelStart();
         return player.resume();
       }
     }
+    playback.start(isbn);
     _send(PlayBook(isbn));
   }
 
   /// Plays a downloaded book from a place that the listener chose.
   void playFrom(String isbn, Duration position) {
     if (_lostPosition.value?.isbn == isbn) _lostPosition.value = null;
+    playback.start(isbn, from: position);
     _send(PlayBook(isbn, from: position));
+  }
+
+  /// Tries again to start the last book, from the same place.
+  void startAgain() {
+    final PlaybackStore(:starting, :startingFrom) = playback;
+    if (starting == null) return;
+    retry(
+      () => startingFrom == null
+          ? play(starting)
+          : playFrom(starting, startingFrom),
+    );
   }
 
   /// The listener doesn't want to choose now.
   void forgetLostPosition() => _lostPosition.value = null;
 
   void _play(PlaybackItem item) {
-    playback.prepare(item);
+    if (!playback.isWanted(item.isbn)) return;
+    playback
+      ..endStart(item.isbn, null)
+      ..prepare(item);
     final state = _loaded(item.isbn);
     if (state == null) return player.play(item);
     _moveTo(state, item.start);
@@ -284,7 +347,8 @@ final class AppStore {
             _refreshJobs.cancel();
             covers.clear();
             library.setFilter(LibraryStore.everything);
-            bookmarks.clear();
+            bookmarks.books.askAllAgain();
+            forgetFailed();
             _endBackgroundRefresh(retry: false);
           case HasAccount() || AccountUnknown():
             _refreshJobs.cancel();
@@ -298,11 +362,13 @@ final class AppStore {
       case BookChanged():
         library.showBook(event);
       case BookOpened():
-        library.showDetails(event);
+        library.details.answer(event.details.isbn, event.details);
       case GroupOpened():
-        library.showGroup(event);
+        library.groups.answer(event.group, event.view);
       case CoverReady():
         covers.show(event);
+      case CoverFailed():
+        covers.fail(event);
       case RefreshStarted():
         library.startRefresh();
       case RefreshEnded():
@@ -322,7 +388,7 @@ final class AppStore {
       case DownloadJobEnded():
         _jobs.end(event);
       case DownloadsLoaded():
-        library.showDownloads(event);
+        library.downloads.answer((), event);
       case PositionMoved(:final isbn, :final position, :final evenIfPlaying):
         final state = _loaded(isbn);
         if (state != null && (evenIfPlaying || !state.isPlaying)) {
@@ -342,27 +408,86 @@ final class AppStore {
           player.setSpeed(settings.speed);
         }
       case BookmarkNotSaved():
-        bookmarks.failToAdd(event);
+        bookmarks.failToAdd(event.id);
       case BookmarksLoaded():
         bookmarks.show(event);
       case LastPlayedFound(:final item):
         if (item != null) playback.prepare(item);
         _answer(_waitingForLastPlayed, item);
+      case AudioMissing(:final isbn):
+        playback.endStart(isbn, StartProblem.audioMissing);
       case PositionLost(:final isbn):
+        if (playback.starting == isbn) playback.cancelStart();
         // A headset can have started it.
         if (_loaded(isbn) case PlaybackState(isPlaying: true)) player.pause();
         // They are asked already.
         if (_lostPosition.value?.isbn != isbn) _lostPosition.value = event;
       case PlaybackReady(:final item):
         _play(item);
+      case CommandFailed():
+        _fail(event);
       case EngineFailed():
         library.fail(event);
         account.reset();
         _jobs.abandon();
-        bookmarks.fail();
+        bookmarks.fail(EngineProblem(event.reason));
+        if (playback.starting case final isbn?) {
+          playback.endStart(isbn, StartProblem.failed);
+        }
         _endBackgroundRefresh(retry: true);
         _answer(_waitingForLastPlayed, null);
         _answer(_waitingForCount, null);
+    }
+  }
+
+  void _fail(CommandFailed event) {
+    final problem = EngineProblem(event.reason);
+    switch (event.command) {
+      case OpenLibrary(:final viewId):
+        library.failToOpen(viewId, event.reason);
+      case OpenBook(:final isbn):
+        library.details.fail(isbn, problem);
+      case OpenGroup(:final group):
+        library.groups.fail(group, problem);
+      case OpenDownloads():
+        library.downloads.fail((), problem);
+      case OpenBookmarks(:final isbn):
+        bookmarks.books.fail(isbn, problem);
+      case PlayBook(:final isbn):
+        playback.endStart(isbn, StartProblem.failed);
+      case AddBookmark(:final id):
+        bookmarks.failToAdd(id);
+      case SignIn():
+        account.failSignIn(const SignInFailed(SignInProblem.failed));
+      case FindLastPlayed():
+        _answer(_waitingForLastPlayed, null);
+      case CountUnsynced():
+        _answer(_waitingForCount, null);
+      case RefreshLibrary():
+        library.endRefresh(
+          RefreshEnded(LoadProblem.failed, updatedAt: library.updatedAt.value),
+        );
+        _endBackgroundRefresh(retry: true);
+      case DownloadBook() ||
+          RemoveDownload() ||
+          SetFinished() ||
+          SetArchived() ||
+          SetSpeed() ||
+          ChangeSettings() ||
+          EditBookmark() ||
+          DeleteBookmark() ||
+          SignOut() ||
+          RemoveAccount():
+        _dropFailed(_changedBy(event.command)!);
+        _failed.value = [..._failed.value, event.command];
+      // Nobody waits for these. The engine tries again to save positions.
+      case WantCovers() ||
+          SavePosition() ||
+          SaveSleepStop() ||
+          ResumeDownloads() ||
+          DownloadJobStarted() ||
+          DownloadJobStopped():
+        break;
     }
   }
 }

@@ -58,7 +58,12 @@ Folders without code hold a `.gitkeep`. Delete it when adding the first file.
   several, their order, or the one to continue with. Call its `sendChanges` after
   changing more than one book.
 - An error that nothing expected is logged without its message, which could be
-  private, and the engine continues. If the engine can't start, or stops, there is one
+  private, and the engine continues. If it is about a command, the UI gets a
+  `CommandFailed` with that command, also when there is no engine. So every command is
+  done or fails, and nothing waits in vain. A new command has to be handled in `_fail` of
+  [AppStore](../packages/libroam/lib/ui/stores/app_store.dart): it is either a question
+  of a page, or a change that the listener can try again. Those stay in a banner on
+  every page until then, unless the same was changed again since. If the engine can't start, or stops, there is one
   `EngineFailed`. The library then shows an error with a button that starts a new
   engine and asks for everything again.
 
@@ -280,7 +285,15 @@ time with up to 60 waiting.
 
 - Stores have a `ValueListenable` for each thing that changes on its own.
   [AppStore](../packages/libroam/lib/ui/stores/app_store.dart) passes them the events.
-- What is loaded is a [RemoteData](../packages/libroam/lib/model/remote_data.dart).
+- What is loaded is a [RemoteData](../packages/libroam/lib/model/remote_data.dart), and
+  every page shows all four states of it. The engine mostly answers within milliseconds,
+  so [loading.dart](../packages/libroam/lib/ui/loading.dart) only says that something is
+  pending after 300 ms. An answer stays while the same is asked again, also if that fails.
+- Pages ask through [Questions](../packages/libroam/lib/ui/stores/questions.dart), with
+  `open` in `initState` and `close` in `dispose`. Only what an open page shows is asked
+  for again when the library changes.
+- A page stays mounted while others cover it. Only move what is on the screen, such as
+  with [PositionBuilder](../packages/libroam/lib/ui/position_builder.dart).
 - The library is the home page, and other pages open on top of it. There is no
   navigation bar, which leaves the bottom of the screen for the player.
 - The design is in [theme.dart](../packages/libroam/lib/ui/theme.dart). It is always

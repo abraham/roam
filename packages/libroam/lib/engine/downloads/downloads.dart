@@ -92,9 +92,14 @@ final class Downloads {
         }
       }
       for (final (:isbn, :file, :bytes) in downloads) {
-        if (file == null || bytes != null) continue;
+        if (file == null) continue;
         final stat = await File('${_folder.path}/$file').stat();
-        if (stat.type == FileSystemEntityType.file) {
+        if (stat.type == FileSystemEntityType.notFound) {
+          // It can have been removed and asked for again since.
+          if (_database.readBook(isbn)?.download?.file != file) continue;
+          _database.forgetDownload(isbn);
+          _onChanged(isbn);
+        } else if (bytes == null) {
           _database.writeBytes(isbn, stat.size);
         }
       }
@@ -154,13 +159,14 @@ final class Downloads {
   void remove(String isbn) {
     if (_current?.isbn == isbn) _cancelToken.cancel();
     final book = _database.readBook(isbn);
-    _database.forgetDownload(isbn);
+    // First, since that can make the space that the database needs.
     for (final file in [
       _partialFile(isbn),
       if (book?.download?.file case final name?) File('${_folder.path}/$name'),
     ]) {
       _delete(file);
     }
+    _database.forgetDownload(isbn);
     if (book?.coverUrl case final url?) _onRemoved(url);
     _update(isbn);
   }

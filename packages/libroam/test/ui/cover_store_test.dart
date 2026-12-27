@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libroam/model/messages.dart';
+import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/stores/cover_store.dart';
 
 void main() {
@@ -25,7 +26,7 @@ void main() {
     store.want('a');
     await pumpEventQueue();
     store.show(const CoverReady('a', '/a'));
-    expect(store.want('a').value, '/a');
+    expect(store.want('a').value.dataOrNull, '/a');
     store.want('b');
     await pumpEventQueue();
     expect(sent.last.urls, ['b']);
@@ -43,6 +44,22 @@ void main() {
     expect(sent.last.urls, ['b']);
   });
 
+  test(
+    'says when a cover does not come, until it is asked for again',
+    () async {
+      final cover = store.want('a');
+      expect(cover.value, isA<Initial<String, void>>());
+      await pumpEventQueue();
+      expect(cover.value, isA<Pending<String, void>>());
+      store.fail(const CoverFailed('a'));
+      expect(cover.value, isA<Failure<String, void>>());
+      store.retry();
+      expect(cover.value, isA<Pending<String, void>>());
+      store.show(const CoverReady('a', '/a'));
+      expect(cover.value.dataOrNull, '/a');
+    },
+  );
+
   test('asks once for a file that is gone', () async {
     store
       ..show(const CoverReady('a', '/a'))
@@ -54,6 +71,6 @@ void main() {
     store
       ..show(const CoverReady('a', '/a2'))
       ..lose('a', '/a');
-    expect(store.want('a').value, '/a2');
+    expect(store.want('a').value.dataOrNull, '/a2');
   });
 }

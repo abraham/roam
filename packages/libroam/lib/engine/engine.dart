@@ -130,12 +130,25 @@ final class Engine {
     }
   }
 
-  void handle(Command command) {
+  /// Every command is done or fails, so the UI never waits for an answer in vain.
+  void handle(Command command) => unawaited(_try(command));
+
+  Future<void> _try(Command command) async {
+    try {
+      await _handle(command);
+    } catch (error, stack) {
+      report(error, stack);
+      _emit(CommandFailed(command, describe(error)));
+    }
+  }
+
+  /// Returns what takes longer.
+  Future<void>? _handle(Command command) {
     switch (command) {
       case OpenLibrary(:final viewId):
         _library.open(viewId);
       case RefreshLibrary(:final onlyIfStale):
-        unawaited(_library.refresh(onlyIfStale: onlyIfStale));
+        return _library.refresh(onlyIfStale: onlyIfStale);
       case OpenBook(:final isbn):
         _library.openBook(isbn);
       case OpenGroup(:final group):
@@ -143,11 +156,11 @@ final class Engine {
       case WantCovers():
         _artwork.want(command);
       case SignIn(:final email, :final password):
-        unawaited(_accounts.signIn(email, password));
+        return _accounts.signIn(email, password);
       case SignOut():
-        unawaited(_accounts.signOut());
+        return _accounts.signOut();
       case RemoveAccount():
-        unawaited(_removeAccount());
+        return _removeAccount();
       case DownloadBook(:final isbn):
         _downloads.add(isbn);
       case RemoveDownload(:final isbn):
@@ -161,11 +174,11 @@ final class Engine {
       case ResumeDownloads():
         _downloads.askForJob();
       case OpenDownloads():
-        unawaited(_downloads.open());
+        return _downloads.open();
       case PlayBook():
-        unawaited(_progress.play(command));
+        return _progress.play(command);
       case FindLastPlayed():
-        unawaited(_progress.findLastPlayed());
+        return _progress.findLastPlayed();
       case SavePosition():
         _progress.save(command);
       case SetFinished(:final isbn, :final isFinished):
@@ -201,5 +214,6 @@ final class Engine {
       case SaveSleepStop():
         _bookmarks.addSleepStop(command);
     }
+    return null;
   }
 }

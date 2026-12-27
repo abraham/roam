@@ -198,10 +198,12 @@ final class Artwork {
         _findColor(url);
       }
       _trim();
-    } on DioException {
-      // The placeholder stays. The row asks again the next time it is built.
-    } on FileSystemException {
+    } on DioException catch (error) {
+      // The row asks again the next time it is built.
+      if (!CancelToken.isCancel(error)) _emit(CoverFailed(url));
+    } on IOException {
       // The same, such as when the disk is full.
+      _emit(CoverFailed(url));
     } finally {
       _loading.remove(url);
       _startNext();

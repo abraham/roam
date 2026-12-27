@@ -1,12 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/messages.dart';
+import 'package:libroam/model/remote_data.dart';
+
+/// The file of a cover. Why there is none doesn't matter to anyone.
+typedef CoverState = RemoteData<String, void>;
 
 /// Where the engine has put each cover, by its address.
 final class CoverStore {
   CoverStore(this._send);
 
   final void Function(Command) _send;
-  final _paths = <String, ValueNotifier<String?>>{};
+  final _covers = <String, ValueNotifier<CoverState>>{};
 
   /// What was asked for since the last frame, the latest last.
   final _wanted = <String>{};
@@ -18,11 +22,10 @@ final class CoverStore {
   final _missing = <String>{};
   var _willSend = false;
 
-  /// The file of a cover, or null until the engine has it. Asks for it too, along
-  /// with all others of the same frame.
-  ValueListenable<String?> want(String url) {
-    final path = _path(url);
-    if (path.value == null) {
+  /// The file of a cover. Asks for it too, along with all others of the same frame.
+  ValueListenable<CoverState> want(String url) {
+    final cover = _cover(url);
+    if (cover.value is! Success) {
       _wanted
         ..remove(url)
         ..add(url);
@@ -33,7 +36,7 @@ final class CoverStore {
     } else {
       _used.add(url);
     }
-    return path;
+    return cover;
   }
 
   void _sendWanted() {
@@ -42,6 +45,7 @@ final class CoverStore {
     _missing
       ..removeAll(_wanted)
       ..addAll(_wanted);
+    _wanted.forEach(_wait);
     _send(WantCovers([..._wanted.toList().reversed], used: [..._used]));
     _wanted.clear();
     _used.clear();
@@ -49,31 +53,37 @@ final class CoverStore {
 
   void show(CoverReady event) {
     _missing.remove(event.url);
-    _path(event.url).value = event.path;
+    _cover(event.url).value = Success(event.path);
   }
+
+  void fail(CoverFailed event) => _cover(event.url).value = const Failure(null);
+
+  void _wait(String url) => _cover(url).value = const Pending();
 
   /// Asks for a cover again whose file at [path] is gone.
   void lose(String url, String path) {
     // Another widget can have said so already.
-    if (_path(url).value != path) return;
-    _path(url).value = null;
+    if (_cover(url).value.dataOrNull != path) return;
+    _cover(url).value = const Initial();
     want(url);
   }
 
   /// Asks again for the last ones that didn't come.
   void retry() {
     if (_missing.isEmpty) return;
-    _send(WantCovers([..._missing.toList().reversed.take(20)]));
+    final urls = [..._missing.toList().reversed.take(20)];
+    urls.forEach(_wait);
+    _send(WantCovers(urls));
   }
 
   void clear() {
-    for (final path in _paths.values) {
-      path.value = null;
+    for (final cover in _covers.values) {
+      cover.value = const Initial();
     }
     _missing.clear();
     _used.clear();
   }
 
-  ValueNotifier<String?> _path(String url) =>
-      _paths.putIfAbsent(url, () => ValueNotifier(null));
+  ValueNotifier<CoverState> _cover(String url) =>
+      _covers.putIfAbsent(url, () => ValueNotifier(const Initial()));
 }

@@ -2,6 +2,7 @@ import 'package:libroam/model/book_view.dart';
 import 'package:libroam/ui/book_page.dart';
 import 'package:libroam/ui/book_row.dart';
 import 'package:libroam/ui/cover.dart';
+import 'package:libroam/ui/start_builder.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -95,10 +96,14 @@ class ContinueCard extends StatelessWidget {
         if (book.progress?.percent case final percent?)
           ListeningProgress(percent),
         const SizedBox(height: 4),
-        FilledButton.icon(
-          onPressed: () => store.play(book.isbn),
-          icon: const Icon(Icons.play_arrow_rounded),
-          label: const Text('Continue'),
+        StartBuilder(
+          store.playback,
+          book.isbn,
+          builder: (context, isStarting) => FilledButton.icon(
+            onPressed: () => store.play(book.isbn),
+            icon: Icon(isStarting ? startingIcon : Icons.play_arrow_rounded),
+            label: Text(isStarting ? 'Starting…' : 'Continue'),
+          ),
         ),
       ],
     );

@@ -24,15 +24,26 @@ class _SignInFormState extends State<SignInForm> {
   final _password = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    widget.store.signInState.addListener(_keepPassword);
+  }
+
+  @override
   void dispose() {
+    widget.store.signInState.removeListener(_keepPassword);
     _email.dispose();
     _password.dispose();
     super.dispose();
   }
 
-  void _submit() {
-    TextInput.finishAutofillContext();
-    widget.store.signIn(_email.text, _password.text);
+  void _submit() => widget.store.signIn(_email.text, _password.text);
+
+  /// Lets password managers save it, now that it is known to be right.
+  void _keepPassword() {
+    if (widget.store.signInState.value is Success) {
+      TextInput.finishAutofillContext();
+    }
   }
 
   @override
@@ -46,6 +57,8 @@ class _SignInFormState extends State<SignInForm> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: AutofillGroup(
+              // Closing the form says nothing about the password.
+              onDisposeAction: AutofillContextAction.cancel,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 16,
