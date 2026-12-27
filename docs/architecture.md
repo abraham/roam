@@ -294,7 +294,8 @@ time with up to 60 waiting.
   a button, such as "Update library" in the settings for pulling down.
 - The seek bar moves as far as the skip buttons for screen readers and keyboards. A
   slider would move by 5%, which is half an hour in a long book.
-- Covers move between pages, unless animations are turned off in Android.
+- Covers move between pages, unless animations are turned off in Android. They start right
+  away, and pages open in 300 ms instead of Flutter's 450.
 - [app_test.dart](../packages/libroam/test/ui/app_test.dart) checks every page for
   contrast, labels, touch targets, and large text on a small screen. Add new pages
   there.
