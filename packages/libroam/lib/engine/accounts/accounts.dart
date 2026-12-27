@@ -5,6 +5,7 @@ import 'package:libroam/engine/accounts/token_store.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/report.dart';
 import 'package:libroam/model/account_state.dart';
+import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:librofm/librofm.dart';
 
@@ -96,6 +97,29 @@ final class Accounts {
   Future<LibroFmClient?> client() async {
     await _tokenRead;
     return _login?.client;
+  }
+
+  /// Runs [request] with the login, and returns why that didn't work, or null.
+  Future<LoadProblem?> ask(
+    Future<void> Function(LibroFmClient client) request,
+  ) async {
+    final client = await this.client();
+    if (client == null) return LoadProblem.signedOut;
+    try {
+      await request(client);
+      return null;
+    } on LibroFmCancelledException {
+      return LoadProblem.signedOut;
+    } on LibroFmUnauthorizedException {
+      await reject(client);
+      return LoadProblem.signedOut;
+    } on LibroFmNetworkException {
+      return LoadProblem.unreachable;
+    } on LibroFmBlockedException {
+      return LoadProblem.refused;
+    } on LibroFmException {
+      return LoadProblem.failed;
+    }
   }
 
   /// Forgets the login of [client], because Libro.fm doesn't accept it anymore.

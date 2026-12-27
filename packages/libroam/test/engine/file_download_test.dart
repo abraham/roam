@@ -67,7 +67,11 @@ void main() {
   });
 
   String? saved;
-  Future<void> run({String path = '/', String? validator}) {
+  Future<void> run({
+    String path = '/',
+    String? validator,
+    int space = 1000000,
+  }) {
     saved = validator;
     return FileDownload(
       dio,
@@ -75,6 +79,7 @@ void main() {
       validator: validator,
       onValidator: (validator) => saved = validator,
       onProgress: (_, _) {},
+      hasSpaceFor: (bytes) async => bytes <= space,
     ).run(Uri.parse('http://localhost:$port$path'), CancelToken());
   }
 
@@ -119,6 +124,17 @@ void main() {
       throwsA(isA<LinkRefused>()),
     );
     expect(file.readAsBytesSync(), [1, 2, 3]);
+  });
+
+  test('only needs space for what is missing', () async {
+    file.writeAsBytesSync(content.sublist(0, 100000));
+    await expectLater(
+      run(validator: etag, space: 199999),
+      throwsA(isA<NotEnoughSpace>()),
+    );
+    expect(file.lengthSync(), 100000);
+    await run(validator: etag, space: 200000);
+    expect(file.readAsBytesSync(), content);
   });
 
   test('notices when there is no connection', () async {

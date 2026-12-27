@@ -30,6 +30,7 @@ packages/libroam/lib/
   engine/              # runs in its own isolate, one folder per domain
     run_engine.dart    # entry point of the isolate
     engine.dart        # passes each command to its domain
+    track_timeline.dart  # converts between tracks and time in the file
     accounts/  artwork/  database/  downloads/  library/  progress/  sync/
   frame_recorder.dart  # logs how fast the app is, for the scripts in tool/
   jobs/                # asks Android for time to download and refresh
@@ -85,8 +86,15 @@ again after more than 15 minutes.
 ### Playback
 
 `PlaybackService` is a Media3 session service with ExoPlayer. It handles audio focus,
-unplugged headphones, the notification, and headsets. Previous and next are removed,
-because with one file per book they would jump to its start.
+unplugged headphones, the notification, and headsets.
+
+- A book is one item in the player, so previous and next would jump to its start.
+  `ChapterPlayer` makes them lead to chapters instead, for headsets and everything else
+  that Android has. The notification has room for skipping by seconds only. Previous
+  leads to the start of the chapter, or to the one before in its first 3 seconds, as in
+  [AppStore](../packages/libroam/lib/ui/stores/app_store.dart).
+- Play on a headset continues the last book when the app isn't running. Android starts
+  the service, which starts Dart and asks it for the book.
 
 The player says where it is on every change, and every 5 seconds while playing. The UI
 works out the time in between.
@@ -103,6 +111,10 @@ works out the time in between.
 - The access token isn't sent to the servers that have the files and covers.
 - Without a login, downloads stop and keep what they have. They continue after signing
   in.
+- A download needs space for what is missing and 200 MB more, for the rest of the
+  device. The free space comes from Kotlin, since Dart can't ask for it.
+- When the engine starts, it deletes files that belong to no download. One that finished
+  right before the app was stopped isn't downloaded again.
 
 ## Data
 
@@ -118,9 +130,46 @@ works out the time in between.
 - What Libro.fm says replaces the library in one transaction. The table `refreshes`
   has when that last worked, and how it last failed.
 - Positions are stored as Libro.fm does: a track, counted from zero, and the time since
-  its start. [TrackTimeline](../packages/libroam/lib/engine/progress/track_timeline.dart)
+  its start. [TrackTimeline](../packages/libroam/lib/engine/track_timeline.dart)
   converts them to time in the file. That time is stored too, since the tracks are gone
   once a download is removed.
+
+### Progress
+
+[PositionSync](../packages/libroam/lib/engine/sync/sync.dart) keeps it the same here and
+in Libro.fm. The latest change wins, which is Libro.fm's own rule.
+
+- Every change waits in `positions` until Libro.fm has it, with the time of listening.
+  It is sent 2 seconds after pausing, every 5 minutes while playing, and after each
+  refresh. If that fails, WorkManager tries again when there is a network.
+- Only listening is a change. The player also sends its position when a book is opened,
+  and saving that would replace what another device did in the meantime.
+- Changes from Libro.fm arrive with each refresh. Playing a book asks about that one
+  first, for at most 2 seconds, unless there was an answer in the last minute. A headset
+  starts the player without asking, so then nothing is saved until there is an answer,
+  and the player goes to the newer position.
+- Apart from that, a book that plays never jumps to another position.
+- Marking a book as finished isn't moving, so `moved_at` keeps the time of the position.
+  Before a mark is sent, Libro.fm is asked for the position, since it can have a newer one.
+- If the clock of this device is behind, a change gets the time of the one before it
+  plus a millisecond, since Libro.fm would ignore it otherwise.
+- Libro.fm stores `hidden` along with a position, so nothing is sent before the library
+  says whether the book is hidden.
+- Positions that were saved before Libro.fm was asked about the book are marked with
+  `is_before_sync`. For those, the one that is further along wins once, so trying out the
+  app early can't take anyone back.
+- A book is finished with less than a second left, or when the listener says so. Playing
+  it again makes it unfinished after a minute. It starts over only if it was in its last
+  5 minutes, so that marking it by mistake doesn't lose the place.
+- If the audio doesn't have a position, it stays until the listener chooses where to
+  continue. That is when the track doesn't exist, or is more than a minute too short. If a
+  headset starts such a book, it is paused, and nothing is saved.
+
+### Chapters
+
+They are the tracks of the audio that was downloaded, so a book has them after its
+download. About half of the books have no titles, and show "Track 3" instead. Whether the
+M4B files have chapters of their own isn't known, and nothing reads them.
 
 ### Covers
 
@@ -195,6 +244,15 @@ What was tried on an emulator with Android API 37, with generated audio unless n
 - Playing a real M4B file made with `afconvert`.
 - Refreshing from WorkManager while the app wasn't running.
 - Removing a download, and removing the account, which left no files or rows.
+
+With Android API 36:
+
+- Previous and next from outside the app, and the controls in the notification.
+- Play from outside the app while it wasn't running, also with nothing to continue.
+- Playing the last chapter to its end, and starting over.
+
+**Syncing was only tried with the made-up Libro.fm**, which follows
+[what is known about the API](libro-fm-api.md#save-positions).
 
 On a phone, a real book from Libro.fm was downloaded and played, and kept its position.
 

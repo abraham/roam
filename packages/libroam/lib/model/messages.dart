@@ -1,5 +1,7 @@
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/chapter_view.dart';
+import 'package:libroam/model/download_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/playback.dart';
 
@@ -87,11 +89,37 @@ final class DownloadJobStopped extends Command {
   final int jobId;
 }
 
+/// Asks for the downloads to manage, now and whenever they change.
+final class OpenDownloads extends Command {
+  const OpenDownloads();
+}
+
 /// Asks for what is needed to play a downloaded book.
 final class PlayBook extends Command {
-  const PlayBook(this.isbn);
+  const PlayBook(this.isbn, {this.from});
 
   final String isbn;
+
+  /// Where to start. Null to continue where the listener was, on any device.
+  final Duration? from;
+}
+
+/// Asks for what was played last, for Android.
+final class FindLastPlayed extends Command {
+  const FindLastPlayed();
+}
+
+/// Marks a book as finished or not, whatever its position is.
+final class SetFinished extends Command {
+  const SetFinished(this.isbn, {required this.isFinished});
+
+  final String isbn;
+  final bool isFinished;
+}
+
+/// Asks how many positions Libro.fm doesn't have yet.
+final class CountUnsynced extends Command {
+  const CountUnsynced();
 }
 
 final class SavePosition extends Command {
@@ -100,6 +128,7 @@ final class SavePosition extends Command {
     required this.position,
     required this.fileDuration,
     required this.time,
+    required this.isPlaying,
   });
 
   final String isbn;
@@ -112,6 +141,7 @@ final class SavePosition extends Command {
 
   /// When the listener was there.
   final DateTime time;
+  final bool isPlaying;
 }
 
 /// Sent from the engine isolate to the UI isolate.
@@ -206,6 +236,56 @@ final class DownloadJobEnded extends EngineEvent {
 
   final int jobId;
   final bool retry;
+}
+
+/// Answers [OpenDownloads].
+final class DownloadsLoaded extends EngineEvent {
+  const DownloadsLoaded(this.downloads, {required this.summary});
+
+  final List<DownloadView> downloads;
+
+  /// Such as `1.2 GB used, 34 GB free`.
+  final String summary;
+}
+
+/// The listener was somewhere else on another device since, so the player has to go
+/// there.
+final class PositionMoved extends EngineEvent {
+  const PositionMoved(this.isbn, this.position, {this.evenIfPlaying = false});
+
+  final String isbn;
+  final Duration position;
+
+  /// The book only just started to play from the old position.
+  final bool evenIfPlaying;
+}
+
+/// Libro.fm couldn't be told about a position, so that has to be tried again.
+final class PositionsNotSaved extends EngineEvent {
+  const PositionsNotSaved();
+}
+
+/// Answers [CountUnsynced].
+final class UnsyncedCounted extends EngineEvent {
+  const UnsyncedCounted(this.count);
+
+  final int count;
+}
+
+/// Answers [FindLastPlayed]. Null if there is nothing to continue with.
+final class LastPlayedFound extends EngineEvent {
+  const LastPlayedFound(this.item);
+
+  final PlaybackItem? item;
+}
+
+/// Answers [PlayBook] when the audio was replaced and doesn't have the listener's
+/// position anymore, so they have to choose one.
+final class PositionLost extends EngineEvent {
+  const PositionLost(this.isbn, this.chapters);
+
+  final String isbn;
+  final List<ChapterView> chapters;
 }
 
 /// Answers [PlayBook], unless the book has to be downloaded again.

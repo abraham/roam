@@ -19,6 +19,22 @@ void main() {
   const book = Book(isbn: '1', title: 'One', authors: ['A', 'B']);
   final time = DateTime.utc(2026, 12, 26);
 
+  void writeTrack(
+    AppDatabase database,
+    String isbn,
+    int track, {
+    DateTime? changedAt,
+    bool? isFinished,
+  }) => database.writeProgress(
+    isbn,
+    (track: track, offset: Duration.zero),
+    time: const Duration(minutes: 9),
+    duration: null,
+    listenedAt: time,
+    changedAt: changedAt ?? time,
+    isFinished: isFinished,
+  );
+
   AppDatabase open() {
     final database = AppDatabase.open(path);
     addTearDown(database.close);
@@ -26,20 +42,16 @@ void main() {
   }
 
   test('keeps everything when it is opened again', () {
-    AppDatabase.open(path)
+    final before = AppDatabase.open(path)
       ..writeAccount((id: '1', email: 'a@b.test'))
-      ..writeLibrary([book], time)
-      ..writePosition(
-        '1',
-        (track: 2, offset: Duration.zero),
-        (time: const Duration(minutes: 9), duration: null, listenedAt: time),
-      )
-      ..close();
+      ..writeLibrary([book], time);
+    writeTrack(before, '1', 2);
+    before.close();
     final database = open();
     expect(database.readAccount()?.id, '1');
     expect(database.readBooks().single.authors, ['A', 'B']);
     expect(database.readBooks().single.progress?.listenedAt, time);
-    expect(database.readPosition('1')?.track, 2);
+    expect(database.readProgress('1')?.position.track, 2);
     expect(database.readRefresh().updatedAt, time);
   });
 
@@ -64,10 +76,82 @@ void main() {
     expect(first.download?.file, '1.m4b');
     expect(first.progress?.time, const Duration(milliseconds: 3500));
     expect(first.progress?.duration, const Duration(seconds: 6));
-    expect(database.readPosition('1')?.track, 2);
+    expect(first.progress?.position.track, 2);
     // Without its tracks, the time isn't known. The position stays anyway.
-    expect(second.progress, isNull);
-    expect(database.readPosition('2')?.track, 3);
+    expect(second.progress?.time, isNull);
+    expect(second.progress?.position.track, 3);
+  });
+
+  test('is careful with positions from before there was a sync', () {
+    final old = sqlite3.open(path);
+    for (final migration in AppDatabase.migrations.take(2)) {
+      old.execute(migration);
+    }
+    old
+      ..execute('''
+        INSERT INTO books (isbn, title, place, is_owned)
+          VALUES ('1', 'One', 0, 1), ('2', 'Two', 1, 1);
+        INSERT INTO downloads VALUES ('1', 'done', 0, NULL, NULL, '1.m4b');
+        INSERT INTO positions VALUES
+          ('1', 2, 500, 1000, 9500, 60000), ('2', 3, 500, 1000, 59500, 60000);
+      ''')
+      ..userVersion = 2
+      ..close();
+
+    final database = open();
+    final [first, second] = database.readBooks();
+    expect(first.progress, (
+      position: (track: 2, offset: const Duration(milliseconds: 500)),
+      time: const Duration(milliseconds: 9500),
+      duration: const Duration(minutes: 1),
+      listenedAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
+      changedAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
+      isFinished: false,
+      isSynced: false,
+      isBeforeSync: true,
+      movedAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
+      isFinishNew: false,
+    ));
+    expect(second.progress?.isFinished, isTrue);
+    expect(database.readDownloads(), [(isbn: '1', file: '1.m4b', bytes: null)]);
+    // Libro.fm can have a better one, so these can't be sent yet.
+    expect(database.readUnsynced(), isEmpty);
+    expect(database.countUnsynced(), 2);
+  });
+
+  test('knows what Libro.fm does not have yet', () {
+    final database = open()
+      ..writeLibrary([
+        const Book(
+          isbn: '1',
+          title: 'One',
+          authors: [],
+          state: BookState(isHidden: true),
+        ),
+        // Sending its position could hide it, or show it again.
+        const Book(isbn: '2', title: 'Two', authors: []),
+      ], time);
+    writeTrack(database, '1', 1, isFinished: true);
+    writeTrack(database, '2', 1);
+    final sent = database.readUnsynced().single;
+    expect(sent.isbn, '1');
+    expect(sent.isHidden, isTrue);
+    expect(sent.isFinished, isTrue);
+
+    // It changed while it was sent.
+    final later = time.add(const Duration(seconds: 1));
+    writeTrack(database, '1', 2, changedAt: later);
+    database.markSynced('1', sent.changedAt);
+    final again = database.readUnsynced().single;
+    expect(again.position.track, 2);
+    expect(again.isFinished, isTrue);
+
+    database.markSynced('1', again.changedAt);
+    expect(database.readUnsynced(), isEmpty);
+    // The listener didn't change that anymore.
+    writeTrack(database, '1', 3, changedAt: later);
+    expect(database.readUnsynced().single.isFinished, isNull);
+    expect(database.readProgress('1')?.isFinished, isTrue);
   });
 
   test('is not touched when it is from a newer version', () {
@@ -132,14 +216,11 @@ void main() {
       ..finishDownload(
         '1',
         file: '1.m4b',
+        bytes: 1,
         tracks: [(duration: Duration.zero, chapterTitle: null)],
-      )
-      ..writePosition(
-        '1',
-        (track: 0, offset: Duration.zero),
-        (time: Duration.zero, duration: null, listenedAt: time),
-      )
-      ..deleteAccount();
+      );
+    writeTrack(database, '1', 0);
+    database.deleteAccount();
 
     final db = sqlite3.open(path);
     addTearDown(db.close);
@@ -149,11 +230,7 @@ void main() {
       expect(db.select('SELECT * FROM ${row['name']}'), isEmpty);
     }
     // Such as the last one of a player that was just stopped.
-    database.writePosition(
-      '1',
-      (track: 0, offset: Duration.zero),
-      (time: Duration.zero, duration: null, listenedAt: time),
-    );
-    expect(database.readPosition('1'), isNull);
+    writeTrack(database, '1', 0);
+    expect(database.readProgress('1'), isNull);
   });
 }

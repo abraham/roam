@@ -126,7 +126,8 @@ class LibraryPage extends StatelessWidget {
       switch (problem) {
         LoadProblem.unreachable => "Libro.fm can't be reached.",
         LoadProblem.signedOut =>
-          'You are signed out of Libro.fm. Your library is not updated.',
+          'You are signed out of Libro.fm. Your library and progress '
+              'are not updated.',
         LoadProblem.refused =>
           "Libro.fm doesn't accept this version of LibroAM. Look for an "
               'update.',

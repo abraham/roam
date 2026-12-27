@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:libroam/engine/accounts/accounts.dart';
@@ -7,6 +8,7 @@ import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/downloads/file_download.dart';
 import 'package:libroam/engine/report.dart';
 import 'package:libroam/model/download_state.dart';
+import 'package:libroam/model/download_view.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:librofm/librofm.dart';
 
@@ -20,6 +22,7 @@ final class Downloads {
     required this._accounts,
     required this._dio,
     required this._folder,
+    required this._freeSpace,
     required this._onChanged,
     required this._onDownloaded,
     required this._onRemoved,
@@ -33,11 +36,20 @@ final class Downloads {
   final Dio _dio;
   final Directory _folder;
 
+  /// How many bytes are free, or null if that isn't known.
+  final Future<int?> Function() _freeSpace;
+
+  /// What to leave for the rest of the device, which gets into trouble without.
+  static const _reserve = 200 * 1000 * 1000;
+
+  /// Whether the UI shows the downloads.
+  var _isOpen = false;
+
   /// Called with the ISBN of a book after its download changed.
   final void Function(String isbn) _onChanged;
 
-  /// Called with the address of the cover of a book, which is kept with it.
-  final void Function(String coverUrl) _onDownloaded;
+  /// Called with a book, and the address of its cover, which is kept with it.
+  final void Function(String isbn, String? coverUrl) _onDownloaded;
   final void Function(String coverUrl) _onRemoved;
 
   /// The book that is being downloaded.
@@ -55,7 +67,70 @@ final class Downloads {
       _current?.isbn == isbn ? _current!.percent : null;
 
   /// Continues what was left when the app stopped.
-  void start() => _askForJob();
+  void start() {
+    _askForJob();
+    unawaited(_cleanUp());
+  }
+
+  /// Makes the folder and the database agree, after the app was stopped between
+  /// changing one and the other.
+  Future<void> _cleanUp() async {
+    try {
+      if (!await _folder.exists()) return;
+      final downloads = _database.readDownloads();
+      final names = {
+        for (final (:isbn, file: _, bytes: _) in downloads) _fileName(isbn),
+      };
+      await for (final file in _folder.list()) {
+        if (file is! File) continue;
+        final name = file.uri.pathSegments.last;
+        final book = name.substring(0, max(0, name.lastIndexOf('.')));
+        // It can have been asked for since.
+        if (!names.contains(book) &&
+            _database.readBook(Uri.decodeComponent(book))?.download == null) {
+          _delete(file);
+        }
+      }
+      for (final (:isbn, :file, :bytes) in downloads) {
+        if (file == null || bytes != null) continue;
+        final stat = await File('${_folder.path}/$file').stat();
+        if (stat.type == FileSystemEntityType.file) {
+          _database.writeBytes(isbn, stat.size);
+        }
+      }
+      if (_isOpen) await open();
+    } catch (error, stack) {
+      report(error, stack);
+    }
+  }
+
+  /// Sends what there is to manage, now and after every change.
+  Future<void> open() async {
+    _isOpen = true;
+    final free = await _freeSpace();
+    final downloads = _database.readDownloads();
+    final used = downloads.fold(0, (sum, d) => sum + (d.bytes ?? 0));
+    _emit(
+      DownloadsLoaded(
+        [
+          for (final (:isbn, :bytes, file: _) in downloads)
+            DownloadView(
+              isbn: isbn,
+              size: bytes == null ? null : formatSize(bytes),
+            ),
+        ],
+        summary: [
+          '${formatSize(used)} used',
+          if (free != null) '${formatSize(free)} free',
+        ].join(', '),
+      ),
+    );
+  }
+
+  void _update(String isbn) {
+    _onChanged(isbn);
+    if (_isOpen) unawaited(open());
+  }
 
   /// Keeps what was downloaded so far, until there is a login again.
   void pause() {
@@ -71,7 +146,7 @@ final class Downloads {
   void add(String isbn) {
     _database.queueDownload(isbn, DateTime.now());
     if (!_accounts.isSignedIn) _database.pauseDownloads();
-    _onChanged(isbn);
+    _update(isbn);
     _askForJob();
   }
 
@@ -87,7 +162,7 @@ final class Downloads {
       _delete(file);
     }
     if (book?.coverUrl case final url?) _onRemoved(url);
-    _onChanged(isbn);
+    _update(isbn);
   }
 
   /// Deletes everything, after the account was removed from the database.
@@ -146,6 +221,8 @@ final class Downloads {
         case DownloadCancelled():
           // Whoever cancelled it has changed the queue, or stopped the job.
           break;
+        case NotEnoughSpace():
+          problem = DownloadProblem.noSpace;
         case LinkRefused() || UnexpectedAnswer():
           problem = DownloadProblem.failed;
       }
@@ -173,7 +250,7 @@ final class Downloads {
     }
     _current = null;
     if (problem != null) _database.failDownload(isbn, problem);
-    _onChanged(isbn);
+    _update(isbn);
     return isDone;
   }
 
@@ -188,6 +265,17 @@ final class Downloads {
       if (manifest == null) return DownloadProblem.noM4b;
 
       await _folder.create(recursive: true);
+      final name = '${_fileName(isbn)}.m4b';
+      final finished = File('${_folder.path}/$name');
+      if (await finished.exists()) {
+        // The app was stopped right before the database heard about it.
+        final bytes = await finished.length();
+        if (bytes == manifest.parts.single.sizeInBytes) {
+          _finish(book, name, bytes, manifest);
+          return null;
+        }
+        _delete(finished);
+      }
       final download = FileDownload(
         _dio,
         file: _partialFile(isbn),
@@ -197,6 +285,10 @@ final class Downloads {
           if (total != null && total > 0) {
             _setPercent(isbn, book.title, received * 100 ~/ total);
           }
+        },
+        hasSpaceFor: (bytes) async {
+          final free = await _freeSpace();
+          return free == null || free - bytes > _reserve;
         },
       );
       try {
@@ -208,27 +300,36 @@ final class Downloads {
         await download.run(manifest.parts.single.url, _cancelToken);
       }
 
-      final name = '${_fileName(isbn)}.m4b';
       final file = await download.file.rename('${_folder.path}/$name');
       if (_cancelToken.isCancelled) {
         // Too late to stop, but it isn't wanted anymore.
         _delete(file);
         throw const DownloadCancelled();
       }
-      _database.finishDownload(
-        isbn,
-        file: name,
-        tracks: [
-          for (final Track(:duration, :chapterTitle) in manifest.tracks)
-            (duration: duration ?? Duration.zero, chapterTitle: chapterTitle),
-        ],
-      );
-      if (book.coverUrl case final url?) _onDownloaded(url);
+      _finish(book, name, await file.length(), manifest);
       return null;
     } on LibroFmUnauthorizedException {
       await _accounts.reject(client);
       return DownloadProblem.signedOut;
     }
+  }
+
+  void _finish(
+    StoredBook book,
+    String name,
+    int bytes,
+    DownloadManifest manifest,
+  ) {
+    _database.finishDownload(
+      book.isbn,
+      file: name,
+      bytes: bytes,
+      tracks: [
+        for (final Track(:duration, :chapterTitle) in manifest.tracks)
+          (duration: duration ?? Duration.zero, chapterTitle: chapterTitle),
+      ],
+    );
+    _onDownloaded(book.isbn, book.coverUrl);
   }
 
   void _setPercent(String isbn, String title, int percent) {

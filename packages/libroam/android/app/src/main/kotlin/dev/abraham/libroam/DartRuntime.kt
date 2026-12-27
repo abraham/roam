@@ -3,6 +3,7 @@ package dev.abraham.libroam
 import android.content.Context
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * The one Flutter engine of this process, for the screen, playback, and downloads.
@@ -13,6 +14,9 @@ import io.flutter.embedding.engine.dart.DartExecutor
  */
 object DartRuntime {
     private var engine: FlutterEngine? = null
+
+    lateinit var player: PlayerChannel
+        private set
 
     lateinit var downloads: DownloadChannel
         private set
@@ -27,9 +31,16 @@ object DartRuntime {
         val created = FlutterEngine(app)
         engine = created
         val messenger = created.dartExecutor.binaryMessenger
-        PlayerChannel(app, messenger)
+        player = PlayerChannel(app, messenger)
         downloads = DownloadChannel(app, messenger)
         refreshes = RefreshChannel(app, messenger)
+        MethodChannel(messenger, "dev.abraham.libroam/storage")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "freeSpace" -> result.success(app.filesDir.usableSpace)
+                    else -> result.notImplemented()
+                }
+            }
         created.dartExecutor.executeDartEntrypoint(
             DartExecutor.DartEntrypoint.createDefault(),
         )

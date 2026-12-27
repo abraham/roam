@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:libroam/engine/progress/track_timeline.dart';
+import 'package:libroam/engine/track_timeline.dart';
 
 void main() {
   const minute = Duration(minutes: 1);
@@ -26,6 +26,16 @@ void main() {
 
   test('has no time for a track that does not exist', () {
     expect(timeline.toTime((track: 3, offset: Duration.zero)), isNull);
+  });
+
+  test('has no time for a place that its track is too short for', () {
+    expect(
+      timeline.toTime((track: 0, offset: const Duration(minutes: 3))),
+      isNull,
+    );
+    // But a track whose length isn't known has every place.
+    const long = (track: 1, offset: Duration(minutes: 3));
+    expect(timeline.toTime(long), const Duration(minutes: 4));
   });
 
   test('works without tracks', () {

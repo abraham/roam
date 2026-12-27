@@ -85,7 +85,7 @@ void main() {
       'downloaded books', () async {
     database
       ..queueDownload('1', DateTime.now())
-      ..finishDownload('1', file: '1.m4b', tracks: []);
+      ..finishDownload('1', file: '1.m4b', bytes: 1, tracks: []);
     final artwork = start();
     for (final number in [1, 2, 3, 4]) {
       artwork.want(WantCovers([url(number)]));

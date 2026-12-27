@@ -1,11 +1,12 @@
 import 'package:html/parser.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/length.dart';
 
-/// Less than this is left of a finished book.
-const _finished = Duration(seconds: 1);
+/// A book hasn't been started before this.
+const _start = Duration(seconds: 1);
 
 /// [percent] is how much of it is downloaded, if it is being downloaded now.
 BookView bookView(StoredBook book, {required int? percent}) => BookView(
@@ -30,25 +31,53 @@ BookView bookView(StoredBook book, {required int? percent}) => BookView(
 
 BookProgress? _progress(StoredBook book) {
   final progress = book.progress;
-  final duration = progress?.duration ?? book.duration;
-  if (progress == null || duration == null || duration <= Duration.zero) {
-    return null;
-  }
-  if (progress.time < const Duration(seconds: 1)) return null;
-  final left = duration - progress.time;
-  if (left < _finished) {
+  if (progress == null) return null;
+  if (progress.isFinished) {
     return const BookProgress(percent: 100, text: 'Finished', isFinished: true);
   }
+  final time = progress.time;
+  final duration = progress.duration ?? book.duration;
+  if (time == null || duration == null || duration <= Duration.zero) {
+    // The tracks aren't known before the book is downloaded.
+    final hasStarted =
+        progress.position.track > 0 || progress.position.offset >= _start;
+    return hasStarted ? const BookProgress(text: 'Started') : null;
+  }
+  if (time < _start) return null;
+  final left = duration - time;
   return BookProgress(
     // Not full before it is finished.
-    percent: (progress.time.inMilliseconds * 100 ~/ duration.inMilliseconds)
-        .clamp(0, 99),
-    text: '${formatLength(left)} left',
+    percent: (time.inMilliseconds * 100 ~/ duration.inMilliseconds).clamp(
+      0,
+      99,
+    ),
+    text: '${formatLength(left.isNegative ? Duration.zero : left)} left',
   );
 }
 
-BookDetails bookDetails(String isbn, StoredDetails details) => BookDetails(
+/// The chapters of a downloaded book. Many books only have numbered tracks.
+List<ChapterView> chapterViews(List<StoredTrack> tracks) {
+  var start = Duration.zero;
+  final chapters = <ChapterView>[];
+  for (final (index, track) in tracks.indexed) {
+    chapters.add(
+      ChapterView(
+        title: track.chapterTitle ?? 'Track ${index + 1}',
+        start: start,
+      ),
+    );
+    start += track.duration;
+  }
+  return chapters;
+}
+
+BookDetails bookDetails(
+  String isbn,
+  StoredDetails details,
+  List<StoredTrack> tracks,
+) => BookDetails(
   isbn: isbn,
+  chapters: chapterViews(tracks),
   subtitle: details.subtitle,
   narrators: details.narrators.isEmpty ? null : details.narrators.join(', '),
   series: switch ((details.series, details.seriesNumber)) {

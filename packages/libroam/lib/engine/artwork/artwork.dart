@@ -114,6 +114,9 @@ final class Artwork {
     _startNext();
   }
 
+  /// Where a cover is, if it is there.
+  String? pathOf(String url) => _find(url);
+
   /// Keeps the cover of a book that was just downloaded, for as long as the book.
   void keep(String url) {
     final path = _cachePath(url);

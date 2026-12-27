@@ -330,7 +330,7 @@ offline.
      `librofm`, a small SQL schema, one download job, and the playback service.
    - Download M4B files. Each is one file, so there is nothing to extract, and
      downloads are simple to continue. If some books turn out to have none, add MP3
-     zips in step 5. Positions convert between file time and the service's tracks by
+     zips. Positions convert between file time and the service's tracks by
      adding up track lengths. For the first real book, these add up to the M4B within
      0.2 seconds over 10.5 hours.
    - Show that a background job and an open app never write to the database at the

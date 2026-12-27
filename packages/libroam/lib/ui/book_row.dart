@@ -81,8 +81,8 @@ class BookRow extends StatelessWidget {
               color: colors.onSurfaceVariant,
             ),
           ),
-        if (progress != null && !progress.isFinished)
-          ListeningProgress(progress),
+        if (progress case BookProgress(:final percent?, isFinished: false))
+          ListeningProgress(percent),
       ],
     );
   }
@@ -90,15 +90,15 @@ class BookRow extends StatelessWidget {
 
 /// How far the listener is, as a line. There is always text that says the same.
 class ListeningProgress extends StatelessWidget {
-  const ListeningProgress(this.progress, {super.key});
+  const ListeningProgress(this.percent, {super.key});
 
-  final BookProgress progress;
+  final int percent;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: Padding(
       padding: const EdgeInsets.only(top: 6),
-      child: LinearProgressIndicator(value: progress.percent / 100),
+      child: LinearProgressIndicator(value: percent / 100),
     ),
   );
 }

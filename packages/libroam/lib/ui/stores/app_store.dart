@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:libroam/jobs/download_jobs.dart';
 import 'package:libroam/jobs/refresh_jobs.dart';
 import 'package:libroam/model/account_state.dart';
+import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
@@ -33,6 +35,15 @@ final class AppStore {
   static const skipBack = Duration(seconds: 15);
   static const skipForward = Duration(seconds: 30);
 
+  /// After this long, the listener can have been somewhere else on another device.
+  static const _shortPause = Duration(minutes: 1);
+
+  /// Further into a chapter than this, going back leads to its start. Also in
+  /// `ChapterPlayer`.
+  static const _chapterStart = Duration(seconds: 3);
+
+  static const _almostSame = Duration(seconds: 1);
+
   final void Function(Command) _send;
   final Player player;
   final DownloadJobs _jobs;
@@ -46,6 +57,12 @@ final class AppStore {
 
   /// Refreshes that Android waits for.
   final _waiting = <Completer<bool>>[];
+  final _waitingForLastPlayed = <Completer<PlaybackItem?>>[];
+  final _waitingForCount = <Completer<int?>>[];
+  final _lostPosition = ValueNotifier<PositionLost?>(null);
+
+  /// The book of which the listener has to choose where to continue.
+  ValueListenable<PositionLost?> get lostPosition => _lostPosition;
 
   /// Asks for what is shown first.
   void start() {
@@ -54,9 +71,34 @@ final class AppStore {
   }
 
   void _attach() {
-    player.attach(_showPlayback);
+    player.attach(_showPlayback, findLastPlayed: _findLastPlayed);
     _jobs.attach(_handleJob);
     _refreshJobs.attach(_refreshInBackground);
+  }
+
+  Future<PlaybackItem?> _findLastPlayed() {
+    final completer = Completer<PlaybackItem?>();
+    _waitingForLastPlayed.add(completer);
+    if (library.state.value is Failure) restart();
+    _send(const FindLastPlayed());
+    return completer.future;
+  }
+
+  /// How many positions Libro.fm doesn't have yet, or null if that can't be found
+  /// out.
+  Future<int?> countUnsynced() {
+    if (library.state.value is Failure) return Future.value();
+    final completer = Completer<int?>();
+    _waitingForCount.add(completer);
+    _send(const CountUnsynced());
+    return completer.future;
+  }
+
+  static void _answer<T>(List<Completer<T>> waiting, T answer) {
+    for (final completer in waiting) {
+      completer.complete(answer);
+    }
+    waiting.clear();
   }
 
   /// Returns whether to try again later.
@@ -69,12 +111,7 @@ final class AppStore {
     return completer.future;
   }
 
-  void _endBackgroundRefresh({required bool retry}) {
-    for (final completer in _waiting) {
-      completer.complete(retry);
-    }
-    _waiting.clear();
-  }
+  void _endBackgroundRefresh({required bool retry}) => _answer(_waiting, retry);
 
   /// Someone looks at the app again.
   void resume() => library.refresh(onlyIfStale: true);
@@ -97,14 +134,69 @@ final class AppStore {
     _attach();
   }
 
+  /// The state of a book if it is in the player and can be played.
+  PlaybackState? _loaded(String isbn) => switch (playback.state.value) {
+    final state? when state.isbn == isbn && !state.hasFailed => state,
+    _ => null,
+  };
+
   /// Plays a downloaded book from where the listener was.
   void play(String isbn) {
-    if (playback.state.value
-        case PlaybackState(isbn: final current, hasFailed: false)
-        when current == isbn) {
-      return player.resume();
+    final state = _loaded(isbn);
+    if (state != null) {
+      final pause = DateTime.now().difference(state.time);
+      if (pause < _shortPause || library.state.value is Failure) {
+        return player.resume();
+      }
     }
     _send(PlayBook(isbn));
+  }
+
+  /// Plays a downloaded book from a place that the listener chose.
+  void playFrom(String isbn, Duration position) {
+    if (_lostPosition.value?.isbn == isbn) _lostPosition.value = null;
+    _send(PlayBook(isbn, from: position));
+  }
+
+  /// The listener doesn't want to choose now.
+  void forgetLostPosition() => _lostPosition.value = null;
+
+  void _play(PlaybackItem item) {
+    playback.prepare(item);
+    final state = _loaded(item.isbn);
+    if (state == null) return player.play(item);
+    _moveTo(state, item.start);
+    player.resume();
+  }
+
+  void _moveTo(PlaybackState state, Duration position) {
+    if ((state.positionAt(DateTime.now()) - position).abs() > _almostSame) {
+      player.seekTo(position);
+    }
+  }
+
+  void nextChapter() {
+    final (:index, position: _) = _chapter();
+    if (index == null || index + 1 >= playback.chapters.length) return;
+    player.seekTo(playback.chapters[index + 1].start);
+  }
+
+  /// Goes to the start of the chapter, or to the one before when it is there.
+  void previousChapter() {
+    final (:index, :position) = _chapter();
+    if (index == null) return;
+    final start = playback.chapters[index].start;
+    player.seekTo(
+      position - start > _chapterStart || index == 0
+          ? start
+          : playback.chapters[index - 1].start,
+    );
+  }
+
+  ({int? index, Duration position}) _chapter() {
+    final position =
+        playback.state.value?.positionAt(DateTime.now()) ?? Duration.zero;
+    return (index: chapterAt(playback.chapters, position), position: position);
   }
 
   void removeDownload(String isbn) {
@@ -125,17 +217,24 @@ final class AppStore {
   }
 
   void _showPlayback(PlaybackState? state) {
+    final before = playback.state.value;
     playback.show(state);
-    if (state == null || state.hasFailed) return;
-    _send(
-      SavePosition(
-        state.isbn,
-        position: state.position,
-        fileDuration: state.duration,
-        time: state.time,
-      ),
-    );
+    if (state != null && !state.hasFailed) return _save(state);
+    // The engine has to know that it doesn't play anymore.
+    if (before != null && before.isPlaying && !before.hasFailed) {
+      _save(before, hasStopped: true);
+    }
   }
+
+  void _save(PlaybackState state, {bool hasStopped = false}) => _send(
+    SavePosition(
+      state.isbn,
+      position: state.position,
+      fileDuration: state.duration,
+      time: state.time,
+      isPlaying: state.isPlaying && !hasStopped,
+    ),
+  );
 
   void handle(EngineEvent event) {
     switch (event) {
@@ -179,13 +278,34 @@ final class AppStore {
         _jobs.showProgress(event);
       case DownloadJobEnded():
         _jobs.end(event);
+      case DownloadsLoaded():
+        library.showDownloads(event);
+      case PositionMoved(:final isbn, :final position, :final evenIfPlaying):
+        final state = _loaded(isbn);
+        if (state != null && (evenIfPlaying || !state.isPlaying)) {
+          _moveTo(state, position);
+        }
+      case PositionsNotSaved():
+        _refreshJobs.retryLater();
+      case UnsyncedCounted(:final count):
+        _answer(_waitingForCount, count);
+      case LastPlayedFound(:final item):
+        if (item != null) playback.prepare(item);
+        _answer(_waitingForLastPlayed, item);
+      case PositionLost(:final isbn):
+        // A headset can have started it.
+        if (_loaded(isbn) case PlaybackState(isPlaying: true)) player.pause();
+        // They are asked already.
+        if (_lostPosition.value?.isbn != isbn) _lostPosition.value = event;
       case PlaybackReady(:final item):
-        player.play(item);
+        _play(item);
       case EngineFailed():
         library.fail(event);
         account.reset();
         _jobs.abandon();
         _endBackgroundRefresh(retry: true);
+        _answer(_waitingForLastPlayed, null);
+        _answer(_waitingForCount, null);
     }
   }
 }

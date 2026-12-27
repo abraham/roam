@@ -5,23 +5,33 @@ import 'package:libroam/jobs/download_jobs.dart';
 import 'package:libroam/jobs/refresh_jobs.dart';
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
+import 'package:libroam/model/download_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/playback/player.dart';
 import 'package:libroam/ui/app.dart';
+import 'package:libroam/ui/chapters_page.dart';
+import 'package:libroam/ui/library_page.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/time.dart';
+import 'package:material_ui/material_ui.dart' show AppBar, ListTile;
 
 final class _FakePlayer implements Player {
   final calls = <String>[];
   late void Function(PlaybackState?) tell;
+  late Future<PlaybackItem?> Function() findLastPlayed;
   var attached = 0;
 
   @override
-  void attach(void Function(PlaybackState?) onState) {
+  void attach(
+    void Function(PlaybackState?) onState, {
+    required Future<PlaybackItem?> Function() findLastPlayed,
+  }) {
     tell = onState;
+    this.findLastPlayed = findLastPlayed;
     attached++;
   }
 
@@ -110,6 +120,21 @@ void main() {
   const signedOut = AccountChanged(HasAccount('a@b.test', isSignedIn: false));
   const started = BookProgress(percent: 40, text: '3 h 12 min left');
 
+  const chapters = [
+    ChapterView(title: 'Prologue', start: Duration.zero),
+    ChapterView(title: 'Track 2', start: Duration(minutes: 5)),
+    ChapterView(title: 'Track 3', start: Duration(minutes: 10)),
+  ];
+
+  PlaybackItem item({Duration start = Duration.zero}) => PlaybackItem(
+    isbn: '1',
+    title: 'A Book',
+    authors: 'An Author',
+    path: '/1',
+    start: start,
+    chapters: chapters,
+  );
+
   int viewId() => sent.whereType<OpenLibrary>().last.viewId;
 
   BookView book(DownloadState download, {BookProgress? progress}) => BookView(
@@ -135,13 +160,14 @@ void main() {
     bool isPlaying = true,
     bool hasFailed = false,
     Duration position = const Duration(minutes: 1),
+    Duration ago = Duration.zero,
   }) => PlaybackState(
     isbn: '1',
     title: 'A Book',
     isPlaying: isPlaying,
     position: position,
     duration: const Duration(hours: 2),
-    time: DateTime.now(),
+    time: DateTime.now().subtract(ago),
     hasFailed: hasFailed,
   );
 
@@ -433,14 +459,18 @@ void main() {
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove account'));
+      expect(sent.last, isA<CountUnsynced>());
+      store.handle(const UnsyncedCounted(2));
       await tester.pumpAndSettle();
-      expect(find.textContaining('will be lost'), findsOne);
+      expect(find.textContaining('Your place in 2 books'), findsOne);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(sent.whereType<RemoveAccount>(), isEmpty);
 
       await tester.tap(find.text('Remove account'));
+      store.handle(const UnsyncedCounted(0));
       await tester.pumpAndSettle();
+      expect(find.textContaining('is saved in Libro.fm'), findsOne);
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
       expect(sent.last, isA<RemoveAccount>());
@@ -499,6 +529,44 @@ void main() {
     expect(find.byTooltip('Resume A Book'), findsOne);
   });
 
+  testWidgets('manages the downloads', (tester) async {
+    showBooks([
+      book(const Downloaded()),
+      const BookView(
+        isbn: '2',
+        title: 'Another',
+        authors: '',
+        download: DownloadWaiting(),
+      ),
+    ]);
+    await pumpApp(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Downloads'));
+    await tester.pumpAndSettle();
+    expect(sent.last, isA<OpenDownloads>());
+    store.handle(
+      const DownloadsLoaded([
+        DownloadView(isbn: '1', size: '336 MB'),
+        DownloadView(isbn: '2', size: null),
+      ], summary: '336 MB used, 12 GB free'),
+    );
+    await tester.pump();
+    expect(find.text('336 MB used, 12 GB free'), findsOne);
+    expect(find.text('336 MB'), findsOne);
+    await tester.tap(find.byTooltip('Cancel download of Another'));
+    expect((sent.last as RemoveDownload).isbn, '2');
+
+    await tester.tap(find.byTooltip('Remove download of A Book'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect((sent.last as RemoveDownload).isbn, '1');
+    store.handle(const DownloadsLoaded([], summary: '0 B used'));
+    await tester.pump();
+    expect(find.text('No downloads'), findsOne);
+  });
+
   testWidgets('says why a download failed', (tester) async {
     showBooks([book(const DownloadFailed(DownloadProblem.noSpace))]);
     await pumpApp(tester);
@@ -525,6 +593,44 @@ void main() {
       expect(find.text('Good'), findsOne);
       await tester.tap(find.text('Download'));
       expect(sent.last, isA<DownloadBook>());
+    });
+
+    testWidgets('plays a chapter, once it is downloaded', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      await openPage(tester);
+      store.handle(const BookOpened(BookDetails(isbn: '1')));
+      final before = sent.whereType<OpenBook>().length;
+      store.handle(BookChanged(book(const Downloaded())));
+      expect(sent.whereType<OpenBook>(), hasLength(before + 1));
+      store.handle(
+        const BookOpened(BookDetails(isbn: '1', chapters: chapters)),
+      );
+      await tester.pump();
+      await tester.tap(find.text('3 chapters'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Track 3'));
+      await tester.pumpAndSettle();
+      expect((sent.last as PlayBook).from, const Duration(minutes: 10));
+    });
+
+    testWidgets('marks a book as finished, and back', (tester) async {
+      showBooks([book(const Downloaded(), progress: started)]);
+      await pumpApp(tester);
+      await openPage(tester);
+      await tester.ensureVisible(find.text('Mark as finished'));
+      await tester.tap(find.text('Mark as finished'));
+      expect((sent.last as SetFinished).isFinished, isTrue);
+
+      const finished = BookProgress(
+        percent: 100,
+        text: 'Finished',
+        isFinished: true,
+      );
+      store.handle(BookChanged(book(const Downloaded(), progress: finished)));
+      await tester.pump();
+      await tester.tap(find.text('Mark as not finished'));
+      expect((sent.last as SetFinished).isFinished, isFalse);
     });
 
     testWidgets('cancels a download', (tester) async {
@@ -566,8 +672,186 @@ void main() {
       player
         ..tell(playback(hasFailed: true, position: Duration.zero))
         ..tell(null);
-      expect(sent, hasLength(before));
+      // Only that it stopped, where it was before.
+      final last = sent.skip(before).single as SavePosition;
+      expect(last.position, const Duration(minutes: 1));
+      expect(last.isPlaying, isFalse);
       expect(store.playback.state.value, isNull);
+    });
+
+    test('asks where to continue only after a long pause', () {
+      player.tell(playback(isPlaying: false));
+      store.play('1');
+      expect(player.calls, ['resume']);
+
+      player
+        ..calls.clear()
+        ..tell(playback(isPlaying: false, ago: const Duration(minutes: 2)));
+      store.play('1');
+      expect(player.calls, isEmpty);
+      expect((sent.last as PlayBook).isbn, '1');
+      store.handle(PlaybackReady(item(start: const Duration(minutes: 9))));
+      expect(player.calls, ['seek 0:09:00.000000', 'resume']);
+    });
+
+    test('follows another device while it is paused', () {
+      const moved = PositionMoved('1', Duration(minutes: 9));
+      player.tell(playback());
+      store.handle(moved);
+      expect(player.calls, isEmpty);
+      // It was started by a headset a moment ago.
+      store.handle(
+        const PositionMoved('1', Duration(minutes: 8), evenIfPlaying: true),
+      );
+      expect(player.calls, ['seek 0:08:00.000000']);
+      player
+        ..calls.clear()
+        ..tell(playback(isPlaying: false));
+      store
+        ..handle(const PositionMoved('2', Duration(minutes: 3)))
+        ..handle(moved);
+      expect(player.calls, ['seek 0:09:00.000000']);
+    });
+
+    test('continues the last book when Android asks', () async {
+      final found = player.findLastPlayed();
+      expect(sent.last, isA<FindLastPlayed>());
+      store.handle(LastPlayedFound(item()));
+      expect((await found)?.isbn, '1');
+      player.tell(playback());
+      expect(store.playback.chapters, hasLength(3));
+
+      // Android waits for an answer, whatever happens.
+      final second = player.findLastPlayed();
+      store.handle(const EngineFailed('Stopped'));
+      expect(await second, isNull);
+      final third = player.findLastPlayed();
+      expect(restarts, 1);
+      store.handle(const LastPlayedFound(null));
+      expect(await third, isNull);
+    });
+
+    testWidgets('has the chapters', (tester) async {
+      showBooks([book(const Downloaded())]);
+      store.handle(PlaybackReady(item()));
+      await pumpApp(tester);
+      player.calls.clear();
+      void at(int minutes, [int seconds = 0]) => player.tell(
+        playback(
+          isPlaying: false,
+          position: Duration(minutes: minutes, seconds: seconds),
+        ),
+      );
+      at(5, 2);
+      await tester.pump();
+      await tester.tap(find.text('1 h 54 min left'));
+      await tester.pumpAndSettle();
+      expect(find.text('Track 2'), findsOne);
+
+      await tester.tap(find.byTooltip('Next chapter'));
+      expect(player.calls.last, 'seek 0:10:00.000000');
+      // Just started, so this is about the one before.
+      await tester.tap(find.byTooltip('Previous chapter'));
+      expect(player.calls.last, 'seek 0:00:00.000000');
+      at(5, 4);
+      await tester.tap(find.byTooltip('Previous chapter'));
+      expect(player.calls.last, 'seek 0:05:00.000000');
+
+      at(11);
+      await tester.pump();
+      expect(find.text('Track 3'), findsOne);
+      final calls = player.calls.length;
+      await tester.tap(find.byTooltip('Next chapter'));
+      expect(player.calls, hasLength(calls));
+
+      await tester.tap(find.text('Track 3'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Prologue'));
+      await tester.pumpAndSettle();
+      expect((sent.last as PlayBook).from, Duration.zero);
+      store.handle(PlaybackReady(item()));
+      expect(player.calls.skip(calls), ['seek 0:00:00.000000', 'resume']);
+      expect(find.byTooltip('Next chapter'), findsOne);
+    });
+
+    testWidgets('shows the chapter that plays, without space around the list', (
+      tester,
+    ) async {
+      final many = [
+        for (var i = 0; i < 100; i++)
+          ChapterView(
+            title: 'Track ${i + 1}',
+            start: Duration(minutes: i),
+          ),
+      ];
+      showBooks();
+      await pumpApp(tester);
+      for (final (current, first, last) in [
+        (0, 1, null),
+        (1, 1, null),
+        (50, null, null),
+        (99, null, 100),
+      ]) {
+        openChapters(
+          tester.element(find.byType(LibraryPage)),
+          many,
+          current: current,
+          onChosen: (_) {},
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Track ${current + 1}').hitTestable(), findsOne);
+        Rect row(int number) =>
+            tester.getRect(find.widgetWithText(ListTile, 'Track $number'));
+        if (first != null) {
+          expect(row(first).top, tester.getRect(find.byType(AppBar)).bottom);
+        }
+        if (last != null) expect(row(last).bottom, 915);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('stops a book whose place is gone, and asks when the app is '
+        'opened', (tester) async {
+      showBooks([book(const Downloaded())]);
+      // By a headset.
+      player.tell(playback());
+      store
+        ..handle(const PositionLost('1', chapters))
+        ..handle(const PositionLost('1', chapters));
+      expect(player.calls, ['pause', 'pause']);
+      player.tell(playback(isPlaying: false));
+      await pumpApp(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Where were you?'), findsOne);
+    });
+
+    testWidgets('asks where to continue when the place is gone', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      store.handle(const PositionLost('1', chapters));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose a chapter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Track 2'));
+      await tester.pumpAndSettle();
+      expect((sent.last as PlayBook).from, const Duration(minutes: 5));
+
+      // Again, and this time they don't want to.
+      final before = sent.length;
+      store.handle(const PositionLost('1', chapters));
+      await tester.pumpAndSettle();
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      expect(sent, hasLength(before));
+
+      store.handle(const PositionLost('1', chapters));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start over'));
+      await tester.pumpAndSettle();
+      expect((sent.last as PlayBook).from, Duration.zero);
     });
 
     testWidgets('has all controls on its page, and some below others', (
@@ -732,6 +1016,7 @@ void main() {
               narrators: 'A Narrator',
               series: 'A Series, book 1',
               description: 'Good.\n\nVery.',
+              chapters: chapters,
             ),
           ),
         );
@@ -741,6 +1026,41 @@ void main() {
         player.tell(playback(isPlaying: false));
         await tester.pump();
         await tester.tap(find.text('1 h 59 min left'));
+      },
+      'the player with chapters': (tester) async {
+        showBooks([book(const Downloaded())]);
+        store.handle(PlaybackReady(item()));
+        player.tell(playback(isPlaying: false));
+        await tester.pump();
+        await tester.tap(find.text('1 h 59 min left'));
+      },
+      'the chapters': (tester) async {
+        showBooks([book(const Downloaded())]);
+        store.handle(PlaybackReady(item()));
+        player.tell(playback(isPlaying: false));
+        await tester.pump();
+        await tester.tap(find.text('1 h 59 min left'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Prologue'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Prologue'));
+      },
+      'choosing where to continue': (tester) async {
+        showBooks([book(const Downloaded())]);
+        store.handle(const PositionLost('1', chapters));
+      },
+      'the downloads': (tester) async {
+        showBooks([book(const Downloaded())]);
+        await tester.pump();
+        await tester.tap(find.byTooltip('Settings'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.text('Downloads'), 100);
+        await tester.tap(find.text('Downloads'));
+        store.handle(
+          const DownloadsLoaded([
+            DownloadView(isbn: '1', size: '336 MB'),
+          ], summary: '336 MB used, 12 GB free'),
+        );
       },
       'no books': (tester) async => showBooks([]),
       'a failure': (tester) async =>
@@ -757,6 +1077,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(find.text('Remove account'), 100);
         await tester.tap(find.text('Remove account'));
+        store.handle(const UnsyncedCounted(1));
       },
     };
 
