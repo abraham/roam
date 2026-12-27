@@ -275,6 +275,10 @@ time with up to 60 waiting.
   dark and nearly neutral, so covers have the strongest colors. There is one accent
   color, for what can be done. The background is also in `res/values/colors.xml`, so the
   window doesn't flash while the app starts.
+- The logo is a sound wave shaped like an open book. It is drawn in
+  `res/drawable/ic_launcher_foreground.xml`, also for themed icons and the splash screen,
+  in `res/drawable/ic_notification.xml`, and in [logo.svg](logo.svg). Change all three
+  together.
 - The library is a grid of covers, with the state of each book drawn on it. Text is what
   matters elsewhere, so search and the pages of authors and series have rows. So does the
   library with large text, since there is no space for it below a cover.

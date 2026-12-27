@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="512" height="512">
+  <title>LibroAM</title>
+  <rect x="18" y="18" width="72" height="72" rx="18" fill="#0E0E10"/>
+  <g fill="none" stroke-width="5.4" stroke-linecap="round">
+    <path d="M29,40V66M37,34V70M45,43V73M63,43V73M71,34V70M79,40V66" stroke="#F6EEE3"/>
+    <path d="M54,53V80" stroke="#F7BB72"/>
+  </g>
+</svg>

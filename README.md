@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="96" alt="">
+
 # LibroAM
 
 An open-source, independent Android client for [Libro.fm](https://libro.fm),

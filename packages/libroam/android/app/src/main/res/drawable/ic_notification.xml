@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo without the space around it. Android gives it a color. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="60"
+    android:viewportHeight="60">
+    <group
+        android:translateX="-24"
+        android:translateY="-27">
+        <path
+            android:pathData="M29,40V66M37,34V70M45,43V73M54,53V80M63,43V73M71,34V70M79,40V66"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="5.4" />
+    </group>
+</vector>
