@@ -17,6 +17,7 @@ class BookTile extends StatelessWidget {
     required this.size,
     this.heroTag,
     this.showsStatus = false,
+    this.number,
     super.key,
   });
 
@@ -29,6 +30,9 @@ class BookTile extends StatelessWidget {
 
   /// Says how much is left instead of who wrote it.
   final bool showsStatus;
+
+  /// Such as `Book 2`, in a series.
+  final String? number;
 
   static const _titleLines = 2;
   static const _space = 8.0;
@@ -63,7 +67,7 @@ class BookTile extends StatelessWidget {
       return Semantics(
         container: true,
         button: true,
-        label: _describe(book),
+        label: _describe(book, number),
         onTap: open,
         onLongPress: openMore,
         onLongPressHint: 'More actions',
@@ -91,7 +95,12 @@ class BookTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      showsStatus ? book.progress?.text ?? '' : book.authors,
+                      showsStatus
+                          ? book.progress?.text ?? ''
+                          : [
+                              ?number,
+                              if (book.authors.isNotEmpty) book.authors,
+                            ].join(', '),
                       style: textStyle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -119,8 +128,9 @@ class BookTile extends StatelessWidget {
   );
 
   /// Everything that the state on the cover shows.
-  static String _describe(BookView book) => [
+  static String _describe(BookView book, String? number) => [
     book.title,
+    ?number,
     if (book.authors.isNotEmpty) book.authors,
     ?book.progress?.text,
     describeDownload(book.download) ??
@@ -135,6 +145,7 @@ class _State extends StatelessWidget {
 
   /// Most books have nothing to show, or are only dimmed, and there are many of them.
   static Widget? of(BookView book) => switch ((book.download, book.progress)) {
+    _ when book.isArchived => _State(book),
     (Downloaded(), null) => null,
     (NotDownloaded(), null) => const ColoredBox(color: _dimmed),
     _ => _State(book),
@@ -158,6 +169,11 @@ class _State extends StatelessWidget {
           ColoredBox(color: download is NotDownloaded ? _dimmed : _dark),
         if (_download(context, download) case final state?)
           Center(child: state),
+        if (book.isArchived)
+          const Align(
+            alignment: Alignment.topRight,
+            child: _Badge(Icons.archive_outlined, isQuiet: true),
+          ),
         if (progress != null &&
             !progress.isFinished &&
             progress.percent != null)
@@ -212,26 +228,30 @@ class _State extends StatelessWidget {
 }
 
 class _Badge extends StatelessWidget {
-  const _Badge(this.icon);
+  const _Badge(this.icon, {this.isQuiet = false});
 
   final IconData icon;
+  final bool isQuiet;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(6),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primary,
-        shape: BoxShape.circle,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: Icon(
-          icon,
-          size: 16,
-          color: Theme.of(context).colorScheme.onPrimary,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isQuiet ? colors.surfaceContainerHigh : colors.primary,
+          shape: BoxShape.circle,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Icon(
+            icon,
+            size: 16,
+            color: isQuiet ? colors.onSurface : colors.onPrimary,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -1,8 +1,9 @@
-enum GroupKind { author, series }
+enum GroupKind { author, narrator, series, genre, publisher }
 
-/// The books of an author, or of a series. Libro.fm has only names for them, so the
-/// same name written differently is the same group.
+/// The books that have something in common, such as their author. Libro.fm has only names
+/// for that, so the same name written differently is the same group.
 final class GroupId {
+  const GroupId(this.kind, this.name);
   const GroupId.author(this.name) : kind = GroupKind.author;
   const GroupId.series(this.name) : kind = GroupKind.series;
 

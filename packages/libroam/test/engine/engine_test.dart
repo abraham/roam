@@ -500,8 +500,7 @@ void main() {
       expect(await forHeadset(), isNull);
     });
 
-    test('has what to find a book by, and the books of its author and '
-        'series', () async {
+    test('has what to find a book by, and others like it', () async {
       device.libroFm.books[0].addAll({
         'title': 'Café',
         'subtitle': 'A Novel',
@@ -513,6 +512,18 @@ void main() {
         'authors': ['J.R. Doe'],
         'series': 'The Tales',
         'series_num': 1,
+        'publisher': 'A Studio',
+        'genres': [
+          {'name': 'Fiction'},
+          {'name': 'Mystery & Thriller'},
+        ],
+      });
+      device.libroFm.books[2].addAll({
+        'title': 'Another',
+        'publisher': 'A Studio',
+        'genres': [
+          {'name': 'Mystery & Thriller'},
+        ],
       });
       await device.signIn();
       final book = device.book(isbn);
@@ -536,6 +547,21 @@ void main() {
       expect(isbns(const GroupId.author('J. R. Doe')), [otherIsbn, isbn]);
       expect(isbns(const GroupId.author('Ann Other')), [isbn]);
       expect(isbns(const GroupId.series('Tales')), [otherIsbn, isbn]);
+      expect(isbns(const GroupId(GroupKind.narrator, 'Narrator 1')), [isbn]);
+      final lastIsbn = FakeLibroFm.isbn(3);
+      const genre = GroupId(GroupKind.genre, 'Mystery & Thriller');
+      const publisher = GroupId(GroupKind.publisher, 'A Studio');
+      expect(isbns(const GroupId(GroupKind.genre, 'Fiction')), [
+        isbn,
+        otherIsbn,
+      ]);
+      expect(isbns(genre), [otherIsbn, lastIsbn]);
+      expect(isbns(publisher), [otherIsbn, lastIsbn]);
+      device.engine.handle(
+        const ChangeSettings(Settings(sort: LibrarySort.title)),
+      );
+      expect(isbns(genre), [lastIsbn, otherIsbn]);
+      expect(isbns(publisher), [lastIsbn, otherIsbn]);
     });
 
     test('has the details of a book', () async {
@@ -543,7 +569,10 @@ void main() {
       device.engine.handle(OpenBook(isbn));
       final details = (device.events.last as BookOpened).details;
       expect(details.isbn, isbn);
-      expect(details.narrators, 'Narrator 1');
+      expect(details.narrators, ['Narrator 1']);
+      expect(details.genres, ['Fiction']);
+      expect(details.publisher, 'Publisher 1');
+      expect(details.year, 2011);
       expect(details.series, isNull);
       expect(details.length, '15 min');
       expect(details.description, startsWith('The first paragraph'));
@@ -561,10 +590,9 @@ void main() {
       expect(before.authorNames, isNotEmpty);
       expect(device.books.single.authorNames, before.authorNames);
       device.engine.handle(OpenBook(isbn));
-      expect(
-        (device.events.last as BookOpened).details.narrators,
+      expect((device.events.last as BookOpened).details.narrators, [
         'Narrator 1',
-      );
+      ]);
       device.engine.handle(OpenGroup(GroupId.author(before.authors)));
       final view = (device.events.last as GroupOpened).view;
       expect(view.sections.single.entries.single.isbn, isbn);

@@ -29,6 +29,14 @@ final class FakeLibroFm implements HttpClientAdapter {
              'series': i % 4 == 0 ? 'Series ${i % 11}' : '',
              'series_num': i % 8 == 0 ? i % 9 + 1 : null,
              'publisher': 'Publisher ${i % 3}',
+             'genres': [
+               for (final (id, name) in const [
+                 (1, 'Fiction'),
+                 (2, 'Mystery & Thriller'),
+                 (3, 'Essays'),
+               ].indexed.where((g) => i % (g.$1 + 1) == 0).map((g) => g.$2))
+                 {'id': id, 'name': name},
+             ],
              'publication_date': '20${10 + i % 15}-06-15T00:00:00.000Z',
              'description':
                  '<p>The <b>first</b> paragraph of book $i &amp; more.</p>'

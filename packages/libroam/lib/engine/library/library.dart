@@ -161,8 +161,15 @@ final class Library {
     }
   }
 
-  void openGroup(GroupId group) =>
-      _emit(GroupOpened(group, groupView(group, _database.readBooks())));
+  void openGroup(GroupId group) {
+    final names = switch (group.kind) {
+      GroupKind.genre => _database.readGenres(),
+      GroupKind.publisher => _database.readPublishers(),
+      _ => const <String, List<String>>{},
+    };
+    final view = groupView(group, _readInOrder(), names: names);
+    _emit(GroupOpened(group, view));
+  }
 
   List<ChapterView> chaptersOf(String isbn) =>
       chapterViews(_database.readTracks(isbn));

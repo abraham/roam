@@ -36,7 +36,7 @@ final class OpenBook extends Command {
   final String isbn;
 }
 
-/// Asks for the books of an author or a series.
+/// Asks for the books of a group, such as an author.
 final class OpenGroup extends Command {
   const OpenGroup(this.group);
 

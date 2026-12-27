@@ -244,18 +244,20 @@ them when it starts, before anything can play.
   [LibraryStore](../packages/libroam/lib/ui/stores/library_store.dart) does it right away
   in the UI isolate. A book that changes appears or disappears by itself.
 - Archived books are only in the library with the filter for them. They are never offered
-  to continue with, also not to a headset. Search has them last, and the pages of authors
-  and series have them too, since a series would look incomplete otherwise. Both say that
-  they are archived. Their downloads stay.
+  to continue with, also not to a headset. Search has them last, and the pages of groups,
+  such as authors, have them too, since a series would look incomplete otherwise. Both
+  show that they are archived. Their downloads stay.
 - The engine sorts the library, by what the listener chose in
   [order.dart](../packages/libroam/lib/engine/library/order.dart). Authors are sorted by
   the last word of their name, which is a guess. The books in progress come from the
   engine too, the first 20 of them in the order they were played.
-- Authors and series have no IDs in Libro.fm, only names.
+- Authors, narrators, series, genres, and publishers have no IDs in LibroAM, only names.
   [groupKey](../packages/libroam/lib/engine/library/groups.dart) makes one from the name,
   which is the same for "J.R.R. Tolkien" and "J. R. R. Tolkien", or with and without "The"
   and "Series". Two authors with the same name can't be told apart, and neither can two
-  series, so rows always show the authors.
+  series, so the authors are shown with every book.
+- The books of an author are apart by series. Those of a narrator, genre, or publisher are
+  in the order of the library.
 - Series are in the order of their numbers, and books without one come last. The page
   says how many of the books are in the library, and never that a series is complete.
 
@@ -290,8 +292,13 @@ time with up to 60 waiting.
   in `res/drawable/ic_notification.xml`, and in [logo.svg](logo.svg). Change all three
   together.
 - The library is a grid of covers, with the state of each book drawn on it. Text is what
-  matters elsewhere, so search and the pages of authors and series have rows. So does the
-  library with large text, since there is no space for it below a cover.
+  matters in search, so that has rows. So does the library with large text, since there is
+  no space for it below a cover.
+- What a book has in common with others is a chip on its page: authors, series, narrators,
+  genres, and the publisher. [GroupPage](../packages/libroam/lib/ui/group_page.dart) is
+  the library with only those books. It opens on top, so going back leads to the book, and
+  has filters of its own. It shares the grid in
+  [book_grid.dart](../packages/libroam/lib/ui/book_grid.dart) with the library.
 - A long press on a cover has what the page of the book has too. Screen readers get the
   main one as an action, and a label with everything that the cover shows.
 - A page can have the same book twice, such as in the grid and in the books in progress.

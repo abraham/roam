@@ -1,12 +1,8 @@
-import 'dart:math';
-
 import 'package:libroam/model/account_state.dart';
-import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/remote_data.dart';
-import 'package:libroam/model/settings.dart';
 import 'package:libroam/ui/book_actions.dart';
-import 'package:libroam/ui/book_row.dart';
+import 'package:libroam/ui/book_grid.dart';
 import 'package:libroam/ui/book_tile.dart';
 import 'package:libroam/ui/continue_card.dart';
 import 'package:libroam/ui/message.dart';
@@ -73,26 +69,28 @@ class LibraryPage extends StatelessWidget {
     bottomNavigationBar: PlayerBar(store),
   );
 
-  List<Widget> _content(BuildContext context) =>
-      switch ((store.library.state.value, store.account.account.value)) {
-        (Failure(:final error), _) => [
-          _Whole(
-            Message(
-              Icons.error_outline,
-              'LibroAM stopped working',
-              'Restart it to see your library. (${error.reason})',
-              action: FilledButton(
-                onPressed: store.restart,
-                child: const Text('Restart'),
-              ),
-            ),
+  List<Widget> _content(BuildContext context) => switch ((
+    store.library.state.value,
+    store.account.account.value,
+  )) {
+    (Failure(:final error), _) => [
+      WholePage(
+        Message(
+          Icons.error_outline,
+          'LibroAM stopped working',
+          'Restart it to see your library. (${error.reason})',
+          action: FilledButton(
+            onPressed: store.restart,
+            child: const Text('Restart'),
           ),
-        ],
-        (_, NoAccount()) => [_Whole(SignInForm(store.account))],
-        (Success(data: []), HasAccount()) => [_Whole(_empty(context))],
-        (Success(), HasAccount()) => _books(context),
-        (Initial() || Pending() || Success(), _) => const [_Whole(_Loading())],
-      };
+        ),
+      ),
+    ],
+    (_, NoAccount()) => [WholePage(SignInForm(store.account))],
+    (Success(data: []), HasAccount()) => [WholePage(_empty(context))],
+    (Success(), HasAccount()) => _books(context),
+    (Initial() || Pending() || Success(), _) => const [WholePage(_Loading())],
+  };
 
   /// A login can also be rejected by something else than refreshing.
   RefreshState get _refreshState => switch (store.account.account.value) {
@@ -124,20 +122,28 @@ class LibraryPage extends StatelessWidget {
         SliverToBoxAdapter(
           child: _Banner(_describe(error), action: _action(context, error)),
         ),
-      SliverToBoxAdapter(child: _Filters(store.library)),
+      SliverToBoxAdapter(
+        child: BookFilters(
+          store.library.filter.value,
+          hasArchived: store.library.hasArchived.value,
+          onChanged: store.library.setFilter,
+        ),
+      ),
       if (!isFiltered) ...[
         SliverToBoxAdapter(child: ContinueCard(store)),
         SliverToBoxAdapter(child: _InProgress(store)),
       ],
       if (isFiltered || isbns.isNotEmpty)
         SliverToBoxAdapter(
-          child: _Header(
+          child: BookGridHeader(
             store,
-            isFiltered ? BookCount(isbns.length) : const _Title('All books'),
+            isFiltered
+                ? BookCount(isbns.length)
+                : const SectionTitle('All books'),
           ),
         ),
       if (isbns.isEmpty && !isFiltered)
-        _Whole(
+        WholePage(
           Message(
             Icons.archive_outlined,
             'All of your books are archived',
@@ -153,23 +159,15 @@ class LibraryPage extends StatelessWidget {
           ),
         )
       else if (isbns.isEmpty)
-        _Whole(
-          Message(
-            Icons.filter_alt_off_outlined,
-            'No such books',
-            'None of your books are like this now.',
-            action: FilledButton.tonal(
-              onPressed: () => store.library.setFilter(LibraryStore.everything),
-              child: const Text('Show all books'),
-            ),
-          ),
+        NoSuchBooks(
+          onShowAll: () => store.library.setFilter(LibraryStore.everything),
         )
       else
         SliverPadding(
           padding: EdgeInsets.only(
             bottom: MediaQuery.paddingOf(context).bottom + 16,
           ),
-          sliver: _Grid(store, isbns),
+          sliver: BookGrid(store, isbns),
         ),
     ];
   }
@@ -205,74 +203,6 @@ class LibraryPage extends StatelessWidget {
       };
 }
 
-/// Chooses which books to show. Those that are downloaded can also be, for example, in
-/// progress, but a book is only one of the others. The archived ones are apart from all
-/// that, so they can be filtered in the same way.
-class _Filters extends StatelessWidget {
-  const _Filters(this.library);
-
-  final LibraryStore library;
-
-  @override
-  Widget build(BuildContext context) {
-    final (:isDownloaded, :reading, :isArchived) = library.filter.value;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
-      child: Row(
-        spacing: 8,
-        children: [
-          FilterChip(
-            label: const Text('Downloaded'),
-            selected: isDownloaded,
-            onSelected: (isSelected) => library.setFilter((
-              isDownloaded: isSelected,
-              reading: reading,
-              isArchived: isArchived,
-            )),
-          ),
-          for (final (choice, text) in const [
-            (Reading.inProgress, 'In progress'),
-            (Reading.notStarted, 'Not started'),
-            (Reading.finished, 'Finished'),
-          ])
-            FilterChip(
-              label: Text(text),
-              selected: reading == choice,
-              onSelected: (isSelected) => library.setFilter((
-                isDownloaded: isDownloaded,
-                reading: isSelected ? choice : null,
-                isArchived: isArchived,
-              )),
-            ),
-          // It stays after the last one was brought back, so it can be turned off.
-          if (isArchived || library.hasArchived.value)
-            FilterChip(
-              label: const Text('Archived'),
-              selected: isArchived,
-              onSelected: (isSelected) => library.setFilter((
-                isDownloaded: isDownloaded,
-                reading: reading,
-                isArchived: isSelected,
-              )),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Something that takes the whole page.
-class _Whole extends StatelessWidget {
-  const _Whole(this.child);
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) =>
-      SliverFillRemaining(hasScrollBody: false, child: child);
-}
-
 class _Loading extends StatelessWidget {
   const _Loading();
 
@@ -301,58 +231,6 @@ class _Banner extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// The books by their covers. With large text, there is no space for that below a cover,
-/// so it is a list.
-class _Grid extends StatelessWidget {
-  const _Grid(this.store, this.isbns);
-
-  final AppStore store;
-  final List<String> isbns;
-
-  static const _space = 12.0;
-
-  @override
-  Widget build(BuildContext context) {
-    if (textScaleOf(context) > 1.5) {
-      return SliverList.builder(
-        itemCount: isbns.length,
-        itemBuilder: (context, index) => BookRow(
-          store,
-          store.library.book(isbns[index]),
-          key: ValueKey(isbns[index]),
-        ),
-      );
-    }
-    return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: pageMargin),
-      sliver: SliverLayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.crossAxisExtent;
-          // Three on a phone, and larger ones where there is more space.
-          final wanted = width < 600 ? 100.0 : 144.0;
-          final columns = max(2, (width + _space) ~/ (wanted + _space));
-          final size = (width - _space * (columns - 1)) / columns;
-          return SliverGrid.builder(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              crossAxisSpacing: _space,
-              mainAxisSpacing: 16,
-              mainAxisExtent: BookTile.heightOf(context, size),
-            ),
-            itemCount: isbns.length,
-            itemBuilder: (context, index) => BookTile(
-              store,
-              store.library.book(isbns[index]),
-              size: size,
-              key: ValueKey(isbns[index]),
-            ),
-          );
-        },
-      ),
-    );
-  }
 }
 
 /// The books that the listener is likely to want, next to each other.
@@ -385,7 +263,7 @@ class _InProgress extends StatelessWidget {
           children: [
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: pageMargin),
-              child: _Title('In progress'),
+              child: SectionTitle('In progress'),
             ),
             SizedBox(
               height: BookTile.heightOf(context, size),
@@ -409,82 +287,6 @@ class _InProgress extends StatelessWidget {
         ),
       );
     },
-  );
-}
-
-class _Title extends StatelessWidget {
-  const _Title(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(text, style: Theme.of(context).textTheme.titleMediumEmphasized),
-  );
-}
-
-/// What the grid below has, and its order.
-class _Header extends StatelessWidget {
-  const _Header(this.store, this.title);
-
-  final AppStore store;
-  final Widget title;
-
-  static String _describe(LibrarySort sort) => switch (sort) {
-    LibrarySort.newest => 'Newest',
-    LibrarySort.title => 'Title',
-    LibrarySort.author => 'Author',
-    LibrarySort.recentlyPlayed => 'Recently played',
-  };
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(pageMargin, 0, 4, 4),
-    child: ValueListenableBuilder(
-      valueListenable: store.settings,
-      builder: (context, settings, _) => Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          // As wide as there is space, so the button is at the end.
-          const SizedBox(width: double.infinity),
-          title,
-          PopupMenuButton<LibrarySort>(
-            tooltip: 'Sort books',
-            initialValue: settings.sort,
-            onSelected: (sort) =>
-                store.changeSettings(store.settings.value.copyWith(sort: sort)),
-            itemBuilder: (context) => [
-              for (final sort in LibrarySort.values)
-                CheckedPopupMenuItem(
-                  value: sort,
-                  checked: sort == settings.sort,
-                  child: Text(_describe(sort)),
-                ),
-            ],
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: [
-                    const Icon(Icons.sort_rounded, size: 20),
-                    Text(
-                      _describe(settings.sort),
-                      semanticsLabel:
-                          'Sorted by ${_describe(settings.sort).toLowerCase()}',
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
   );
 }
 

@@ -7,6 +7,7 @@ void main() {
   StoredBook book(
     String isbn, {
     List<String> authors = const ['Brandon Sanderson'],
+    List<String> narrators = const [],
     String? series,
     num? number,
   }) => (
@@ -14,7 +15,7 @@ void main() {
     title: isbn,
     subtitle: null,
     authors: authors,
-    narrators: const [],
+    narrators: narrators,
     series: series,
     seriesNumber: number,
     coverUrl: null,
@@ -86,7 +87,27 @@ void main() {
     );
   });
 
+  test('has the books of a narrator in the order of the library', () {
+    expect(
+      show(const GroupId(GroupKind.narrator, 'Kate Reading'), [
+        book('2', series: 'Mistborn', number: 2, narrators: ['Kate Reading']),
+        book('else', authors: ['Kate Reading']),
+        book(
+          '1',
+          series: 'Mistborn',
+          number: 1,
+          narrators: ['A', 'KATE READING'],
+        ),
+      ]),
+      ['null: 2=null, 1=null'],
+    );
+  });
+
   test('can be empty', () {
     expect(show(const GroupId.author('Nobody'), [book('1')]), isEmpty);
+    expect(
+      show(const GroupId(GroupKind.genre, 'Essays'), [book('1')]),
+      isEmpty,
+    );
   });
 }

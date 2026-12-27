@@ -8,7 +8,7 @@ import 'package:libroam/ui/book_row.dart';
 import 'package:libroam/ui/bookmarks_page.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/cover.dart';
-import 'package:libroam/ui/group_page.dart';
+import 'package:libroam/ui/group_chip.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/theme.dart';
@@ -86,9 +86,8 @@ class _BookPageState extends State<BookPage> {
     final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
     final quiet = textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant);
     final facts = [
-      if (details?.narrators case final narrators?) 'Narrated by $narrators',
       ?details?.length,
-      ?details?.publisher,
+      if (details?.year case final year?) 'Published $year',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -114,14 +113,19 @@ class _BookPageState extends State<BookPage> {
         ),
         if (details?.subtitle case final subtitle?)
           Text(subtitle, style: quiet, textAlign: TextAlign.center),
+        const SizedBox(height: 8),
         Wrap(
           alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
           children: [
             for (final author in book.authorNames)
-              TextButton(
-                onPressed: () =>
-                    openGroup(context, widget.store, GroupId.author(author)),
-                child: Text(author, textAlign: TextAlign.center),
+              GroupChip(widget.store, GroupId.author(author)),
+            if (details case BookDetails(:final series?, :final seriesName?))
+              GroupChip(
+                widget.store,
+                GroupId.series(seriesName),
+                label: series,
               ),
           ],
         ),
@@ -131,6 +135,23 @@ class _BookPageState extends State<BookPage> {
           const SizedBox(height: 24),
           for (final fact in facts) Text(fact, style: quiet),
         ],
+        for (final (title, kind, names) in [
+          ('Narrated by', GroupKind.narrator, details?.narrators ?? const []),
+          ('Genres', GroupKind.genre, details?.genres ?? const []),
+          ('Publisher', GroupKind.publisher, [?details?.publisher]),
+        ])
+          if (names.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(title, style: quiet),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final name in names)
+                  GroupChip(widget.store, GroupId(kind, name)),
+              ],
+            ),
+          ],
         if (details?.description case final description?) ...[
           const SizedBox(height: 16),
           Text(description, style: textTheme.bodyLarge),
@@ -199,13 +220,6 @@ class _BookPageState extends State<BookPage> {
           child: Text(status, textAlign: TextAlign.center),
         ),
       const SizedBox(height: 8),
-      if (details case BookDetails(:final series?, :final seriesName?))
-        TextButton.icon(
-          onPressed: () =>
-              openGroup(context, widget.store, GroupId.series(seriesName)),
-          icon: const Icon(Icons.auto_stories_outlined),
-          label: Text(series),
-        ),
       if (chapters.length > 1)
         TextButton.icon(
           onPressed: () => _openChapters(context, book, chapters),

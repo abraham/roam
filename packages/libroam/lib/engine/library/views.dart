@@ -100,7 +100,8 @@ BookDetails bookDetails(
   isbn: isbn,
   chapters: chapterViews(tracks),
   subtitle: details.subtitle,
-  narrators: details.narrators.isEmpty ? null : details.narrators.join(', '),
+  narrators: details.narrators,
+  genres: details.genres,
   series: switch ((details.series, details.seriesNumber)) {
     (null, _) => null,
     (final series?, null) => series,
@@ -111,11 +112,8 @@ BookDetails bookDetails(
     final duration? => formatLength(duration),
     null => null,
   },
-  publisher: switch ((details.publisher, details.publishedAt?.year)) {
-    (null, null) => null,
-    (final publisher?, final year?) => '$publisher, $year',
-    (final publisher, final year) => publisher ?? '$year',
-  },
+  publisher: details.publisher,
+  year: details.publishedAt?.year,
   description: switch (plainText(details.description ?? '')) {
     '' => null,
     final text => text,

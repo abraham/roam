@@ -39,6 +39,9 @@ final class LibraryStore {
   final _groups = <GroupId, ValueNotifier<GroupView?>>{};
   final _books = <String, ValueNotifier<BookView>>{};
   final _details = <String, ValueNotifier<BookDetails?>>{};
+
+  /// The book whose details were asked for last.
+  String? _detailed;
   final _downloads = ValueNotifier<DownloadsLoaded?>(null);
   final _lastPlayed = ValueNotifier<String?>(null);
   final _inProgress = ValueNotifier<List<String>>(const []);
@@ -99,9 +102,13 @@ final class LibraryStore {
     if (!listEquals(_shown.value, shown)) _shown.value = shown;
   }
 
-  bool _isShown(BookView book) {
-    final (:isDownloaded, :reading, :isArchived) = _filter.value;
-    return book.isArchived == isArchived &&
+  bool _isShown(BookView book) =>
+      book.isArchived == _filter.value.isArchived && fits(_filter.value, book);
+
+  /// Whether [filter] lets a book through where the archived ones are among the others.
+  static bool fits(LibraryFilter filter, BookView book) {
+    final (:isDownloaded, :reading, :isArchived) = filter;
+    return (!isArchived || book.isArchived) &&
         (!isDownloaded || book.download is Downloaded) &&
         (reading == null || book.reading == reading);
   }
@@ -150,6 +157,7 @@ final class LibraryStore {
 
   /// Asks for what the page of a book shows. Null until it is there.
   ValueListenable<BookDetails?> details(String isbn) {
+    _detailed = isbn;
     _send(OpenBook(isbn));
     return _details.putIfAbsent(isbn, () => ValueNotifier(null));
   }
@@ -157,7 +165,7 @@ final class LibraryStore {
   void showDetails(BookOpened event) =>
       _details[event.details.isbn]?.value = event.details;
 
-  /// Asks for the books of an author or a series. Null until they are there.
+  /// Asks for the books of an author, for example. Null until they are there.
   ValueListenable<GroupView?> openGroup(GroupId group) {
     _send(OpenGroup(group));
     return _groups.putIfAbsent(group, () => ValueNotifier(null));
@@ -249,6 +257,10 @@ final class LibraryStore {
       RefreshEnded(:final problem?) => Failure(problem),
       _ => const Success(null),
     };
+    // Libro.fm can have said something else about it.
+    if (_detailed case final isbn? when event.problem == null) {
+      _send(OpenBook(isbn));
+    }
   }
 
   void fail(EngineFailed event) {
