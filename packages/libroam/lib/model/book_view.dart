@@ -98,23 +98,26 @@ final class BookProgress {
 }
 
 /// What the page of a book shows in addition to its [BookView]. Everything that
-/// isn't known is null.
+/// isn't known is null or empty.
 final class BookDetails {
   const BookDetails({
     required this.isbn,
     this.subtitle,
-    this.narrators,
+    this.narrators = const [],
+    this.genres = const [],
     this.series,
     this.seriesName,
     this.length,
     this.publisher,
+    this.year,
     this.description,
     this.chapters = const [],
   });
 
   final String isbn;
   final String? subtitle;
-  final String? narrators;
+  final List<String> narrators;
+  final List<String> genres;
 
   /// Such as `Mistborn, book 1`.
   final String? series;
@@ -125,8 +128,10 @@ final class BookDetails {
   /// Such as `10 h 31 min`.
   final String? length;
 
-  /// Such as `Macmillan Audio, 2008`.
   final String? publisher;
+
+  /// When it was published.
+  final int? year;
 
   /// Without markup. Paragraphs are separated by empty lines.
   final String? description;

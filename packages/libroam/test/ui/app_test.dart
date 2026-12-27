@@ -24,6 +24,7 @@ import 'package:libroam/ui/book_row.dart';
 import 'package:libroam/ui/book_tile.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/continue_card.dart';
+import 'package:libroam/ui/group_page.dart';
 import 'package:libroam/ui/library_page.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/stores/library_store.dart';
@@ -1134,6 +1135,84 @@ void main() {
       expect(store.library.search('a'), isEmpty);
     });
 
+    testWidgets('leads from what a book is like to the others like it', (
+      tester,
+    ) async {
+      showBooks([...library(), one('5', isArchived: true)]);
+      await pumpApp(tester);
+      await tester.tap(tile('Title 1'));
+      await tester.pumpAndSettle();
+      store.handle(
+        const BookOpened(
+          BookDetails(
+            isbn: '1',
+            narrators: ['A Narrator', 'Another'],
+            genres: ['Essays'],
+            publisher: 'A Publisher',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final (kind, name) in const [
+        (GroupKind.narrator, 'Another'),
+        (GroupKind.genre, 'Essays'),
+        (GroupKind.publisher, 'A Publisher'),
+      ]) {
+        await tester.ensureVisible(find.text(name));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+        expect((sent.last as OpenGroup).group, GroupId(kind, name));
+        // Back to the book.
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.text('A Narrator'));
+      await tester.pump();
+      store.handle(
+        const GroupOpened(
+          GroupId(GroupKind.narrator, 'A Narrator'),
+          GroupView([
+            GroupSection([GroupEntry('1'), GroupEntry('2'), GroupEntry('5')]),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('3 books read by this narrator'), findsOne);
+      expect(shown(tester), {'1', '2', '5'});
+      Future<void> tapFilter(String filter) async {
+        final chip = find.widgetWithText(FilterChip, filter);
+        await tester.ensureVisible(chip);
+        await tester.pumpAndSettle();
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+
+      await tapFilter('Finished');
+      expect(shown(tester), {'2'});
+      expect(find.text('1 book'), findsOne);
+      store.handle(BookChanged(one('2', progress: started)));
+      await tester.pumpAndSettle();
+      expect(shown(tester), isEmpty);
+      await tester.tap(find.text('Show all books'));
+      await tester.pumpAndSettle();
+      await tapFilter('Archived');
+      expect(shown(tester), {'5'});
+      await tester.tap(find.byTooltip('Sort books'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Title'));
+      expect((sent.last as ChangeSettings).settings.sort, LibrarySort.title);
+      await tester.pumpAndSettle();
+
+      // The library keeps its own filter.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(shown(tester), {'1', '2', '3', '4'});
+    });
+
     testWidgets('leads from a book to its author and series', (tester) async {
       showBooks(library());
       await pumpApp(tester);
@@ -1168,10 +1247,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(shown(tester), {'1', '2', '4'});
       expect(find.text('Other books'), findsOne);
-      expect(find.text('Not started'), findsOne);
+      expect(find.text('Book 2, An Author'), findsOne);
       expect(
         find.text(
-          '3 books in your library: 1 finished, 1 in progress, 1 not started',
+          'You have 3 books by this author: 1 finished, 1 in progress, '
+          '1 not started',
         ),
         findsOne,
       );
@@ -1197,8 +1277,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Book 2'), findsOne);
-      expect(find.text('1 book in your library: 1 finished'), findsOne);
+      expect(find.text('Book 2, An Author'), findsOne);
+      expect(find.text('You have 1 book in this series: 1 finished'), findsOne);
+      // It has an order of its own.
+      expect(find.byTooltip('Sort books'), findsNothing);
 
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -1398,12 +1480,18 @@ void main() {
 
       store.handle(
         const BookOpened(
-          BookDetails(isbn: '1', narrators: 'A Narrator', description: 'Good'),
+          BookDetails(isbn: '1', narrators: ['A Narrator'], year: 2015),
         ),
       );
       await tester.pump();
-      expect(find.text('Narrated by A Narrator'), findsOne);
-      expect(find.text('Good'), findsOne);
+      expect(find.text('Narrated by'), findsOne);
+      expect(find.text('A Narrator'), findsOne);
+      expect(find.text('Genres'), findsNothing);
+      expect(find.text('Published 2015'), findsOne);
+      // Libro.fm can say something else, such as the genres after an update of the app.
+      final before = sent.whereType<OpenBook>().length;
+      store.handle(const RefreshEnded(null));
+      expect(sent.whereType<OpenBook>(), hasLength(before + 1));
       await tester.tap(find.text('Download'));
       expect(sent.last, isA<DownloadBook>());
     });
@@ -2122,7 +2210,10 @@ void main() {
             BookDetails(
               isbn: '1',
               subtitle: 'A Subtitle',
-              narrators: 'A Narrator',
+              narrators: ['A Narrator', 'Another One with a Long Name'],
+              genres: ['Fiction', 'Mystery & Thriller'],
+              publisher: 'A Publisher',
+              year: 2015,
               series: 'A Series, book 1',
               seriesName: 'A Series',
               description: 'Good.\n\nVery.',
@@ -2307,6 +2398,28 @@ void main() {
               GroupSection([
                 GroupEntry('1', number: 'Book 1'),
               ], series: 'A Series with a Long Name'),
+            ]),
+          ),
+        );
+      },
+      'a genre with an archived book': (tester) async {
+        showBooks([
+          const BookView(
+            isbn: '1',
+            title: 'A Book',
+            authors: 'An Author',
+            isArchived: true,
+          ),
+          const BookView(isbn: '2', title: 'Another', authors: 'An Author'),
+        ]);
+        await tester.pump();
+        const group = GroupId(GroupKind.genre, 'Mystery & Thriller');
+        openGroup(tester.element(find.byType(LibraryPage)), store, group);
+        store.handle(
+          const GroupOpened(
+            group,
+            GroupView([
+              GroupSection([GroupEntry('1'), GroupEntry('2')]),
             ]),
           ),
         );

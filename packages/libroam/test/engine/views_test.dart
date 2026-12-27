@@ -102,19 +102,15 @@ void main() {
     expect(progress(Duration.zero, inFile: const Duration(hours: 1)), isNull);
   });
 
-  BookDetails details({
-    String? series,
-    num? number,
-    String? publisher,
-    DateTime? publishedAt,
-  }) => bookDetails('1', (
+  BookDetails details({String? series, num? number}) => bookDetails('1', (
     subtitle: null,
     narrators: const [],
+    genres: const [],
     series: series,
     seriesNumber: number,
     duration: null,
-    publisher: publisher,
-    publishedAt: publishedAt,
+    publisher: null,
+    publishedAt: null,
     description: null,
   ), const []);
 
@@ -123,10 +119,6 @@ void main() {
     expect(details(series: 'S', number: 2.5).series, 'S, book 2.5');
     expect(details(series: 'S').series, 'S');
     expect(details(number: 2).series, isNull);
-    final year = DateTime.utc(2020);
-    expect(details(publisher: 'P', publishedAt: year).publisher, 'P, 2020');
-    expect(details(publishedAt: year).publisher, '2020');
-    expect(details().narrators, isNull);
     expect(details().description, isNull);
   });
 

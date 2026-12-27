@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/group_view.dart';
-import 'package:libroam/ui/book_row.dart';
+import 'package:libroam/ui/book_grid.dart';
 import 'package:libroam/ui/player_bar.dart';
+import 'package:libroam/ui/search_page.dart';
 import 'package:libroam/ui/stores/app_store.dart';
+import 'package:libroam/ui/stores/library_store.dart';
 import 'package:libroam/ui/theme.dart';
 import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,7 +15,8 @@ void openGroup(BuildContext context, AppStore store, GroupId group) =>
       MaterialPageRoute<void>(builder: (context) => GroupPage(store, group)),
     );
 
-/// The books of an author or a series that the listener has.
+/// The library with only the books of a group, such as an author. It has the archived
+/// ones too, since a series would look incomplete otherwise.
 class GroupPage extends StatefulWidget {
   const GroupPage(this.store, this.group, {super.key});
 
@@ -25,6 +29,9 @@ class GroupPage extends StatefulWidget {
 
 class _GroupPageState extends State<GroupPage> {
   late final _view = widget.store.library.openGroup(widget.group);
+  var _filter = LibraryStore.everything;
+
+  void _setFilter(LibraryFilter filter) => setState(() => _filter = filter);
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -33,29 +40,97 @@ class _GroupPageState extends State<GroupPage> {
       bottom: false,
       child: ValueListenableBuilder(
         valueListenable: _view,
-        builder: (context, view, _) => CustomScrollView(
-          slivers: [
-            SliverAppBar.medium(title: Text(widget.group.name)),
-            // Without a view, this takes a moment that isn't worth showing.
-            if (view != null) ...[
-              SliverToBoxAdapter(child: _Summary(widget.store, view)),
-              for (final section in view.sections) ...[
-                if (_header(context, view, section) case final header?)
-                  SliverToBoxAdapter(child: header),
-                _books(section),
+        builder: (context, view, _) {
+          final library = widget.store.library;
+          // One can have been removed from the library a moment ago.
+          final books = {
+            for (final section in view?.sections ?? const <GroupSection>[])
+              for (final GroupEntry(:isbn) in section.entries)
+                isbn: ?library.find(isbn),
+          };
+          return ListenableBuilder(
+            listenable: Listenable.merge(books.values),
+            builder: (context, _) => CustomScrollView(
+              slivers: [
+                SliverAppBar.medium(title: Text(widget.group.name)),
+                // Without a view, this takes a moment that isn't worth showing.
+                if (view != null) ..._content(context, view, books),
+                SliverPadding(
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.paddingOf(context).bottom + 16,
+                  ),
+                ),
               ],
-            ],
-            SliverPadding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.paddingOf(context).bottom + 16,
-              ),
             ),
-          ],
-        ),
+          );
+        },
       ),
     ),
     bottomNavigationBar: PlayerBar(widget.store),
   );
+
+  List<Widget> _content(
+    BuildContext context,
+    GroupView view,
+    Map<String, ValueListenable<BookView>> books,
+  ) {
+    final all = [for (final book in books.values) book.value];
+    final isFiltered = _filter != LibraryStore.everything;
+    final sections = [
+      for (final section in view.sections)
+        (
+          section: section,
+          isbns: [
+            for (final GroupEntry(:isbn) in section.entries)
+              if (books[isbn]?.value case final book?
+                  when LibraryStore.fits(_filter, book))
+                isbn,
+          ],
+        ),
+    ].where((shown) => shown.isbns.isNotEmpty).toList();
+    final count = sections.fold(0, (sum, shown) => sum + shown.isbns.length);
+    // A series is always in its own order.
+    final canBeSorted =
+        widget.group.kind != GroupKind.series &&
+        view.sections.every((section) => section.series == null);
+    return [
+      SliverToBoxAdapter(child: _Summary(widget.group.kind, all)),
+      SliverToBoxAdapter(
+        child: BookFilters(
+          _filter,
+          hasArchived: all.any((book) => book.isArchived),
+          onChanged: _setFilter,
+        ),
+      ),
+      if (canBeSorted && all.isNotEmpty)
+        SliverToBoxAdapter(
+          child: BookGridHeader(
+            widget.store,
+            isFiltered ? BookCount(count) : const SectionTitle('All books'),
+          ),
+        )
+      else if (isFiltered)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
+          sliver: SliverToBoxAdapter(child: BookCount(count)),
+        ),
+      if (isFiltered && sections.isEmpty)
+        NoSuchBooks(onShowAll: () => _setFilter(LibraryStore.everything)),
+      for (final (:section, :isbns) in sections) ...[
+        if (_header(context, view, section) case final header?)
+          SliverToBoxAdapter(child: header),
+        BookGrid(
+          widget.store,
+          isbns,
+          numbers: {
+            for (final GroupEntry(:isbn, :number) in section.entries)
+              isbn: ?number,
+          },
+          saysNotStarted: true,
+        ),
+      ],
+    ];
+  }
 
   /// Leads to the series. One author can have only some of its books.
   Widget? _header(BuildContext context, GroupView view, GroupSection section) {
@@ -65,87 +140,55 @@ class _GroupPageState extends State<GroupPage> {
       return view.sections.length == 1
           ? null
           : const Padding(
-              padding: EdgeInsets.fromLTRB(pageMargin, 16, pageMargin, 4),
-              child: _Title('Other books'),
+              padding: EdgeInsets.fromLTRB(pageMargin, 16, pageMargin, 12),
+              child: SectionTitle('Other books'),
             );
     }
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: ListTile(
-        title: _Title(series),
+        title: SectionTitle(series),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: () => openGroup(context, widget.store, GroupId.series(series)),
       ),
     );
   }
-
-  Widget _books(GroupSection section) => SliverList.builder(
-    itemCount: section.entries.length,
-    itemBuilder: (context, index) {
-      final GroupEntry(:isbn, :number) = section.entries[index];
-      final book = widget.store.library.find(isbn);
-      return book == null
-          ? const SizedBox.shrink()
-          : BookRow(
-              widget.store,
-              book,
-              number: number,
-              saysNotStarted: true,
-              key: ValueKey(isbn),
-            );
-    },
-  );
 }
 
-class _Title extends StatelessWidget {
-  const _Title(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(text, style: Theme.of(context).textTheme.titleMediumEmphasized),
-  );
-}
-
-/// How many books there are, and how many of them were heard.
+/// How many books there are, and how many of them were heard. Also says what the title
+/// is, since a name can be of an author and a narrator.
 class _Summary extends StatelessWidget {
-  const _Summary(this.store, this.view);
+  const _Summary(this.kind, this.books);
 
-  final AppStore store;
-  final GroupView view;
+  final GroupKind kind;
+  final List<BookView> books;
 
   @override
   Widget build(BuildContext context) {
-    final books = [
-      for (final section in view.sections)
-        for (final entry in section.entries) ?store.library.find(entry.isbn),
-    ];
-    return ListenableBuilder(
-      listenable: Listenable.merge(books),
-      builder: (context, _) {
-        int count(Reading reading) =>
-            books.where((book) => book.value.reading == reading).length;
-        final parts = [
-          for (final (reading, text) in const [
-            (Reading.finished, 'finished'),
-            (Reading.inProgress, 'in progress'),
-            (Reading.notStarted, 'not started'),
-          ])
-            if (count(reading) case final count when count > 0) '$count $text',
-        ];
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 8),
-          child: Text(
-            '${formatCount(books.length, 'book')} in your library: '
-            '${parts.join(', ')}',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        );
-      },
+    int count(Reading reading) =>
+        books.where((book) => book.reading == reading).length;
+    final parts = [
+      for (final (reading, text) in const [
+        (Reading.finished, 'finished'),
+        (Reading.inProgress, 'in progress'),
+        (Reading.notStarted, 'not started'),
+      ])
+        if (count(reading) case final count when count > 0) '$count $text',
+    ].join(', ');
+    final group = switch (kind) {
+      GroupKind.author => 'by this author',
+      GroupKind.narrator => 'read by this narrator',
+      GroupKind.series => 'in this series',
+      GroupKind.genre => 'in this genre',
+      GroupKind.publisher => 'from this publisher',
+    };
+    final start = 'You have ${formatCount(books.length, 'book')} $group';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
+      child: Text(
+        parts.isEmpty ? '$start.' : '$start: $parts',
+        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
     );
   }
 }

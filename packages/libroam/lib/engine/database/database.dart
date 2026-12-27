@@ -39,6 +39,7 @@ typedef StoredBook = ({
 typedef StoredDetails = ({
   String? subtitle,
   List<String> narrators,
+  List<String> genres,
   String? series,
   num? seriesNumber,
   Duration? duration,
@@ -315,6 +316,15 @@ final class AppDatabase {
     -- What the listener chose since Libro.fm heard about it, or null.
     ALTER TABLE positions ADD COLUMN wants_hidden INTEGER;
     ''',
+    '''
+    -- Empty until the next refresh.
+    CREATE TABLE book_genres (
+      isbn TEXT NOT NULL REFERENCES books,
+      place INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      PRIMARY KEY (isbn, place)
+    ) STRICT, WITHOUT ROWID;
+    ''',
   ];
 
   final Database _db;
@@ -387,6 +397,7 @@ final class AppDatabase {
       'downloads',
       'book_authors',
       'book_narrators',
+      'book_genres',
       'books',
       'covers',
       'refreshes',
@@ -431,6 +442,17 @@ final class AppDatabase {
         ),
     ];
   }
+
+  /// By ISBN.
+  Map<String, List<String>> readGenres() => _allNames('book_genres');
+
+  /// By ISBN, each with one name.
+  Map<String, List<String>> readPublishers() => {
+    for (final row in _db.select(
+      'SELECT isbn, publisher FROM books WHERE publisher IS NOT NULL',
+    ))
+      row['isbn'] as String: [row['publisher'] as String],
+  };
 
   /// By ISBN.
   Map<String, List<String>> _allNames(String table) {
@@ -539,6 +561,7 @@ final class AppDatabase {
     return (
       subtitle: row['subtitle'] as String?,
       narrators: _names('book_narrators', isbn),
+      genres: _names('book_genres', isbn),
       series: row['series'] as String?,
       seriesNumber: row['series_number'] as num?,
       duration: _duration(row['duration_ms']),
@@ -577,6 +600,7 @@ final class AppDatabase {
     final insertNarrator = _db.prepare(
       'INSERT INTO book_narrators VALUES (?, ?, ?)',
     );
+    final insertGenre = _db.prepare('INSERT INTO book_genres VALUES (?, ?, ?)');
     try {
       for (final (place, book) in books.indexed) {
         final cover = book.coverUrl;
@@ -597,7 +621,11 @@ final class AppDatabase {
         ]);
       }
       // The others keep their names, since they can still be downloaded.
-      for (final table in const ['book_authors', 'book_narrators']) {
+      for (final table in const [
+        'book_authors',
+        'book_narrators',
+        'book_genres',
+      ]) {
         _db.execute(
           'DELETE FROM $table '
           'WHERE isbn IN (SELECT isbn FROM books WHERE is_owned = 1)',
@@ -610,11 +638,15 @@ final class AppDatabase {
         for (final (place, name) in book.narrators.indexed) {
           insertNarrator.execute([book.isbn, place, name]);
         }
+        for (final (place, name) in book.genres.indexed) {
+          insertGenre.execute([book.isbn, place, name]);
+        }
       }
     } finally {
       insertBook.close();
       insertAuthor.close();
       insertNarrator.close();
+      insertGenre.close();
     }
     _db.execute('INSERT OR REPLACE INTO refreshes VALUES (1, ?, NULL, NULL)', [
       time.millisecondsSinceEpoch,

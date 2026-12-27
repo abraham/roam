@@ -213,6 +213,8 @@ again.
   normalized name under local IDs that V2 can link to an external source. Handle
   missing or ambiguous metadata without inventing entries, and do not imply that
   a series is complete.
+- Show the narrators, genres, and publisher of a book too. Each leads to the owned books
+  that have the same.
 - Indicate stale data, offline status, pending work, and recoverable errors
   without blocking access to cached books.
 
