@@ -1,6 +1,8 @@
 import 'dart:math';
 
+import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/playback.dart';
+import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/position_builder.dart';
@@ -66,7 +68,9 @@ class _PlayerPageState extends State<PlayerPage> {
                               ),
                             const SizedBox(height: 32),
                             ..._text(context, state, book?.authors ?? ''),
-                            const SizedBox(height: 24),
+                            if (_store.playback.chapters.length > 1)
+                              _chapter(context, state, _dragged ?? position),
+                            const SizedBox(height: 16),
                             _seekBar(context, state, _dragged ?? position),
                             const SizedBox(height: 16),
                             _buttons(state),
@@ -87,7 +91,7 @@ class _PlayerPageState extends State<PlayerPage> {
   /// Leaves space for the controls, also when the phone is held sideways.
   static double _coverSize(BuildContext context) {
     final Size(:width, :height) = MediaQuery.sizeOf(context);
-    return min(width - 48, height * 0.42).clamp(0, 360);
+    return min(width - 48, height * 0.38).clamp(0, 360);
   }
 
   List<Widget> _text(
@@ -124,6 +128,52 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
         ),
     ];
+  }
+
+  /// The chapter that plays, between buttons for the ones next to it.
+  Widget _chapter(
+    BuildContext context,
+    PlaybackState state,
+    Duration position,
+  ) {
+    final chapters = _store.playback.chapters;
+    final index = chapterAt(chapters, position) ?? 0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.skip_previous_rounded),
+            tooltip: 'Previous chapter',
+            onPressed: _store.previousChapter,
+          ),
+          Expanded(
+            child: Tooltip(
+              message: 'All chapters',
+              child: TextButton(
+                onPressed: () => openChapters(
+                  context,
+                  chapters,
+                  current: index,
+                  onChosen: (start) => _store.playFrom(state.isbn, start),
+                ),
+                child: Text(
+                  chapters[index].title,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.skip_next_rounded),
+            tooltip: 'Next chapter',
+            onPressed: index + 1 < chapters.length ? _store.nextChapter : null,
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _seekBar(

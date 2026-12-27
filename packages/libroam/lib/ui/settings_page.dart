@@ -2,6 +2,7 @@ import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/confirm.dart';
+import 'package:libroam/ui/downloads_page.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/time.dart';
 import 'package:material_ui/material_ui.dart';
@@ -56,6 +57,12 @@ class SettingsPage extends StatelessWidget {
         account.isSignedIn ? 'Signed in to Libro.fm' : 'Signed out',
       ),
     ),
+    ListTile(
+      leading: const Icon(Icons.download_outlined),
+      title: const Text('Downloads'),
+      subtitle: const Text('See how much space they take.'),
+      onTap: () => openDownloads(context, store),
+    ),
     if (account.isSignedIn) ...[
       _update(),
       ListTile(
@@ -100,13 +107,14 @@ class SettingsPage extends StatelessWidget {
 
   Future<void> _removeAccount(BuildContext context) async {
     final navigator = Navigator.of(context);
+    final unsynced = await store.countUnsynced();
+    if (!context.mounted) return;
     final isSure = await confirm(
       context,
       title: 'Remove account?',
       text:
           'This deletes your library, downloads, and listening progress from '
-          "this device. LibroAM doesn't save progress to Libro.fm yet, so your "
-          'place in books you listened to here will be lost.\n\n'
+          'this device. ${_describeLoss(unsynced)}\n\n'
           'Your books stay in your Libro.fm account.',
       action: 'Remove',
     );
@@ -115,6 +123,18 @@ class SettingsPage extends StatelessWidget {
     navigator.popUntil((route) => route.isFirst);
   }
 }
+
+/// What isn't in Libro.fm yet, and would be gone.
+String _describeLoss(int? unsynced) => switch (unsynced) {
+  0 => 'Your place in every book is saved in Libro.fm.',
+  1 =>
+    "Your place in 1 book isn't saved in Libro.fm yet, and will be lost. "
+        'Update your library first to keep it.',
+  final count? =>
+    "Your place in $count books isn't saved in Libro.fm yet, and will be "
+        'lost. Update your library first to keep them.',
+  null => "Listening progress that isn't saved in Libro.fm yet will be lost.",
+};
 
 class _Header extends StatelessWidget {
   const _Header(this.text);

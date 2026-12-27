@@ -4,7 +4,9 @@ import 'package:libroam/engine/accounts/accounts.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/library/views.dart';
 import 'package:libroam/engine/report.dart';
+import 'package:libroam/engine/sync/sync.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:librofm/librofm.dart';
@@ -16,6 +18,7 @@ final class Library {
     this._emit, {
     required this._database,
     required this._accounts,
+    required this._sync,
     required this._percentOf,
   });
 
@@ -25,6 +28,7 @@ final class Library {
   final void Function(EngineEvent) _emit;
   final AppDatabase _database;
   final Accounts _accounts;
+  final PositionSync _sync;
 
   /// How much of a book is downloaded, if it is being downloaded now.
   final int? Function(String isbn) _percentOf;
@@ -65,9 +69,12 @@ final class Library {
 
   void openBook(String isbn) {
     if (_database.readDetails(isbn) case final details?) {
-      _emit(BookOpened(bookDetails(isbn, details)));
+      _emit(BookOpened(bookDetails(isbn, details, _database.readTracks(isbn))));
     }
   }
+
+  List<ChapterView> chaptersOf(String isbn) =>
+      chapterViews(_database.readTracks(isbn));
 
   /// Does nothing without an account, or while it is refreshing already.
   Future<void> refresh({bool onlyIfStale = false}) async {
@@ -107,36 +114,22 @@ final class Library {
   }
 
   Future<LoadProblem?> _refresh() async {
-    final client = await _accounts.client();
-    if (client == null) return LoadProblem.signedOut;
-    final List<Book> books;
-    _cancelToken = CancelToken();
-    try {
-      books = await client.library(cancelToken: _cancelToken);
-    } on LibroFmCancelledException {
-      return LoadProblem.signedOut;
-    } on LibroFmUnauthorizedException {
-      await _accounts.reject(client);
-      return LoadProblem.signedOut;
-    } on LibroFmNetworkException {
-      return LoadProblem.unreachable;
-    } on LibroFmBlockedException {
-      return LoadProblem.refused;
-    } on LibroFmException {
-      return LoadProblem.failed;
-    }
-    // The listener can have signed out in the meantime.
-    if (!_accounts.isCurrent(client)) return LoadProblem.signedOut;
-
-    final before = _views();
-    _database.writeLibrary(books, DateTime.now());
-    final after = _database.readBooks();
-    if (!const ListEquality<BookView>().equals(before, [
-      for (final book in after) _view(book),
-    ])) {
-      _send(after);
-    }
-    return null;
+    final cancelToken = _cancelToken = CancelToken();
+    final problem = await _accounts.ask((client) async {
+      final books = await client.library(cancelToken: cancelToken);
+      // The listener can have signed out in the meantime.
+      if (!_accounts.isCurrent(client)) throw const LibroFmCancelledException();
+      final before = _views();
+      _database.writeLibrary(books, DateTime.now());
+      _sync.reconcile({for (final Book(:isbn, :state) in books) isbn: ?state});
+      final after = _database.readBooks();
+      if (!const ListEquality<BookView>().equals(before, [
+        for (final book in after) _view(book),
+      ])) {
+        _send(after);
+      }
+    });
+    return problem ?? await _sync.push();
   }
 
   List<BookView> _views() => [
@@ -147,6 +140,8 @@ final class Library {
       bookView(book, percent: _percentOf(book.isbn));
 
   /// The downloaded book that was played last, unless it is finished.
+  String? get lastPlayed => _lastPlayed(_database.readBooks());
+
   static String? _lastPlayed(List<StoredBook> books) {
     final started = [
       for (final book in books)

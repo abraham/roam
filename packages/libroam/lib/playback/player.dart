@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:libroam/model/playback.dart';
@@ -7,8 +8,12 @@ import 'package:libroam/model/playback.dart';
 abstract interface class Player {
   /// Has to be called first. [onState] gets what is playing already, every
   /// change, and the position every few seconds. Null means that there is no book
-  /// anymore.
-  void attach(void Function(PlaybackState?) onState);
+  /// anymore. [findLastPlayed] is called when Android wants to continue the last
+  /// book, such as for a headset while the app isn't running.
+  void attach(
+    void Function(PlaybackState?) onState, {
+    required Future<PlaybackItem?> Function() findLastPlayed,
+  });
 
   void play(PlaybackItem item);
   void resume();
@@ -24,23 +29,37 @@ final class AndroidPlayer implements Player {
   static const _channel = MethodChannel('dev.abraham.libroam/player');
 
   @override
-  void attach(void Function(PlaybackState?) onState) {
+  void attach(
+    void Function(PlaybackState?) onState, {
+    required Future<PlaybackItem?> Function() findLastPlayed,
+  }) {
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'state') onState(_state(call.arguments));
+      switch (call.method) {
+        case 'state':
+          onState(_state(call.arguments));
+        case 'lastPlayed':
+          final item = await findLastPlayed();
+          return item == null ? null : _arguments(item);
+      }
     });
     unawaited(_channel.invokeMethod<void>('attach'));
   }
 
   @override
-  void play(PlaybackItem item) => unawaited(
-    _channel.invokeMethod<void>('play', {
-      'isbn': item.isbn,
-      'title': item.title,
-      'authors': item.authors,
-      'path': item.path,
-      'startMs': item.start.inMilliseconds,
-    }),
-  );
+  void play(PlaybackItem item) =>
+      unawaited(_channel.invokeMethod<void>('play', _arguments(item)));
+
+  static Map<String, Object?> _arguments(PlaybackItem item) => {
+    'isbn': item.isbn,
+    'title': item.title,
+    'authors': item.authors,
+    'path': item.path,
+    'coverPath': item.coverPath,
+    'startMs': item.start.inMilliseconds,
+    'chapterStartsMs': Int64List.fromList([
+      for (final chapter in item.chapters) chapter.start.inMilliseconds,
+    ]),
+  };
 
   @override
   void resume() => unawaited(_channel.invokeMethod<void>('resume'));

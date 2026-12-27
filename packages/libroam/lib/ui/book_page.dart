@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/book_row.dart';
-import 'package:libroam/ui/confirm.dart';
+import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/stores/app_store.dart';
@@ -112,7 +113,7 @@ class _BookPageState extends State<BookPage> {
             ),
           ),
         const SizedBox(height: 24),
-        ..._actions(context, book),
+        ..._actions(context, book, details?.chapters ?? const []),
         if (facts.isNotEmpty) ...[
           const SizedBox(height: 24),
           for (final fact in facts) Text(fact, style: quiet),
@@ -125,7 +126,11 @@ class _BookPageState extends State<BookPage> {
     );
   }
 
-  List<Widget> _actions(BuildContext context, BookView book) {
+  List<Widget> _actions(
+    BuildContext context,
+    BookView book,
+    List<ChapterView> chapters,
+  ) {
     final BookView(:isbn, :download, :progress) = book;
     final status = describeDownload(download) ?? progress?.text;
     final hasStarted = progress != null && !progress.isFinished;
@@ -166,37 +171,56 @@ class _BookPageState extends State<BookPage> {
             ),
           ),
         )
-      else if (hasStarted)
+      else if (progress case BookProgress(:final percent?) when hasStarted)
         Padding(
           padding: const EdgeInsets.only(top: 10),
-          child: ListeningProgress(progress),
+          child: ListeningProgress(percent),
         ),
       if (status != null)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(status, textAlign: TextAlign.center),
         ),
+      const SizedBox(height: 8),
+      if (chapters.length > 1)
+        TextButton.icon(
+          onPressed: () => _openChapters(context, book, chapters),
+          icon: const Icon(Icons.list_rounded),
+          label: Text('${chapters.length} chapters'),
+        ),
+      TextButton(
+        onPressed: () => widget.store.library.setFinished(
+          isbn,
+          isFinished: !(progress?.isFinished ?? false),
+        ),
+        child: Text(
+          progress?.isFinished ?? false
+              ? 'Mark as not finished'
+              : 'Mark as finished',
+        ),
+      ),
       if (download is Downloaded)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: TextButton(
-            onPressed: () => _removeDownload(context, isbn),
-            child: const Text('Remove download'),
-          ),
+        TextButton(
+          onPressed: () => confirmRemoveDownload(context, widget.store, isbn),
+          child: const Text('Remove download'),
         ),
     ];
   }
 
-  Future<void> _removeDownload(BuildContext context, String isbn) async {
-    final isSure = await confirm(
+  void _openChapters(
+    BuildContext context,
+    BookView book,
+    List<ChapterView> chapters,
+  ) {
+    final state = widget.store.playback.state.value;
+    openChapters(
       context,
-      title: 'Remove download?',
-      text:
-          'The book and your place in it stay. To listen again, you have to '
-          'download it again.',
-      action: 'Remove',
+      chapters,
+      current: state?.isbn == book.isbn
+          ? chapterAt(chapters, state!.positionAt(DateTime.now()))
+          : null,
+      onChosen: (start) => widget.store.playFrom(book.isbn, start),
     );
-    if (isSure) widget.store.removeDownload(isbn);
   }
 }
 

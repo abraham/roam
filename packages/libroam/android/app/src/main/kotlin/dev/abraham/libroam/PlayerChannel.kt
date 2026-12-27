@@ -3,6 +3,7 @@ package dev.abraham.libroam
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -14,6 +15,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import io.flutter.plugin.common.BinaryMessenger
@@ -33,6 +35,10 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
 
     /** Null until something is played, since connecting starts the service. */
     private var connection: ListenableFuture<MediaController>? = null
+
+    /** Before that, Dart would miss what it is asked. */
+    private var isAttached = false
+    private val waiting = mutableListOf<() -> Unit>()
 
     /** Where a book was started, until its duration is known. */
     private var unverifiedStart: Long? = null
@@ -55,7 +61,11 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
         result: MethodChannel.Result,
     ) {
         when (call.method) {
-            "attach" -> sendState()
+            "attach" -> {
+                isAttached = true
+                sendState()
+                waiting.toList().also { waiting.clear() }.forEach { it() }
+            }
             "play" -> play(call)
             "resume" -> withController(Util::handlePlayButtonAction)
             "pause" -> withController(Player::pause)
@@ -71,20 +81,8 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     }
 
     private fun play(call: MethodCall) {
-        val uri = Uri.fromFile(File(call.argument<String>("path")!!))
-        val item =
-            MediaItem.Builder()
-                .setMediaId(call.argument<String>("isbn")!!)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(call.argument<String>("title"))
-                        .setArtist(call.argument<String>("authors"))
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
-                        .build(),
-                ).setRequestMetadata(
-                    MediaItem.RequestMetadata.Builder().setMediaUri(uri).build(),
-                ).build()
-        val start = call.argument<Number>("startMs")!!.toLong()
+        val item = item(call.arguments as Map<*, *>)
+        val start = start(call.arguments as Map<*, *>)
         withController {
             // The last chance to save where the listener was in the other book.
             sendState()
@@ -93,6 +91,66 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
             it.prepare()
             it.play()
         }
+    }
+
+    /**
+     * Asks Dart what was played last, and calls [onDone] with it, or null.
+     *
+     * If the player [willPlay] it, this has to follow along, since Dart didn't ask for it.
+     */
+    fun findLastPlayed(
+        willPlay: Boolean,
+        onDone: (MediaItemsWithStartPosition?) -> Unit,
+    ) {
+        if (!isAttached) {
+            waiting += { findLastPlayed(willPlay, onDone) }
+            return
+        }
+        channel.invokeMethod(
+            "lastPlayed",
+            null,
+            object : MethodChannel.Result {
+                override fun success(result: Any?) {
+                    val last = result as Map<*, *>? ?: return onDone(null)
+                    if (willPlay) withController {}
+                    onDone(
+                        MediaItemsWithStartPosition(listOf(playable(item(last))), 0, start(last)),
+                    )
+                }
+
+                override fun error(
+                    code: String,
+                    message: String?,
+                    details: Any?,
+                ) = onDone(null)
+
+                override fun notImplemented() = onDone(null)
+            },
+        )
+    }
+
+    private fun start(arguments: Map<*, *>) = (arguments["startMs"] as Number).toLong()
+
+    private fun item(arguments: Map<*, *>): MediaItem {
+        val uri = Uri.fromFile(File(arguments["path"] as String))
+        val cover = arguments["coverPath"] as String?
+        val metadata =
+            MediaMetadata.Builder()
+                .setTitle(arguments["title"] as String)
+                .setArtist(arguments["authors"] as String)
+                .setArtworkUri(cover?.let { Uri.fromFile(File(it)) })
+                .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                .setExtras(
+                    Bundle().apply {
+                        putLongArray(CHAPTER_STARTS, arguments["chapterStartsMs"] as LongArray)
+                    },
+                ).build()
+        return MediaItem.Builder()
+            .setMediaId(arguments["isbn"] as String)
+            .setMediaMetadata(metadata)
+            .setRequestMetadata(
+                MediaItem.RequestMetadata.Builder().setMediaUri(uri).build(),
+            ).build()
     }
 
     private fun stop(controller: MediaController) {
@@ -133,6 +191,7 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     override fun onDisconnected(controller: MediaController) {
         connection = null
         handler.removeCallbacks(sendRegularly)
+        channel.invokeMethod("state", null)
     }
 
     override fun onEvents(

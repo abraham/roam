@@ -52,6 +52,7 @@ Future<void> _run(
       fileDio: _dio(adapter),
       folder: Directory('${folder.path}/books'),
       coverCache: Directory('${cache.path}/covers'),
+      freeSpace: _freeSpace,
     );
     log('ENGINE_STARTED');
     final commands = ReceivePort('commands');
@@ -63,6 +64,17 @@ Future<void> _run(
     // Without the database, there is nothing it can do.
     report(error, stack);
     events.send(EngineFailed(describe(error)));
+  }
+}
+
+/// Dart can't find this out itself. Answered by `DartRuntime`.
+Future<int?> _freeSpace() async {
+  try {
+    return await const MethodChannel('dev.abraham.libroam/storage')
+        .invokeMethod<int>('freeSpace');
+  } on PlatformException catch (error, stack) {
+    report(error, stack);
+    return null;
   }
 }
 

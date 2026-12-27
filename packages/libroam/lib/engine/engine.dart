@@ -9,6 +9,7 @@ import 'package:libroam/engine/downloads/downloads.dart';
 import 'package:libroam/engine/library/library.dart';
 import 'package:libroam/engine/progress/progress.dart';
 import 'package:libroam/engine/report.dart';
+import 'package:libroam/engine/sync/sync.dart';
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/messages.dart';
 
@@ -17,6 +18,7 @@ import 'package:libroam/model/messages.dart';
 final class Engine {
   /// Keeps audio and its covers in [folder], and other covers in [coverCache].
   /// Uses [dio] for Libro.fm, and [fileDio] for files on other servers.
+  /// [freeSpace] says how many bytes are free, or null.
   Engine(
     this._emit, {
     required this._database,
@@ -25,6 +27,7 @@ final class Engine {
     required Dio fileDio,
     required Directory folder,
     required Directory coverCache,
+    required Future<int?> Function() freeSpace,
   }) {
     _accounts = Accounts(
       _emit,
@@ -38,6 +41,7 @@ final class Engine {
       },
       onSignedOut: () {
         _downloads.pause();
+        _sync.cancel();
         _library
           ..cancelRefresh()
           ..resend();
@@ -57,22 +61,34 @@ final class Engine {
       accounts: _accounts,
       dio: fileDio,
       folder: folder,
+      freeSpace: freeSpace,
       onChanged: (isbn) => _library.update(isbn),
-      onDownloaded: _artwork.keep,
+      onDownloaded: (isbn, coverUrl) {
+        if (coverUrl != null) _artwork.keep(coverUrl);
+        _progress.locate(isbn);
+      },
       onRemoved: _artwork.release,
+    );
+    _sync = PositionSync(
+      _emit,
+      database: _database,
+      accounts: _accounts,
+      onChanged: (isbn) => _library.update(isbn),
     );
     _library = Library(
       _emit,
       database: _database,
       accounts: _accounts,
+      sync: _sync,
       percentOf: _downloads.percentOf,
     );
     _progress = Progress(
       _emit,
       database: _database,
+      library: _library,
+      sync: _sync,
       folder: folder,
-      onChanged: _library.update,
-      onMissing: _library.resend,
+      coverPathOf: _artwork.pathOf,
     );
   }
 
@@ -83,6 +99,7 @@ final class Engine {
   late final Library _library;
   late final Downloads _downloads;
   late final Progress _progress;
+  late final PositionSync _sync;
 
   void start() {
     _accounts.start();
@@ -131,10 +148,18 @@ final class Engine {
         _downloads.startJob(jobId);
       case DownloadJobStopped(:final jobId):
         _downloads.stopJob(jobId);
-      case PlayBook(:final isbn):
-        _progress.play(isbn);
+      case OpenDownloads():
+        unawaited(_downloads.open());
+      case PlayBook():
+        unawaited(_progress.play(command));
+      case FindLastPlayed():
+        unawaited(_progress.findLastPlayed());
       case SavePosition():
         _progress.save(command);
+      case SetFinished(:final isbn, :final isFinished):
+        _progress.setFinished(isbn, isFinished: isFinished);
+      case CountUnsynced():
+        _emit(UnsyncedCounted(_database.countUnsynced()));
     }
   }
 }

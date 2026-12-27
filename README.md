@@ -4,9 +4,9 @@ An open-source, independent Android client for [Libro.fm](https://libro.fm),
 made with Flutter. LibroAM is not affiliated with, endorsed by, or sponsored by
 Libro.fm.
 
-The app can sign in, show your library, download books, and play them offline. It
-doesn't sync your progress with Libro.fm yet. [PLAN.md](PLAN.md) describes what is planned, and
-[docs/architecture.md](docs/architecture.md) how the code is organized.
+The app can sign in, show your library, download books, and play them offline. Your
+progress is the same as in Libro.fm's own apps. [PLAN.md](PLAN.md) describes what is
+planned, and [docs/architecture.md](docs/architecture.md) how the code is organized.
 
 ## Packages
 

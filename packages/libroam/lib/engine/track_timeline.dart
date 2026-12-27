@@ -6,11 +6,23 @@ final class TrackTimeline {
   TrackTimeline(Iterable<Duration> tracks) {
     var start = Duration.zero;
     for (final duration in tracks) {
+      _durations.add(duration);
       _starts.add(start);
       start += duration;
     }
     total = start;
   }
+
+  /// Null for a book whose tracks aren't known, since it isn't downloaded.
+  static TrackTimeline? of(List<StoredTrack> tracks) => tracks.isEmpty
+      ? null
+      : TrackTimeline([for (final track in tracks) track.duration]);
+
+  /// How far a position can be beyond its track, since files and tracks don't have
+  /// exactly the same length.
+  static const _tolerance = Duration(minutes: 1);
+
+  final _durations = <Duration>[];
 
   /// When each track starts.
   final _starts = <Duration>[];
@@ -24,10 +36,16 @@ final class TrackTimeline {
     return (track: track, offset: time - _starts[track]);
   }
 
-  /// Null if there is no such track.
+  /// Null if there is no such track, or it is too short, so the position is one in
+  /// other audio.
   Duration? toTime(StoredPosition position) {
     if (_starts.isEmpty && position.track == 0) return position.offset;
     if (position.track >= _starts.length) return null;
+    final duration = _durations[position.track];
+    // Zero means that the length isn't known.
+    if (duration > Duration.zero && position.offset > duration + _tolerance) {
+      return null;
+    }
     return _starts[position.track] + position.offset;
   }
 }

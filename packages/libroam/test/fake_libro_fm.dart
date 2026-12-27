@@ -66,6 +66,12 @@ final class FakeLibroFm implements HttpClientAdapter {
   /// Closes the connection after this many bytes of the next file.
   int? loseConnectionAfter;
 
+  /// Never answers when asked for the state of one book.
+  var isStateSlow = false;
+
+  /// Where the listener is, by ISBN, the way Libro.fm stores it.
+  final states = <String, Map<String, Object?>>{};
+
   final requests = <RequestOptions>[];
   final _issued = <String>{};
   final _revoked = <String>{};
@@ -77,6 +83,62 @@ final class FakeLibroFm implements HttpClientAdapter {
       requests.where((request) => request.uri.path == path);
 
   void revokeTokens() => _revoked.addAll(_issued);
+
+  /// What another device does.
+  void listenElsewhere(
+    String isbn, {
+    required DateTime at,
+    int? track,
+    double seconds = 0,
+    bool finished = false,
+    bool hidden = false,
+  }) => states[isbn] = {
+    'track_index': track,
+    'track_seconds': seconds,
+    'last_touched_at': _time(at),
+    'changed_at': _time(at),
+    'finished': finished,
+    'hidden': hidden,
+  };
+
+  static String _time(DateTime time) => DateTime.fromMillisecondsSinceEpoch(
+    time.millisecondsSinceEpoch,
+    isUtc: true,
+  ).toIso8601String();
+
+  Map<String, Object?> _state(String isbn) =>
+      states[isbn] ?? {'track_index': null, 'finished': false, 'hidden': false};
+
+  /// Ignores what is older than what it has, like Libro.fm.
+  Map<String, Object?> _sync(Map<String, Object?> body) {
+    final updated = <int>[];
+    for (final update
+        in (body['audiobooks']! as List).cast<Map<String, Object?>>()) {
+      final isbn = '${update['isbn']}';
+      final before = _state(isbn);
+      final changedAt = DateTime.parse(update['changed_at']! as String);
+      if (before['changed_at'] case final String last
+          when DateTime.parse(last).isAfter(changedAt)) {
+        continue;
+      }
+      states[isbn] = {
+        for (final key in const [
+          'track_index',
+          'track_seconds',
+          'last_touched_at',
+          'changed_at',
+        ])
+          key: update[key],
+        'hidden': update['hide'],
+        'finished': switch (update['finished']) {
+          null => before['finished'],
+          final value => value == 'true',
+        },
+      };
+      updated.add(update['isbn']! as int);
+    }
+    return {'updated_isbns': updated};
+  }
 
   @override
   Future<ResponseBody> fetch(
@@ -114,9 +176,27 @@ final class FakeLibroFm implements HttpClientAdapter {
     if (!token.startsWith('token-') || _revoked.contains(token)) {
       return _json({'error': 'Not authorized.'}, status: 401);
     }
+    const statePath = '/api/v12/users/metadata/by_isbn/';
+    if (path.startsWith(statePath)) {
+      if (isStateSlow) {
+        await cancelFuture;
+        throw const SocketException('Cancelled');
+      }
+      final isbn = path.substring(statePath.length);
+      return _json({'user_metadata': _state(isbn)});
+    }
     return switch (path) {
       '/oauth/token/info' => _json({'resource_owner_id': accountId}),
-      '/api/v12/library' => _json({'total_pages': 1, 'audiobooks': books}),
+      '/api/v12/library' => _json({
+        'total_pages': 1,
+        'audiobooks': [
+          for (final book in books)
+            {...book, 'user_metadata': _state('${book['isbn']}')},
+        ],
+      }),
+      '/api/v12/library/sync_library' => _json(
+        _sync(options.data as Map<String, Object?>),
+      ),
       '/api/v10/download-manifest' when hasM4b => _json(_manifest()),
       _ => _json({}, status: 404),
     };
@@ -127,11 +207,19 @@ final class FakeLibroFm implements HttpClientAdapter {
     isNextLinkExpired = false;
     return {
       'parts': [
-        {'url': 'https://files.test/$folder/Book.m4b'},
+        {
+          'url': 'https://files.test/$folder/Book.m4b',
+          'size_bytes': _Audio(trackLength * trackCount).length,
+        },
       ],
       'tracks': [
         for (var i = 1; i <= trackCount; i++)
-          {'number': i, 'length_msec': trackLength.inMilliseconds},
+          {
+            'number': i,
+            'length_msec': trackLength.inMilliseconds,
+            // Not every track has one.
+            'chapter_title': i == 1 ? 'Opening Credits' : null,
+          },
       ],
     };
   }

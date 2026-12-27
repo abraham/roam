@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/remote_data.dart';
@@ -20,6 +21,7 @@ final class LibraryStore {
   final _refresh = ValueNotifier<RefreshState>(const Initial());
   final _books = <String, ValueNotifier<BookView>>{};
   final _details = <String, ValueNotifier<BookDetails?>>{};
+  final _downloads = ValueNotifier<DownloadsLoaded?>(null);
   final _lastPlayed = ValueNotifier<String?>(null);
   final _updatedAt = ValueNotifier<DateTime?>(null);
   var _viewId = 0;
@@ -76,11 +78,20 @@ final class LibraryStore {
 
   void download(String isbn) => _send(DownloadBook(isbn));
 
+  void setFinished(String isbn, {required bool isFinished}) =>
+      _send(SetFinished(isbn, isFinished: isFinished));
+
+  /// Asks for the downloads to manage. Null until they are there.
+  ValueListenable<DownloadsLoaded?> openDownloads() {
+    _send(const OpenDownloads());
+    return _downloads;
+  }
+
+  void showDownloads(DownloadsLoaded event) => _downloads.value = event;
+
   void show(LibraryLoaded event) {
     if (event.viewId != _viewId) return;
-    for (final book in event.books) {
-      _books.putIfAbsent(book.isbn, () => ValueNotifier(book)).value = book;
-    }
+    event.books.forEach(_showBook);
     _lastPlayed.value = event.lastPlayed;
     _updatedAt.value = event.updatedAt;
     final isbns = [for (final book in event.books) book.isbn];
@@ -90,8 +101,24 @@ final class LibraryStore {
     _state.value = Success(isbns);
   }
 
-  void showBook(BookChanged event) =>
-      _books[event.book.isbn]?.value = event.book;
+  void showBook(BookChanged event) {
+    if (_books.containsKey(event.book.isbn)) _showBook(event.book);
+  }
+
+  void _showBook(BookView book) {
+    final before = _books[book.isbn];
+    if (before == null) {
+      _books[book.isbn] = ValueNotifier(book);
+      return;
+    }
+    final wasDownloaded = before.value.download is Downloaded;
+    before.value = book;
+    // Only a downloaded book has chapters.
+    if (_details.containsKey(book.isbn) &&
+        wasDownloaded != book.download is Downloaded) {
+      _send(OpenBook(book.isbn));
+    }
+  }
 
   void startRefresh() => _refresh.value = const Pending();
 

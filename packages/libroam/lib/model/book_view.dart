@@ -1,3 +1,4 @@
+import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
 
 /// A book as it is shown in the library, with its text ready to draw.
@@ -43,12 +44,14 @@ final class BookView {
 /// How far the listener is in a book.
 final class BookProgress {
   const BookProgress({
-    required this.percent,
     required this.text,
+    this.percent,
     this.isFinished = false,
   });
 
-  final int percent;
+  /// Null if that isn't known, such as for a book that was started in Libro.fm's
+  /// own app and isn't downloaded.
+  final int? percent;
 
   /// Such as `3 h 12 min left`.
   final String text;
@@ -75,6 +78,7 @@ final class BookDetails {
     this.length,
     this.publisher,
     this.description,
+    this.chapters = const [],
   });
 
   final String isbn;
@@ -92,4 +96,7 @@ final class BookDetails {
 
   /// Without markup. Paragraphs are separated by empty lines.
   final String? description;
+
+  /// Empty until the book is downloaded.
+  final List<ChapterView> chapters;
 }

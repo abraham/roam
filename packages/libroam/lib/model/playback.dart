@@ -1,3 +1,5 @@
+import 'package:libroam/model/chapter_view.dart';
+
 /// A book that is ready to play.
 final class PlaybackItem {
   const PlaybackItem({
@@ -6,6 +8,8 @@ final class PlaybackItem {
     required this.authors,
     required this.path,
     required this.start,
+    this.coverPath,
+    this.chapters = const [],
   });
 
   final String isbn;
@@ -17,6 +21,10 @@ final class PlaybackItem {
 
   /// Where to continue, as time in the file.
   final Duration start;
+
+  /// Of the file of its cover, for the controls of Android.
+  final String? coverPath;
+  final List<ChapterView> chapters;
 }
 
 /// What the player was doing at one moment.

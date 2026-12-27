@@ -1,6 +1,7 @@
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/download_state.dart';
+import 'package:libroam/ui/confirm.dart';
 import 'package:libroam/ui/sign_in_form.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,22 @@ void openSignIn(NavigatorState navigator, AppStore store) {
   navigator.push(
     MaterialPageRoute<void>(builder: (context) => SignInPage(store.account)),
   );
+}
+
+Future<void> confirmRemoveDownload(
+  BuildContext context,
+  AppStore store,
+  String isbn,
+) async {
+  final isSure = await confirm(
+    context,
+    title: 'Remove download?',
+    text:
+        'The book and your place in it stay. To listen again, you have to '
+        'download it again.',
+    action: 'Remove',
+  );
+  if (isSure) store.removeDownload(isbn);
 }
 
 /// What is worth knowing about a download that isn't done, or null.

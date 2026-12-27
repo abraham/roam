@@ -27,6 +27,11 @@ final class UnexpectedAnswer extends FileDownloadException {
   final int statusCode;
 }
 
+/// The file wouldn't fit on the device.
+final class NotEnoughSpace extends FileDownloadException {
+  const NotEnoughSpace();
+}
+
 /// Downloads a file, and continues a partial one if the server still has the
 /// same.
 ///
@@ -38,6 +43,7 @@ final class FileDownload {
     required this.validator,
     required this.onValidator,
     required this.onProgress,
+    required this.hasSpaceFor,
   });
 
   final Dio _dio;
@@ -49,6 +55,9 @@ final class FileDownload {
   /// Has to save the new [validator], before anything is written to [file].
   final void Function(String?) onValidator;
   final void Function(int received, int? total) onProgress;
+
+  /// Asked before anything is written.
+  final Future<bool> Function(int bytes) hasSpaceFor;
 
   Future<void> run(Uri url, CancelToken cancelToken) async {
     final length = await file.exists() ? await file.length() : 0;
@@ -125,6 +134,11 @@ final class FileDownload {
       case final status:
         await _discard(response);
         throw UnexpectedAnswer(status ?? 0);
+    }
+
+    if (total != null && !await hasSpaceFor(total - start)) {
+      await _discard(response);
+      throw const NotEnoughSpace();
     }
 
     var received = start;

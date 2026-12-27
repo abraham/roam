@@ -54,13 +54,55 @@ typedef StoredDownload = ({
 /// time since its start.
 typedef StoredPosition = ({int track, Duration offset});
 
-/// The same position as time in the whole book, which also works after its tracks
-/// were removed with the download.
+/// Where the listener is in a book, and what Libro.fm knows about it.
 typedef StoredProgress = ({
-  Duration time,
+  StoredPosition position,
+
+  /// The position as time in the whole book, which also works after its tracks
+  /// were removed with the download. Null if the tracks were never known, or don't
+  /// have the position.
+  Duration? time,
+
+  /// Of the whole book, as far as [time] is about it.
   Duration? duration,
   DateTime listenedAt,
+
+  /// When any of this last changed, which decides between two devices.
+  DateTime changedAt,
+  bool isFinished,
+
+  /// Whether Libro.fm has it.
+  bool isSynced,
+
+  /// Saved without knowing the position in Libro.fm, so that one can be further
+  /// along although it is older.
+  bool isBeforeSync,
+
+  /// When the position itself changed, unlike [changedAt] not by marking the book as
+  /// finished. Null if nobody has played it yet.
+  DateTime? movedAt,
+
+  /// Whether the listener changed [isFinished] since Libro.fm heard about it.
+  bool isFinishNew,
 });
+
+/// A change that Libro.fm doesn't have yet.
+typedef UnsyncedProgress = ({
+  String isbn,
+  StoredPosition position,
+  DateTime changedAt,
+  bool isHidden,
+
+  /// If it isn't [changedAt], Libro.fm can have a newer position.
+  DateTime? movedAt,
+
+  /// Null if the listener didn't change it.
+  bool? isFinished,
+});
+
+typedef StoredTrack = ({Duration duration, String? chapterTitle});
+
+typedef StoredFile = ({String isbn, String? file, int? bytes});
 
 /// How asking Libro.fm for the library went the last time.
 typedef StoredRefresh = ({
@@ -164,6 +206,25 @@ final class AppDatabase {
       )
       WHERE isbn IN (SELECT isbn FROM tracks);
     ''',
+    '''
+    -- Has to be sent back with positions. Null until the next refresh.
+    ALTER TABLE books ADD COLUMN is_hidden INTEGER;
+    ALTER TABLE downloads ADD COLUMN bytes INTEGER;
+    ALTER TABLE positions ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE positions ADD COLUMN is_finished INTEGER NOT NULL DEFAULT 0;
+    -- When track and offset_ms changed, but not is_finished.
+    ALTER TABLE positions ADD COLUMN moved_at INTEGER;
+    -- Whether the listener changed is_finished since Libro.fm heard about it.
+    ALTER TABLE positions ADD COLUMN is_finish_new INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE positions ADD COLUMN is_synced INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE positions ADD COLUMN is_before_sync INTEGER NOT NULL DEFAULT 0;
+    UPDATE positions SET
+      changed_at = listened_at,
+      is_before_sync = 1,
+      moved_at = listened_at,
+      is_finished = coalesce(time_ms >= duration_ms - 1000, 0),
+      is_finish_new = coalesce(time_ms >= duration_ms - 1000, 0);
+    ''',
   ];
 
   final Database _db;
@@ -243,10 +304,16 @@ final class AppDatabase {
     }
   });
 
-  static const _shownBooks = '''
+  static const _progressColumns = '''
+    track, offset_ms, time_ms, positions.duration_ms AS file_ms, listened_at,
+      changed_at, is_finished, is_synced, is_before_sync, moved_at, is_finish_new
+  ''';
+
+  static const _shownBooks =
+      '''
     SELECT isbn, title, cover_url, color, books.duration_ms AS book_ms,
       status, problem, validator, file,
-      time_ms, positions.duration_ms AS file_ms, listened_at
+      $_progressColumns
     FROM books
     LEFT JOIN covers ON covers.url = cover_url
     LEFT JOIN downloads USING (isbn)
@@ -305,14 +372,25 @@ final class AppDatabase {
       ),
       _ => null,
     },
-    progress: switch (_duration(row['time_ms'])) {
-      final time? => (
-        time: time,
-        duration: _duration(row['file_ms']),
-        listenedAt: _date(row['listened_at'])!,
-      ),
-      null => null,
-    },
+    progress: row['track'] == null ? null : _progress(row),
+  );
+
+  static StoredProgress _progress(Row row) => (
+    position: _position(row),
+    time: _duration(row['time_ms']),
+    duration: _duration(row['file_ms']),
+    listenedAt: _date(row['listened_at'])!,
+    changedAt: _date(row['changed_at'])!,
+    isFinished: row['is_finished'] == 1,
+    isSynced: row['is_synced'] == 1,
+    isBeforeSync: row['is_before_sync'] == 1,
+    movedAt: _date(row['moved_at']),
+    isFinishNew: row['is_finish_new'] == 1,
+  );
+
+  static StoredPosition _position(Row row) => (
+    track: row['track'] as int,
+    offset: Duration(milliseconds: row['offset_ms'] as int),
   );
 
   static Duration? _duration(Object? milliseconds) =>
@@ -352,11 +430,12 @@ final class AppDatabase {
       ..execute('DELETE FROM book_authors')
       ..execute('DELETE FROM book_narrators');
     final insertBook = _db.prepare('''
-      INSERT INTO books VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+      INSERT INTO books
+      VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
       ON CONFLICT DO UPDATE SET
         title = ?2, place = ?3, is_owned = 1, subtitle = ?4, series = ?5,
         series_number = ?6, description = ?7, publisher = ?8, published_at = ?9,
-        duration_ms = ?10, cover_url = ?11
+        duration_ms = ?10, cover_url = ?11, is_hidden = ?12
     ''');
     final insertAuthor = _db.prepare(
       'INSERT INTO book_authors VALUES (?, ?, ?)',
@@ -379,6 +458,11 @@ final class AppDatabase {
           book.publicationDate?.millisecondsSinceEpoch,
           book.duration?.inMilliseconds,
           cover != null && cover.isScheme('https') ? '$cover' : null,
+          switch (book.state?.isHidden) {
+            true => 1,
+            false => 0,
+            null => null,
+          },
         ]);
         for (final (place, name) in book.authors.indexed) {
           insertAuthor.execute([book.isbn, place, name]);
@@ -488,13 +572,14 @@ final class AppDatabase {
   void finishDownload(
     String isbn, {
     required String file,
-    required List<({Duration duration, String? chapterTitle})> tracks,
+    required int bytes,
+    required List<StoredTrack> tracks,
   }) => _transaction(() {
     _db
       ..execute(
-        "UPDATE downloads SET status = 'done', file = ?, validator = NULL, "
-        'problem = NULL WHERE isbn = ?',
-        [file, isbn],
+        "UPDATE downloads SET status = 'done', file = ?, bytes = ?, "
+        'validator = NULL, problem = NULL WHERE isbn = ?',
+        [file, bytes, isbn],
       )
       ..execute('DELETE FROM tracks WHERE isbn = ?', [isbn]);
     for (final (place, track) in tracks.indexed) {
@@ -511,44 +596,163 @@ final class AppDatabase {
   void forgetDownload(String isbn) =>
       _db.execute('DELETE FROM downloads WHERE isbn = ?', [isbn]);
 
-  /// How long each track of the downloaded audio is.
-  List<Duration> readTracks(String isbn) => [
+  /// The books that have a download, in any state, by title.
+  List<StoredFile> readDownloads() => [
     for (final row in _db.select(
-      'SELECT duration_ms FROM tracks WHERE isbn = ? ORDER BY place',
-      [isbn],
+      'SELECT isbn, file, bytes FROM downloads JOIN books USING (isbn) '
+      'ORDER BY title, isbn',
     ))
-      Duration(milliseconds: row['duration_ms'] as int),
+      (
+        isbn: row['isbn'] as String,
+        file: row['file'] as String?,
+        bytes: row['bytes'] as int?,
+      ),
   ];
 
-  StoredPosition? readPosition(String isbn) {
+  /// For books that were downloaded before this was saved.
+  void writeBytes(String isbn, int bytes) => _db.execute(
+    'UPDATE downloads SET bytes = ? WHERE isbn = ?',
+    [bytes, isbn],
+  );
+
+  /// The tracks of the downloaded audio, or none.
+  List<StoredTrack> readTracks(String isbn) => [
+    for (final row in _db.select(
+      'SELECT duration_ms, chapter_title FROM tracks WHERE isbn = ? '
+      'ORDER BY place',
+      [isbn],
+    ))
+      (
+        duration: Duration(milliseconds: row['duration_ms'] as int),
+        chapterTitle: row['chapter_title'] as String?,
+      ),
+  ];
+
+  StoredProgress? readProgress(String isbn) {
     final rows = _db.select(
-      'SELECT track, offset_ms FROM positions WHERE isbn = ?',
+      'SELECT $_progressColumns FROM positions WHERE isbn = ?',
       [isbn],
     );
-    if (rows.isEmpty) return null;
-    return (
-      track: rows.single['track'] as int,
-      offset: Duration(milliseconds: rows.single['offset_ms'] as int),
-    );
+    return rows.isEmpty ? null : _progress(rows.single);
   }
 
-  /// Does nothing if the book is gone, such as after removing the account.
-  void writePosition(
+  /// Saves what the listener did on this device, which Libro.fm doesn't know yet.
+  ///
+  /// [isFinished] is null if that didn't change, and [hasMoved] false if only
+  /// that did. Does nothing if the book is gone,
+  /// such as after removing the account.
+  void writeProgress(
     String isbn,
-    StoredPosition position,
-    StoredProgress progress,
-  ) => _db.execute(
+    StoredPosition position, {
+    required Duration? time,
+    required Duration? duration,
+    required DateTime listenedAt,
+    required DateTime changedAt,
+    bool hasMoved = true,
+    bool? isFinished,
+  }) => _db.execute(
     '''
-    INSERT OR REPLACE INTO positions
-    SELECT isbn, ?2, ?3, ?4, ?5, ?6 FROM books WHERE isbn = ?1
+    INSERT INTO positions (
+      isbn, track, offset_ms, listened_at, time_ms, duration_ms, changed_at,
+      is_finished, is_finish_new, moved_at, is_before_sync
+    )
+    -- Without is_hidden, nobody has asked Libro.fm about this book yet.
+    SELECT isbn, ?2, ?3, ?4, ?5, ?6, ?7, coalesce(?8, 0), ?8 IS NOT NULL, iif(?9, ?7, NULL),
+      is_hidden IS NULL
+    FROM books WHERE isbn = ?1
+    ON CONFLICT DO UPDATE SET
+      track = ?2, offset_ms = ?3, listened_at = ?4, time_ms = ?5,
+      duration_ms = ?6, changed_at = ?7, is_synced = 0,
+      is_finished = coalesce(?8, is_finished),
+      is_finish_new = is_finish_new OR ?8 IS NOT NULL,
+      moved_at = iif(?9, ?7, moved_at)
     ''',
     [
       isbn,
       position.track,
       position.offset.inMilliseconds,
-      progress.listenedAt.millisecondsSinceEpoch,
-      progress.time.inMilliseconds,
-      progress.duration?.inMilliseconds,
+      listenedAt.millisecondsSinceEpoch,
+      time?.inMilliseconds,
+      duration?.inMilliseconds,
+      changedAt.millisecondsSinceEpoch,
+      switch (isFinished) {
+        true => 1,
+        false => 0,
+        null => null,
+      },
+      hasMoved ? 1 : 0,
     ],
+  );
+
+  /// Replaces positions after comparing them with those of Libro.fm.
+  void replaceProgress(Map<String, StoredProgress> all) => _transaction(() {
+    for (final MapEntry(key: isbn, value: progress) in all.entries) {
+      _db.execute(
+        '''
+        INSERT OR REPLACE INTO positions (
+          isbn, track, offset_ms, listened_at, time_ms, duration_ms, changed_at,
+          is_finished, is_synced, is_before_sync, moved_at, is_finish_new
+        )
+        SELECT isbn, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+        FROM books WHERE isbn = ?1
+        ''',
+        [
+          isbn,
+          progress.position.track,
+          progress.position.offset.inMilliseconds,
+          progress.listenedAt.millisecondsSinceEpoch,
+          progress.time?.inMilliseconds,
+          progress.duration?.inMilliseconds,
+          progress.changedAt.millisecondsSinceEpoch,
+          progress.isFinished ? 1 : 0,
+          progress.isSynced ? 1 : 0,
+          progress.isBeforeSync ? 1 : 0,
+          progress.movedAt?.millisecondsSinceEpoch,
+          progress.isFinishNew ? 1 : 0,
+        ],
+      );
+    }
+  });
+
+  /// What Libro.fm said about one book since the library was updated.
+  void writeHidden(String isbn, {required bool isHidden}) => _db.execute(
+    'UPDATE books SET is_hidden = ? WHERE isbn = ?',
+    [isHidden ? 1 : 0, isbn],
+  );
+
+  /// Where a position is in the whole book, once its tracks are known.
+  void writeTime(String isbn, Duration? time, Duration duration) => _db.execute(
+    'UPDATE positions SET time_ms = ?, duration_ms = ? WHERE isbn = ?',
+    [time?.inMilliseconds, duration.inMilliseconds, isbn],
+  );
+
+  static const _unsynced =
+      'FROM positions JOIN books USING (isbn) WHERE is_synced = 0';
+
+  /// Leaves out books of which it isn't known yet what to send.
+  List<UnsyncedProgress> readUnsynced() => [
+    for (final row in _db.select(
+      'SELECT isbn, track, offset_ms, changed_at, is_hidden, is_finished, '
+      'is_finish_new, moved_at $_unsynced AND is_before_sync = 0 '
+      'AND is_hidden IS NOT NULL ORDER BY changed_at LIMIT 100',
+    ))
+      (
+        isbn: row['isbn'] as String,
+        position: _position(row),
+        changedAt: _date(row['changed_at'])!,
+        isHidden: row['is_hidden'] == 1,
+        movedAt: _date(row['moved_at']),
+        isFinished: row['is_finish_new'] == 1 ? row['is_finished'] == 1 : null,
+      ),
+  ];
+
+  int countUnsynced() =>
+      _db.select('SELECT count(*) AS count $_unsynced').single['count'] as int;
+
+  /// Does nothing if the position changed again after [changedAt].
+  void markSynced(String isbn, DateTime changedAt) => _db.execute(
+    'UPDATE positions SET is_synced = 1, is_finish_new = 0 '
+    'WHERE isbn = ? AND changed_at = ?',
+    [isbn, changedAt.millisecondsSinceEpoch],
   );
 }
