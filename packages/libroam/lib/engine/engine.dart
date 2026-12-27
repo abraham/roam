@@ -75,6 +75,8 @@ final class Engine {
       _emit,
       database: _database,
       accounts: _accounts,
+      saveUnsaved: () => _progress.saveUnsaved(),
+      onNotSaved: (progress) => _progress.receive(progress),
       onChanged: (isbn) => _library.update(isbn),
     );
     _bookmarks = Bookmarks(_emit, database: _database);
@@ -156,6 +158,8 @@ final class Engine {
         _downloads.startJob(jobId);
       case DownloadJobStopped(:final jobId):
         _downloads.stopJob(jobId);
+      case ResumeDownloads():
+        _downloads.askForJob();
       case OpenDownloads():
         unawaited(_downloads.open());
       case PlayBook():
@@ -169,7 +173,7 @@ final class Engine {
       case CountUnsynced():
         _emit(
           UnsyncedCounted(
-            _database.countUnsynced(),
+            _progress.countUnsynced(),
             bookmarks: _database.countOwnBookmarks(),
           ),
         );

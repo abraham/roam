@@ -99,6 +99,11 @@ final class DownloadJobStopped extends Command {
   final int jobId;
 }
 
+/// The app is on the screen, which is when Android allows downloads to start.
+final class ResumeDownloads extends Command {
+  const ResumeDownloads();
+}
+
 /// Asks for the downloads to manage, now and whenever they change.
 final class OpenDownloads extends Command {
   const OpenDownloads();
@@ -297,7 +302,10 @@ final class RefreshEnded extends EngineEvent {
 
 /// Something waits to be downloaded, so Android has to be asked for time.
 final class DownloadJobNeeded extends EngineEvent {
-  const DownloadJobNeeded();
+  const DownloadJobNeeded({required this.isRequested});
+
+  /// Whether the listener asked for it right now.
+  final bool isRequested;
 }
 
 final class DownloadJobProgress extends EngineEvent {
@@ -335,6 +343,14 @@ final class PositionMoved extends EngineEvent {
 
   /// The book only just started to play from the old position.
   final bool evenIfPlaying;
+}
+
+/// Positions can't be saved on this device, such as when its storage is full, or can
+/// be again. What is missing is saved then.
+final class ProgressSaveChanged extends EngineEvent {
+  const ProgressSaveChanged({required this.isWorking});
+
+  final bool isWorking;
 }
 
 /// Libro.fm couldn't be told about a position, so that has to be tried again.

@@ -47,7 +47,7 @@ class DownloadChannel(private val context: Context, messenger: BinaryMessenger) 
                 isAttached = true
                 if (running != null) channel.invokeMethod("started", jobId)
             }
-            "schedule" -> schedule()
+            "schedule" -> schedule(askForNotifications = call.arguments as Boolean)
             "progress" ->
                 running?.showProgress(call.argument("title")!!, call.argument("percent")!!)
             "end" -> if (call.argument<Int>("jobId") == jobId) end(call.argument("retry")!!)
@@ -62,10 +62,10 @@ class DownloadChannel(private val context: Context, messenger: BinaryMessenger) 
         running = null
     }
 
-    private fun schedule() {
+    private fun schedule(askForNotifications: Boolean) {
         // Scheduling it again would stop it.
         if (running != null) return
-        askForNotifications?.invoke()
+        if (askForNotifications) this.askForNotifications?.invoke()
         val scheduler = context.getSystemService(JobScheduler::class.java)
         val job =
             JobInfo.Builder(JOB, ComponentName(context, DownloadJob::class.java))

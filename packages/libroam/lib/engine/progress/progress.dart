@@ -9,6 +9,34 @@ import 'package:libroam/engine/track_timeline.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
 
+/// The listener moved in a book.
+typedef _Move = ({
+  StoredPosition position,
+
+  /// The position and the length of the whole book.
+  Duration time,
+  Duration? duration,
+  DateTime at,
+
+  /// Null if that didn't change.
+  bool? isFinished,
+});
+
+/// The listener marked a book, wherever they are in it.
+typedef _Mark = ({bool isFinished, DateTime at});
+
+/// What couldn't be saved about a book.
+typedef _Unsaved = ({
+  /// From another device. What the listener did here comes after it.
+  StoredProgress? received,
+  _Move? move,
+  _Mark? mark,
+
+  /// When the progress in the database had changed, to notice if another device
+  /// changes it.
+  DateTime? after,
+});
+
 /// Where the listener is in each book.
 final class Progress {
   Progress(
@@ -19,6 +47,9 @@ final class Progress {
     required this._folder,
     required this._coverPathOf,
   });
+
+  /// How often to try again to save what couldn't be saved.
+  static const _retryInterval = Duration(seconds: 5);
 
   /// Less than this is left of a finished book.
   static const _end = Duration(seconds: 1);
@@ -55,6 +86,12 @@ final class Progress {
   /// The books that play from a place that replaces one that the audio doesn't have.
   final _chosen = <String>{};
 
+  /// What couldn't be saved, such as because the storage is full. Only here, so it is
+  /// lost if the app stops before that works again.
+  final _unsaved = <String, _Unsaved>{};
+  Timer? _retryTimer;
+  var _canSave = true;
+
   /// The books whose [_compareDurations] was logged.
   final _compared = <String>{};
 
@@ -68,7 +105,7 @@ final class Progress {
 
     final file = _fileOf(isbn);
     if (file == null) return;
-    final progress = _database.readProgress(isbn);
+    final progress = _read(isbn);
     final isFinished = progress?.isFinished ?? false;
     final chosen =
         from ?? (isFinished && _isAtCredits(progress!) ? Duration.zero : null);
@@ -92,9 +129,9 @@ final class Progress {
 
   /// What to continue with when Android asks.
   Future<void> findLastPlayed() async {
-    if (_library.lastPlayed case final isbn?) await _sync.check(isbn);
+    if (_lastPlayed case final isbn?) await _sync.check(isbn);
     // Another device can have finished it.
-    final isbn = _library.lastPlayed;
+    final isbn = _lastPlayed;
     final file = isbn == null ? null : _fileOf(isbn);
     final start = isbn == null ? null : _continue(isbn);
     _emit(
@@ -104,6 +141,20 @@ final class Progress {
             : _item(isbn, file, start),
       ),
     );
+  }
+
+  /// Of all books if some isn't saved, since the library doesn't know about that.
+  String? get _lastPlayed {
+    if (_unsaved.isEmpty) return _library.lastPlayed;
+    final started = [
+      for (final book in _database.readBooks())
+        if (book.download?.file != null)
+          if (_read(book.isbn) case final progress?
+              when !progress.isFinished && (progress.time ?? _again) > _still)
+            (isbn: book.isbn, at: progress.listenedAt),
+    ];
+    if (started.isEmpty) return null;
+    return started.reduce((a, b) => a.at.isAfter(b.at) ? a : b).isbn;
   }
 
   /// Null if the book isn't downloaded.
@@ -139,14 +190,51 @@ final class Progress {
     for (final track in _database.readTracks(isbn)) track.duration,
   ]);
 
+  /// Where the listener is, also if that couldn't be saved.
+  StoredProgress? _read(String isbn) {
+    final unsaved = _unsaved[isbn];
+    final saved = unsaved?.received ?? _database.readProgress(isbn);
+    final move = unsaved?.move;
+    final mark = unsaved?.mark;
+    final at = mark?.at ?? move?.at;
+    if (at == null) return saved;
+    return (
+      position:
+          move?.position ??
+          saved?.position ??
+          (track: 0, offset: Duration.zero),
+      time: move == null ? saved?.time : move.time,
+      duration: move == null ? saved?.duration : move.duration,
+      listenedAt: move?.at ?? saved?.listenedAt ?? at,
+      changedAt: at,
+      isFinished:
+          mark?.isFinished ?? move?.isFinished ?? saved?.isFinished ?? false,
+      isSynced: false,
+      isBeforeSync: saved?.isBeforeSync ?? false,
+      movedAt: move?.at ?? saved?.movedAt,
+      isFinishNew: true,
+    );
+  }
+
   /// Null if the audio doesn't have the saved position anymore.
   Duration? _continue(String isbn) {
-    final progress = _database.readProgress(isbn);
+    if (_unsaved[isbn]?.move case final move?) return move.time;
+    final progress = _read(isbn);
     if (progress == null) return Duration.zero;
     return _timelineOf(isbn).toTime(progress.position);
   }
 
   void save(SavePosition command) {
+    try {
+      _save(command);
+      _checkUnsaved();
+    } catch (error, stack) {
+      report(error, stack);
+      _setCanSave(false);
+    }
+  }
+
+  void _save(SavePosition command) {
     final SavePosition(:isbn, :position, :fileDuration, :time, :isPlaying) =
         command;
     final starts = isPlaying && _sync.playing != isbn;
@@ -159,7 +247,7 @@ final class Progress {
     // nothing can tell which track it is about then.
     if (_database.readBook(isbn)?.download?.file == null) return;
 
-    final before = _database.readProgress(isbn);
+    final before = _read(isbn);
     // The place has a time if it was saved here, or is in this audio.
     final isLost =
         before != null && before.time == null && _continue(isbn) == null;
@@ -183,14 +271,15 @@ final class Progress {
     if (hasMoved || isFinished != null) {
       _chosen.remove(isbn);
       final timeline = _timelineOf(isbn);
-      _write(
+      _change(
         isbn,
-        timeline.toTrack(position),
-        before,
-        position: position,
-        duration: fileDuration,
-        time: time,
-        isFinished: isFinished,
+        move: (
+          position: timeline.toTrack(position),
+          time: position,
+          duration: fileDuration,
+          at: time,
+          isFinished: isFinished,
+        ),
       );
       if (fileDuration != null && _compared.add(isbn)) {
         _compareDurations(fileDuration, timeline.total);
@@ -202,12 +291,12 @@ final class Progress {
   /// Goes to where another device was since, before anything is saved here.
   Future<void> _catchUp(SavePosition command) async {
     final isbn = command.isbn;
-    final before = _database.readProgress(isbn);
+    final before = _read(isbn);
     _held[isbn] = command;
     await _sync.check(isbn);
     final held = _held.remove(isbn)!;
     if (_continue(isbn) == null) return _askForPlace(isbn);
-    if (_database.readProgress(isbn)?.position != before?.position) return;
+    if (_read(isbn)?.position != before?.position) return;
     // Another book can play by now.
     final playing = _sync.playing;
     save(held);
@@ -239,46 +328,180 @@ final class Progress {
 
   void setFinished(String isbn, {required bool isFinished}) {
     _replayed.remove(isbn);
-    final before = _database.readProgress(isbn);
-    _write(
-      isbn,
-      before?.position ?? (track: 0, offset: Duration.zero),
-      before,
-      position: before?.time,
-      duration: before?.duration,
-      time: DateTime.now(),
-      hasMoved: false,
-      isFinished: isFinished,
-    );
+    _change(isbn, mark: (isFinished: isFinished, at: DateTime.now()));
     _sync.pushSoon();
   }
 
-  void _write(
-    String isbn,
-    StoredPosition stored,
-    StoredProgress? before, {
-    required Duration? position,
+  /// Saves a change, or keeps it to try again.
+  void _change(String isbn, {_Move? move, _Mark? mark}) {
+    final before = _unsaved[isbn];
+    _keep(isbn, (
+      received: before?.received,
+      move: move == null
+          ? before?.move
+          : (
+              position: move.position,
+              time: move.time,
+              duration: move.duration,
+              at: move.at,
+              isFinished: move.isFinished ?? before?.move?.isFinished,
+            ),
+      // Getting to the end, or playing it again, is what the listener did last.
+      mark: mark ?? (move?.isFinished == null ? before?.mark : null),
+      after: before == null
+          ? _database.readProgress(isbn)?.changedAt
+          : before.after,
+    ));
+  }
+
+  /// Takes what another device did, since it couldn't be saved. Returns the books in
+  /// which the listener did nothing later.
+  Set<String> receive(Map<String, StoredProgress> all) {
+    final latest = <String>{};
+    for (final MapEntry(key: isbn, value: received) in all.entries) {
+      final before = _unsaved[isbn];
+      // Heard already, so what the listener did since came after it.
+      if (before?.received?.changedAt == received.changedAt) continue;
+      final move = before?.move;
+      final mark = before?.mark;
+      final isMoveLater = move != null && move.at.isAfter(received.changedAt);
+      if (!isMoveLater) latest.add(isbn);
+      _keep(isbn, (
+        received: received,
+        move: isMoveLater ? move : null,
+        mark: mark != null && mark.at.isAfter(received.changedAt) ? mark : null,
+        after: before == null
+            ? _database.readProgress(isbn)?.changedAt
+            : before.after,
+      ));
+    }
+    return latest;
+  }
+
+  void _keep(String isbn, _Unsaved unsaved) {
+    _unsaved[isbn] = unsaved;
+    if (_trySave(isbn)) return _checkUnsaved();
+    _retryTimer ??= Timer.periodic(_retryInterval, (_) => saveUnsaved());
+    _setCanSave(false);
+  }
+
+  /// Saves what isn't saved yet. Has to be called before anything is compared with the
+  /// database.
+  void saveUnsaved() {
+    if (_unsaved.isEmpty) return;
+    final saved = [..._unsaved.keys].where(_trySave).toList();
+    // Libro.fm would get the same as before otherwise.
+    if (saved.isEmpty) return;
+    _checkUnsaved();
+    _sync.pushSoon();
+  }
+
+  /// How many places Libro.fm doesn't have.
+  int countUnsynced() =>
+      _database.countUnsynced() +
+      _unsaved.entries
+          .where(
+            (entry) =>
+                (entry.value.move != null || entry.value.mark != null) &&
+                (_database.readProgress(entry.key)?.isSynced ?? true),
+          )
+          .length;
+
+  /// Leaves out what is older than a change of another device since.
+  bool _trySave(String isbn) {
+    final (:received, :move, :mark, :after) = _unsaved[isbn]!;
+    try {
+      final saved = _database.readProgress(isbn)?.changedAt;
+      bool isOutdated(DateTime at) =>
+          saved != null && saved != after && saved.isAfter(at);
+      final latestMove = move == null || isOutdated(move.at) ? null : move;
+      final latestMark = mark == null || isOutdated(mark.at) ? null : mark;
+      if (received != null && !isOutdated(received.changedAt)) {
+        _database.replaceProgress({isbn: received});
+      }
+      if (latestMove case final move?) {
+        // In case that only this fails.
+        _unsaved[isbn] = (
+          received: null,
+          move: move,
+          mark: latestMark,
+          after: _database.readProgress(isbn)?.changedAt,
+        );
+        _store(
+          isbn,
+          position: move.position,
+          time: move.time,
+          duration: move.duration,
+          at: move.at,
+          isFinished: move.isFinished,
+        );
+      }
+      if (latestMark != null) {
+        final progress = _database.readProgress(isbn);
+        _unsaved[isbn] = (
+          received: null,
+          move: null,
+          mark: latestMark,
+          after: progress?.changedAt,
+        );
+        _store(
+          isbn,
+          position: progress?.position ?? (track: 0, offset: Duration.zero),
+          time: progress?.time,
+          duration: progress?.duration,
+          at: latestMark.at,
+          isFinished: latestMark.isFinished,
+          hasMoved: false,
+        );
+      }
+    } catch (error, stack) {
+      report(error, stack);
+      return false;
+    }
+    _unsaved.remove(isbn);
+    // Marking a book can change which one to continue with.
+    mark == null ? _library.update(isbn) : _library.resend();
+    return true;
+  }
+
+  void _store(
+    String isbn, {
+    required StoredPosition position,
+    required Duration? time,
     required Duration? duration,
-    required DateTime time,
+    required DateTime at,
     required bool? isFinished,
     bool hasMoved = true,
   }) {
-    // The clock can be behind the one of the device before. Libro.fm would ignore
-    // this then.
-    final changedAt = before == null || time.isAfter(before.changedAt)
-        ? time
-        : before.changedAt.add(const Duration(milliseconds: 1));
+    final before = _database.readProgress(isbn);
     _database.writeProgress(
       isbn,
-      stored,
-      time: position,
+      position,
+      time: time,
       duration: duration,
-      listenedAt: time,
-      changedAt: changedAt,
+      // Marking a book isn't listening to it.
+      listenedAt: hasMoved || before == null ? at : before.listenedAt,
+      // The clock can be behind the one of the device before. Libro.fm would ignore
+      // this then.
+      changedAt: before == null || at.isAfter(before.changedAt)
+          ? at
+          : before.changedAt.add(const Duration(milliseconds: 1)),
       hasMoved: hasMoved,
       isFinished: isFinished,
     );
-    _library.update(isbn);
+  }
+
+  void _checkUnsaved() {
+    if (_unsaved.isNotEmpty) return;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _setCanSave(true);
+  }
+
+  void _setCanSave(bool canSave) {
+    if (_canSave == canSave) return;
+    _canSave = canSave;
+    _emit(ProgressSaveChanged(isWorking: canSave));
   }
 
   /// The tracks of a book are known now, so its position can be shown.

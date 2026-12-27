@@ -76,7 +76,8 @@ final class _FakeJobs implements DownloadJobs {
   }
 
   @override
-  void schedule() => calls.add('schedule');
+  void schedule({required bool askForNotifications}) =>
+      calls.add(askForNotifications ? 'ask and schedule' : 'schedule');
   @override
   void showProgress(DownloadJobProgress progress) => calls.add('progress');
   @override
@@ -264,7 +265,9 @@ void main() {
       ]) {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
-      expect((sent.last as RefreshLibrary).onlyIfStale, isTrue);
+      expect(sent.whereType<RefreshLibrary>().single.onlyIfStale, isTrue);
+      // Android only allows a download job while the app is visible.
+      expect(sent.whereType<ResumeDownloads>(), hasLength(1));
     });
 
     testWidgets('offers to continue the last book until something plays', (
@@ -727,9 +730,11 @@ void main() {
     expect((sent.last as DownloadBook).isbn, '1');
 
     store
-      ..handle(const DownloadJobNeeded())
+      ..handle(const DownloadJobNeeded(isRequested: true))
       ..handle(BookChanged(book(const DownloadWaiting())));
     await tester.pump();
+    expect(jobs.calls.last, 'ask and schedule');
+    store.handle(const DownloadJobNeeded(isRequested: false));
     expect(jobs.calls.last, 'schedule');
     expect(find.text('Waiting to download'), findsOne);
 
@@ -1243,6 +1248,37 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('says when the place cannot be saved, also without it', (
+      tester,
+    ) async {
+      const text = "Your place can't be saved";
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      // Also without a player, such as after marking a book.
+      store.handle(const ProgressSaveChanged(isWorking: false));
+      await tester.pump();
+      expect(find.textContaining(text), findsOne);
+      await openPage(tester);
+      expect(find.textContaining(text), findsOne);
+
+      player.tell(playback(isPlaying: false));
+      await tester.pump();
+      await tester.tap(find.text('1 h 59 min left'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(text), findsOne);
+      store.handle(const ProgressSaveChanged(isWorking: true));
+      await tester.pump();
+      expect(find.textContaining(text), findsNothing);
+
+      // The next engine finds out by itself.
+      store
+        ..handle(const ProgressSaveChanged(isWorking: false))
+        ..handle(const EngineFailed('Stopped'))
+        ..restart();
+      await tester.pump();
+      expect(find.textContaining(text), findsNothing);
+    });
+
     testWidgets('has its controls on the screen when held sideways', (
       tester,
     ) async {
@@ -1574,6 +1610,18 @@ void main() {
       },
       'the player': (tester) async {
         showBooks([book(const Downloaded())]);
+        player.tell(playback(isPlaying: false));
+        await tester.pump();
+        await tester.tap(find.text('1 h 59 min left'));
+      },
+      'a place that cannot be saved': (tester) async {
+        showBooks([book(const Downloaded())]);
+        store.handle(const ProgressSaveChanged(isWorking: false));
+        player.tell(playback(isPlaying: false));
+      },
+      'the player when the place cannot be saved': (tester) async {
+        showBooks([book(const Downloaded())]);
+        store.handle(const ProgressSaveChanged(isWorking: false));
         player.tell(playback(isPlaying: false));
         await tester.pump();
         await tester.tap(find.text('1 h 59 min left'));

@@ -10,7 +10,10 @@ abstract interface class DownloadJobs {
   void attach(void Function(Command) send);
 
   /// Asks for a job. Does nothing if there is one.
-  void schedule();
+  ///
+  /// [askForNotifications] only when the listener did something. The question leaves
+  /// the app for a moment, so asking whenever it is opened would never end.
+  void schedule({required bool askForNotifications});
   void showProgress(DownloadJobProgress progress);
   void end(DownloadJobEnded event);
 
@@ -37,7 +40,8 @@ final class AndroidDownloadJobs implements DownloadJobs {
   }
 
   @override
-  void schedule() => unawaited(_channel.invokeMethod<void>('schedule'));
+  void schedule({required bool askForNotifications}) =>
+      unawaited(_channel.invokeMethod<void>('schedule', askForNotifications));
 
   @override
   void showProgress(DownloadJobProgress progress) => unawaited(

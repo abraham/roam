@@ -520,10 +520,7 @@ final class AppDatabase {
   /// Books that are missing are only marked, so their downloads and positions
   /// stay.
   void writeLibrary(List<Book> books, DateTime time) => _transaction(() {
-    _db
-      ..execute('UPDATE books SET is_owned = 0')
-      ..execute('DELETE FROM book_authors')
-      ..execute('DELETE FROM book_narrators');
+    _db.execute('UPDATE books SET is_owned = 0');
     final insertBook = _db.prepare('''
       INSERT INTO books (
         isbn, title, place, is_owned, subtitle, series, series_number,
@@ -562,6 +559,15 @@ final class AppDatabase {
             null => null,
           },
         ]);
+      }
+      // The others keep their names, since they can still be downloaded.
+      for (final table in const ['book_authors', 'book_narrators']) {
+        _db.execute(
+          'DELETE FROM $table '
+          'WHERE isbn IN (SELECT isbn FROM books WHERE is_owned = 1)',
+        );
+      }
+      for (final book in books) {
         for (final (place, name) in book.authors.indexed) {
           insertAuthor.execute([book.isbn, place, name]);
         }

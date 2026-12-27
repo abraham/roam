@@ -9,6 +9,7 @@ import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/position_builder.dart';
+import 'package:libroam/ui/save_problem.dart';
 import 'package:libroam/ui/speed_sheet.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/theme.dart';
@@ -73,6 +74,18 @@ class _PlayerPageState extends State<PlayerPage> {
                               ),
                             const SizedBox(height: 32),
                             ..._text(context, state, book?.authors ?? ''),
+                            SaveProblem(
+                              _store,
+                              builder: (context, text) =>
+                                  DefaultTextStyle.merge(
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
+                                    ),
+                                    child: text,
+                                  ),
+                            ),
                             if (_store.playback.chapters.length > 1)
                               _chapter(context, state, _dragged ?? position),
                             const SizedBox(height: 16),

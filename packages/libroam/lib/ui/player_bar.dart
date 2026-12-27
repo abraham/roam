@@ -4,6 +4,7 @@ import 'package:libroam/model/settings.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/player_page.dart';
 import 'package:libroam/ui/position_builder.dart';
+import 'package:libroam/ui/save_problem.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,7 +18,35 @@ class PlayerBar extends StatelessWidget {
   final AppStore store;
 
   @override
-  Widget build(BuildContext context) => PositionBuilder(
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SaveProblem(
+        store,
+        builder: (context, text) {
+          final colors = Theme.of(context).colorScheme;
+          return ValueListenableBuilder(
+            valueListenable: store.playback.state,
+            builder: (context, state, text) => Material(
+              color: colors.errorContainer,
+              textStyle: TextStyle(color: colors.onErrorContainer),
+              child: SafeArea(
+                top: false,
+                // The player is below it.
+                bottom: state == null,
+                child: Padding(padding: const EdgeInsets.all(12), child: text),
+              ),
+            ),
+            child: text,
+          );
+        },
+      ),
+      _player(),
+    ],
+  );
+
+  Widget _player() => PositionBuilder(
     store.playback,
     builder: (context, state, position) {
       final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
