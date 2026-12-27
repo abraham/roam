@@ -1,4 +1,5 @@
 import 'package:libroam/model/account_state.dart';
+import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/remote_data.dart';
 import 'package:libroam/ui/book_actions.dart';
@@ -6,6 +7,7 @@ import 'package:libroam/ui/book_row.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/message.dart';
 import 'package:libroam/ui/player_bar.dart';
+import 'package:libroam/ui/search_page.dart';
 import 'package:libroam/ui/settings_page.dart';
 import 'package:libroam/ui/sign_in_form.dart';
 import 'package:libroam/ui/stores/app_store.dart';
@@ -30,6 +32,8 @@ class LibraryPage extends StatelessWidget {
           store.account.account,
           store.library.state,
           store.library.refreshState,
+          store.library.filter,
+          store.library.shown,
         ]),
         builder: (context, _) => RefreshIndicator(
           onRefresh: store.library.refreshNow,
@@ -42,6 +46,12 @@ class LibraryPage extends StatelessWidget {
               SliverAppBar.medium(
                 title: const Text('Library'),
                 actions: [
+                  if (store.library.state.value case Success(data: [_, ...]))
+                    IconButton(
+                      icon: const Icon(Icons.search_rounded),
+                      tooltip: 'Search',
+                      onPressed: () => openSearch(context, store),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.settings_outlined),
                     tooltip: 'Settings',
@@ -75,7 +85,7 @@ class LibraryPage extends StatelessWidget {
         ],
         (_, NoAccount()) => [_Whole(SignInForm(store.account))],
         (Success(data: []), HasAccount()) => [_Whole(_empty(context))],
-        (Success(:final data), HasAccount()) => _books(context, data),
+        (Success(), HasAccount()) => _books(context),
         (Initial() || Pending() || Success(), _) => const [_Whole(_Loading())],
       };
 
@@ -101,24 +111,46 @@ class LibraryPage extends StatelessWidget {
     ),
   };
 
-  List<Widget> _books(BuildContext context, List<String> isbns) => [
-    if (_refreshState case Failure(:final error))
-      SliverToBoxAdapter(
-        child: _Banner(_describe(error), action: _action(context, error)),
-      ),
-    SliverToBoxAdapter(child: _Continue(store)),
-    SliverPadding(
-      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-      sliver: SliverList.builder(
-        itemCount: isbns.length,
-        itemBuilder: (context, index) => BookRow(
-          store,
-          store.library.book(isbns[index]),
-          key: ValueKey(isbns[index]),
+  List<Widget> _books(BuildContext context) {
+    final isbns = store.library.shown.value;
+    final isFiltered = store.library.filter.value != LibraryStore.everything;
+    return [
+      if (_refreshState case Failure(:final error))
+        SliverToBoxAdapter(
+          child: _Banner(_describe(error), action: _action(context, error)),
         ),
+      SliverToBoxAdapter(child: _Filters(store.library)),
+      SliverToBoxAdapter(
+        child: isFiltered ? BookCount(isbns.length) : _Continue(store),
       ),
-    ),
-  ];
+      if (isbns.isEmpty)
+        _Whole(
+          Message(
+            Icons.filter_alt_off_outlined,
+            'No such books',
+            'None of your books are like this now.',
+            action: FilledButton.tonal(
+              onPressed: () => store.library.setFilter(LibraryStore.everything),
+              child: const Text('Show all books'),
+            ),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom,
+          ),
+          sliver: SliverList.builder(
+            itemCount: isbns.length,
+            itemBuilder: (context, index) => BookRow(
+              store,
+              store.library.book(isbns[index]),
+              key: ValueKey(isbns[index]),
+            ),
+          ),
+        ),
+    ];
+  }
 
   String _describe(LoadProblem problem) {
     final updatedAt = store.library.updatedAt.value;
@@ -149,6 +181,47 @@ class LibraryPage extends StatelessWidget {
           child: const Text('Try again'),
         ),
       };
+}
+
+/// Chooses which books to show. Those that are downloaded can also be, for example, in
+/// progress, but a book is only one of the others.
+class _Filters extends StatelessWidget {
+  const _Filters(this.library);
+
+  final LibraryStore library;
+
+  @override
+  Widget build(BuildContext context) {
+    final (:isDownloaded, :reading) = library.filter.value;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 4),
+      child: Row(
+        spacing: 8,
+        children: [
+          FilterChip(
+            label: const Text('Downloaded'),
+            selected: isDownloaded,
+            onSelected: (isSelected) =>
+                library.setFilter((isDownloaded: isSelected, reading: reading)),
+          ),
+          for (final (choice, text) in const [
+            (Reading.inProgress, 'In progress'),
+            (Reading.notStarted, 'Not started'),
+            (Reading.finished, 'Finished'),
+          ])
+            FilterChip(
+              label: Text(text),
+              selected: reading == choice,
+              onSelected: (isSelected) => library.setFilter((
+                isDownloaded: isDownloaded,
+                reading: isSelected ? choice : null,
+              )),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Something that takes the whole page.

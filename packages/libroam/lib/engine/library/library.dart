@@ -3,11 +3,13 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:libroam/engine/accounts/accounts.dart';
 import 'package:libroam/engine/bookmarks/bookmarks.dart';
 import 'package:libroam/engine/database/database.dart';
+import 'package:libroam/engine/library/groups.dart';
 import 'package:libroam/engine/library/views.dart';
 import 'package:libroam/engine/report.dart';
 import 'package:libroam/engine/sync/sync.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/chapter_view.dart';
+import 'package:libroam/model/group_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:librofm/librofm.dart';
@@ -75,6 +77,9 @@ final class Library {
       _emit(BookOpened(bookDetails(isbn, details, _database.readTracks(isbn))));
     }
   }
+
+  void openGroup(GroupId group) =>
+      _emit(GroupOpened(group, groupView(group, _database.readBooks())));
 
   List<ChapterView> chaptersOf(String isbn) =>
       chapterViews(_database.readTracks(isbn));

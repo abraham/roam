@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/model/settings.dart';
@@ -191,24 +192,27 @@ class _PlayerPageState extends State<PlayerPage> {
     final end = (duration ?? position).inMilliseconds.toDouble();
     return Column(
       children: [
-        Slider(
-          max: end,
-          value: position.inMilliseconds.toDouble().clamp(0, end),
-          semanticFormatterCallback: (value) =>
-              describeTime(Duration(milliseconds: value.round())),
-          onChanged: duration == null
-              ? null
-              : (value) => setState(
-                  () => _dragged = Duration(milliseconds: value.round()),
-                ),
-          onChangeEnd: (value) {
-            _store.player.seekTo(Duration(milliseconds: value.round()));
-            setState(() => _dragged = null);
-          },
+        _SeekSteps(
+          _store,
+          position,
+          duration,
+          child: Slider(
+            max: end,
+            value: position.inMilliseconds.toDouble().clamp(0, end),
+            onChanged: duration == null
+                ? null
+                : (value) => setState(
+                    () => _dragged = Duration(milliseconds: value.round()),
+                  ),
+            onChangeEnd: (value) {
+              _store.player.seekTo(Duration(milliseconds: value.round()));
+              setState(() => _dragged = null);
+            },
+          ),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          // The slider says the same to screen readers.
+          // The seek bar says the same to screen readers.
           child: ExcludeSemantics(
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -298,6 +302,64 @@ class _PlayerPageState extends State<PlayerPage> {
           onPressed: () => openBookmarks(context, _store, state.isbn),
         ),
       ],
+    );
+  }
+}
+
+/// Moves the seek bar as far as the skip buttons do with a screen reader or a
+/// keyboard. A slider would move by 5%, which is half an hour in a long book.
+class _SeekSteps extends StatelessWidget {
+  const _SeekSteps(
+    this.store,
+    this.position,
+    this.duration, {
+    required this.child,
+  });
+
+  final AppStore store;
+  final Duration position;
+  final Duration? duration;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = store.settings.value;
+    final (:back, :forward) = (
+      back: position - settings.skipBack,
+      forward: position + settings.skipForward,
+    );
+    final end = duration ?? position;
+    return Semantics(
+      container: true,
+      slider: true,
+      label: 'Position',
+      value: describeTime(position),
+      decreasedValue: describeTime(back.isNegative ? Duration.zero : back),
+      increasedValue: describeTime(forward > end ? end : forward),
+      onDecrease: store.skipBack,
+      onIncrease: store.skipForward,
+      child: ExcludeSemantics(
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.arrowLeft): store.skipBack,
+            const SingleActivator(LogicalKeyboardKey.arrowRight):
+                store.skipForward,
+          },
+          child: Focus(
+            child: Builder(
+              builder: (context) => DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  color: Focus.of(context).hasPrimaryFocus
+                      ? Theme.of(context).focusColor
+                      : null,
+                ),
+                child: ExcludeFocus(child: child),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

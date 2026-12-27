@@ -1,8 +1,11 @@
 import 'package:html/parser.dart';
 import 'package:libroam/engine/database/database.dart';
+import 'package:libroam/engine/library/groups.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
+import 'package:libroam/model/fold.dart';
+import 'package:libroam/model/group_view.dart';
 import 'package:libroam/model/length.dart';
 import 'package:libroam/model/settings.dart';
 
@@ -14,6 +17,8 @@ BookView bookView(StoredBook book, {required int? percent}) => BookView(
   isbn: book.isbn,
   title: book.title,
   authors: book.authors.join(', '),
+  authorNames: book.authors,
+  searchText: _searchText(book),
   coverUrl: book.coverUrl,
   color: book.color,
   progress: _progress(book),
@@ -29,6 +34,19 @@ BookView bookView(StoredBook book, {required int? percent}) => BookView(
     },
   },
 );
+
+String _searchText(StoredBook book) => {
+  for (final text in [
+    book.title,
+    ?book.subtitle,
+    ...book.authors,
+    ...book.narrators,
+    ?book.series,
+  ])
+    fold(text),
+  // Finds `J. R. R. Tolkien` with `jrr`.
+  for (final author in book.authors) groupKey(GroupKind.author, author),
+}.join(' ');
 
 BookProgress? _progress(StoredBook book) {
   final progress = book.progress;
@@ -85,8 +103,9 @@ BookDetails bookDetails(
   series: switch ((details.series, details.seriesNumber)) {
     (null, _) => null,
     (final series?, null) => series,
-    (final series?, final number?) => '$series, book ${_number(number)}',
+    (final series?, final number?) => '$series, book ${formatNumber(number)}',
   },
+  seriesName: details.series,
   length: switch (details.duration) {
     final duration? => formatLength(duration),
     null => null,
@@ -101,10 +120,6 @@ BookDetails bookDetails(
     final text => text,
   },
 );
-
-/// The database has every number as a real one.
-String _number(num number) =>
-    number == number.roundToDouble() ? '${number.round()}' : '$number';
 
 /// The text of HTML, with an empty line between paragraphs.
 String plainText(String html) {

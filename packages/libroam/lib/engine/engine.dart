@@ -136,6 +136,8 @@ final class Engine {
         unawaited(_library.refresh(onlyIfStale: onlyIfStale));
       case OpenBook(:final isbn):
         _library.openBook(isbn);
+      case OpenGroup(:final group):
+        _library.openGroup(group);
       case WantCovers():
         _artwork.want(command);
       case SignIn(:final email, :final password):

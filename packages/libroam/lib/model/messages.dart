@@ -3,6 +3,7 @@ import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_view.dart';
+import 'package:libroam/model/group_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/model/settings.dart';
@@ -33,6 +34,13 @@ final class OpenBook extends Command {
   const OpenBook(this.isbn);
 
   final String isbn;
+}
+
+/// Asks for the books of an author or a series.
+final class OpenGroup extends Command {
+  const OpenGroup(this.group);
+
+  final GroupId group;
 }
 
 /// Asks for covers, most urgent first. Repeating a request is harmless.
@@ -249,6 +257,14 @@ final class BookOpened extends EngineEvent {
   const BookOpened(this.details);
 
   final BookDetails details;
+}
+
+/// Answers [OpenGroup].
+final class GroupOpened extends EngineEvent {
+  const GroupOpened(this.group, this.view);
+
+  final GroupId group;
+  final GroupView view;
 }
 
 /// Answers [WantCovers], once for each cover that is there.

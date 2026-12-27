@@ -10,7 +10,11 @@ typedef StoredAccount = ({String id, String email});
 typedef StoredBook = ({
   String isbn,
   String title,
+  String? subtitle,
   List<String> authors,
+  List<String> narrators,
+  String? series,
+  num? seriesNumber,
   String? coverUrl,
 
   /// From the cover, once it was downloaded.
@@ -378,7 +382,7 @@ final class AppDatabase {
 
   static const _shownBooks =
       '''
-    SELECT isbn, title, cover_url, color, books.duration_ms AS book_ms,
+    SELECT isbn, title, subtitle, series, series_number, cover_url, color, books.duration_ms AS book_ms,
       status, problem, validator, file, books.speed IS NOT NULL AS has_speed,
       coalesce(books.speed, (SELECT speed FROM settings), 100) AS speed,
       $_progressColumns
@@ -390,27 +394,40 @@ final class AppDatabase {
 
   /// The books in the library, and downloaded ones that were removed from it.
   List<StoredBook> readBooks() {
-    final authors = <String, List<String>>{};
-    for (final row in _db.select(
-      'SELECT isbn, name FROM book_authors ORDER BY isbn, place',
-    )) {
-      authors
-          .putIfAbsent(row['isbn'] as String, () => [])
-          .add(row['name'] as String);
-    }
+    final authors = _allNames('book_authors');
+    final narrators = _allNames('book_narrators');
     return [
       for (final row in _db.select(
         "$_shownBooks WHERE is_owned = 1 OR status = 'done' "
         'ORDER BY is_owned DESC, place',
       ))
-        _book(row, authors[row['isbn']] ?? const []),
+        _book(
+          row,
+          authors[row['isbn']] ?? const [],
+          narrators[row['isbn']] ?? const [],
+        ),
     ];
+  }
+
+  /// By ISBN.
+  Map<String, List<String>> _allNames(String table) {
+    final names = <String, List<String>>{};
+    for (final row in _db.select(
+      'SELECT isbn, name FROM $table ORDER BY isbn, place',
+    )) {
+      (names[row['isbn'] as String] ??= []).add(row['name'] as String);
+    }
+    return names;
   }
 
   StoredBook? readBook(String isbn) {
     final rows = _db.select('$_shownBooks WHERE isbn = ?', [isbn]);
     if (rows.isEmpty) return null;
-    return _book(rows.single, _names('book_authors', isbn));
+    return _book(
+      rows.single,
+      _names('book_authors', isbn),
+      _names('book_narrators', isbn),
+    );
   }
 
   List<String> _names(String table, String isbn) => [
@@ -421,10 +438,18 @@ final class AppDatabase {
       row['name'] as String,
   ];
 
-  static StoredBook _book(Row row, List<String> authors) => (
+  static StoredBook _book(
+    Row row,
+    List<String> authors,
+    List<String> narrators,
+  ) => (
     isbn: row['isbn'] as String,
     title: row['title'] as String,
+    subtitle: row['subtitle'] as String?,
     authors: authors,
+    narrators: narrators,
+    series: row['series'] as String?,
+    seriesNumber: row['series_number'] as num?,
     coverUrl: row['cover_url'] as String?,
     color: row['color'] as int?,
     duration: _duration(row['book_ms']),

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Flings through a library of 1,000 made-up books for 30 seconds and prints frame
-# times. Then opens a book and goes back, and prints how long that took.
+# times. Then opens a book and goes back, and filters the library, and prints how long
+# each took.
 # Usage: tool/fling.sh [--busy] [device id]
 #
 # Run it on a phone. Emulators say nothing about frame times. Installs an app of its
@@ -39,7 +40,7 @@ adb shell "end=\$((\$(date +%s) + 30)); while [ \$(date +%s) -lt \$end ]; do for
 # and leaving the app stops it.
 adb shell input keyevent KEYCODE_HOME
 sleep 6
-adb logcat -d -s flutter | grep FRAMES || echo 'Nothing scrolled. Is the screen unlocked?'
+adb logcat -d -s flutter | grep -E 'FRAMES|EVENT' || echo 'Nothing scrolled. Is the screen unlocked?'
 
 echo 'Opening a book and going back, 3 times'
 adb shell am start -W -n "$package/dev.abraham.libroam.MainActivity" >/dev/null
@@ -52,3 +53,21 @@ for _ in 1 2 3; do
   sleep 2
 done
 adb logcat -d -s flutter | grep PAGE || echo 'No page was opened.'
+
+echo 'Filtering the library, and showing all of it again, 3 times'
+adb shell am force-stop "$package"
+adb shell am start -W -n "$package/dev.abraham.libroam.MainActivity" >/dev/null
+sleep 5
+adb shell uiautomator dump /sdcard/libroam.xml >/dev/null
+bounds=$(adb shell cat /sdcard/libroam.xml | tr '>' '\n' | grep '"In progress' |
+  sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\].*/\1 \2 \3 \4/' | head -1)
+adb shell rm -f /sdcard/libroam.xml
+if [ -z "$bounds" ]; then echo 'There are no filters on the screen.'; exit; fi
+# shellcheck disable=SC2086
+set -- $bounds
+adb logcat -c
+for _ in 1 2 3 4 5 6; do
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+  sleep 1
+done
+adb logcat -d -s flutter | grep FILTER || echo 'Nothing was filtered.'

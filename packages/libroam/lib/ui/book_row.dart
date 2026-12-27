@@ -9,10 +9,22 @@ import 'package:material_ui/material_ui.dart';
 
 /// A book in the library. Opens its page.
 class BookRow extends StatelessWidget {
-  const BookRow(this.store, this.book, {super.key});
+  const BookRow(
+    this.store,
+    this.book, {
+    this.number,
+    this.saysNotStarted = false,
+    super.key,
+  });
 
   final AppStore store;
   final ValueListenable<BookView> book;
+
+  /// Such as `Book 2`, in a series.
+  final String? number;
+
+  /// Where the point is to see what to listen to next.
+  final bool saysNotStarted;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -55,10 +67,18 @@ class BookRow extends StatelessWidget {
   Widget _text(BuildContext context, BookView book) {
     final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
     final BookView(:title, :authors, :progress, :download) = book;
-    final status = describeDownload(download) ?? progress?.text;
+    final status =
+        describeDownload(download) ??
+        progress?.text ??
+        (saysNotStarted ? 'Not started' : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (number case final number?)
+          Text(
+            number,
+            style: textTheme.labelMedium?.copyWith(color: colors.primary),
+          ),
         Text(
           title,
           style: textTheme.titleMedium,

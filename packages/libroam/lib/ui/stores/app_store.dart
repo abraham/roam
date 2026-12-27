@@ -274,6 +274,7 @@ final class AppStore {
           case NoAccount():
             _refreshJobs.cancel();
             covers.clear();
+            library.setFilter(LibraryStore.everything);
             bookmarks.clear();
             _endBackgroundRefresh(retry: false);
           case HasAccount() || AccountUnknown():
@@ -287,6 +288,8 @@ final class AppStore {
         library.showBook(event);
       case BookOpened():
         library.showDetails(event);
+      case GroupOpened():
+        library.showGroup(event);
       case CoverReady():
         covers.show(event);
       case RefreshStarted():

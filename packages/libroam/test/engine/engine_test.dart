@@ -10,6 +10,7 @@ import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/download_state.dart';
+import 'package:libroam/model/group_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
@@ -447,6 +448,44 @@ void main() {
       expect(loaded().lastPlayed, isbn);
       device.engine.handle(RemoveDownload(isbn));
       expect(device.events.whereType<LibraryLoaded>().last.lastPlayed, isNull);
+    });
+
+    test('has what to find a book by, and the books of its author and '
+        'series', () async {
+      device.libroFm.books[0].addAll({
+        'title': 'Café',
+        'subtitle': 'A Novel',
+        'authors': ['J. R. Doe', 'Ann Other'],
+        'series': 'Tales',
+        'series_num': 2,
+      });
+      device.libroFm.books[1].addAll({
+        'authors': ['J.R. Doe'],
+        'series': 'The Tales',
+        'series_num': 1,
+      });
+      await device.signIn();
+      final book = device.book(isbn);
+      expect(book.authorNames, ['J. R. Doe', 'Ann Other']);
+      for (final word in ['cafe', 'novel', 'jrdoe', 'other', 'tales']) {
+        expect(book.searchText, contains(word));
+      }
+      expect(book.searchText, contains('narrator 1'));
+
+      List<String> isbns(GroupId group) {
+        device.engine.handle(OpenGroup(group));
+        final GroupOpened(group: answer, :view) =
+            device.events.last as GroupOpened;
+        expect(answer, group);
+        return [
+          for (final section in view.sections)
+            for (final entry in section.entries) entry.isbn,
+        ];
+      }
+
+      expect(isbns(const GroupId.author('J. R. Doe')), [otherIsbn, isbn]);
+      expect(isbns(const GroupId.author('Ann Other')), [isbn]);
+      expect(isbns(const GroupId.series('Tales')), [otherIsbn, isbn]);
     });
 
     test('has the details of a book', () async {
