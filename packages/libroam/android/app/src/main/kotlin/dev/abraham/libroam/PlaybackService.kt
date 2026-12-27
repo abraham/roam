@@ -26,6 +26,7 @@ import com.google.common.util.concurrent.SettableFuture
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private lateinit var chapterPlayer: ChapterPlayer
 
     override fun onCreate() {
         super.onCreate()
@@ -39,10 +40,8 @@ class PlaybackService : MediaSessionService() {
                 .setAudioAttributes(speech, /* handleAudioFocus= */ true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_LOCAL)
-                // Also in AppStore.
-                .setSeekBackIncrementMs(15_000)
-                .setSeekForwardIncrementMs(30_000)
                 .build()
+        chapterPlayer = ChapterPlayer(player)
         val openApp =
             PendingIntent.getActivity(
                 this,
@@ -51,24 +50,49 @@ class PlaybackService : MediaSessionService() {
                 PendingIntent.FLAG_IMMUTABLE,
             )
         session =
-            MediaSession.Builder(this, ChapterPlayer(player))
+            MediaSession.Builder(this, chapterPlayer)
                 .setCallback(Callback())
                 .setSessionActivity(openApp)
-                .setMediaButtonPreferences(
-                    listOf(
-                        CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
-                            .setPlayerCommand(Player.COMMAND_SEEK_BACK)
-                            .setDisplayName(getString(R.string.skip_back))
-                            .setSlots(CommandButton.SLOT_BACK)
-                            .build(),
-                        CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30)
-                            .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
-                            .setDisplayName(getString(R.string.skip_forward))
-                            .setSlots(CommandButton.SLOT_FORWARD)
-                            .build(),
-                    ),
-                )
+                .setMediaButtonPreferences(skipButtons())
                 .build()
+        Skips.onChanged = {
+            chapterPlayer.updateSkips()
+            session?.setMediaButtonPreferences(skipButtons())
+        }
+    }
+
+    private fun skipButtons(): List<CommandButton> {
+        val back = Skips.backMs / 1000
+        val forward = Skips.forwardMs / 1000
+        // Media3 has numbers for some only.
+        val backIcon =
+            when (back) {
+                5L -> CommandButton.ICON_SKIP_BACK_5
+                10L -> CommandButton.ICON_SKIP_BACK_10
+                15L -> CommandButton.ICON_SKIP_BACK_15
+                30L -> CommandButton.ICON_SKIP_BACK_30
+                else -> CommandButton.ICON_SKIP_BACK
+            }
+        val forwardIcon =
+            when (forward) {
+                5L -> CommandButton.ICON_SKIP_FORWARD_5
+                10L -> CommandButton.ICON_SKIP_FORWARD_10
+                15L -> CommandButton.ICON_SKIP_FORWARD_15
+                30L -> CommandButton.ICON_SKIP_FORWARD_30
+                else -> CommandButton.ICON_SKIP_FORWARD
+            }
+        return listOf(
+            CommandButton.Builder(backIcon)
+                .setPlayerCommand(Player.COMMAND_SEEK_BACK)
+                .setDisplayName(getString(R.string.skip_back, back))
+                .setSlots(CommandButton.SLOT_BACK)
+                .build(),
+            CommandButton.Builder(forwardIcon)
+                .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
+                .setDisplayName(getString(R.string.skip_forward, forward))
+                .setSlots(CommandButton.SLOT_FORWARD)
+                .build(),
+        )
     }
 
     /** Other apps can only control it if Android lets them control all media. */
@@ -76,6 +100,7 @@ class PlaybackService : MediaSessionService() {
         session.takeIf { controllerInfo.isTrusted || controllerInfo.packageName == packageName }
 
     override fun onDestroy() {
+        Skips.onChanged = {}
         session?.run {
             player.release()
             release()
@@ -97,7 +122,8 @@ class PlaybackService : MediaSessionService() {
                 if (last == null) {
                     future.setException(IllegalStateException("Nothing to continue"))
                 } else {
-                    future.set(last)
+                    if (isForPlayback) mediaSession.player.setPlaybackSpeed(last.speed)
+                    future.set(last.items)
                 }
             }
             return future
@@ -124,16 +150,38 @@ fun playable(item: MediaItem): MediaItem =
 /** Where the chapters of an item start, in milliseconds. */
 const val CHAPTER_STARTS = "dev.abraham.libroam.CHAPTER_STARTS"
 
+fun chapterStarts(item: MediaItem?): LongArray =
+    item?.mediaMetadata?.extras?.getLongArray(CHAPTER_STARTS) ?: LongArray(0)
+
+/** How far the skip buttons go. Dart says so when it starts, and on every change. */
+object Skips {
+    var backMs = 15_000L
+        private set
+    var forwardMs = 30_000L
+        private set
+    var onChanged: () -> Unit = {}
+
+    fun set(
+        backMs: Long,
+        forwardMs: Long,
+    ) {
+        this.backMs = backMs
+        this.forwardMs = forwardMs
+        onChanged()
+    }
+}
+
 /**
  * Makes next and previous lead to chapters, for headsets and Android's controls. A book is
  * one item, so they would do nothing, or throw the listener back to its start.
+ *
+ * Also skips as far as [Skips] says, which ExoPlayer can't change once it is built.
  */
 @OptIn(UnstableApi::class)
 private class ChapterPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
-    private val starts: LongArray
-        get() =
-            player.currentMediaItem?.mediaMetadata?.extras?.getLongArray(CHAPTER_STARTS)
-                ?: LongArray(0)
+    private val starts get() = chapterStarts(player.currentMediaItem)
+
+    fun updateSkips() = invalidateState()
 
     override fun getState(): State {
         val state = super.getState()
@@ -149,7 +197,11 @@ private class ChapterPlayer(player: Player) : ForwardingSimpleBasePlayer(player)
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
         )
-        return state.buildUpon().setAvailableCommands(commands.build()).build()
+        return state.buildUpon()
+            .setAvailableCommands(commands.build())
+            .setSeekBackIncrementMs(Skips.backMs)
+            .setSeekForwardIncrementMs(Skips.forwardMs)
+            .build()
     }
 
     override fun handleSeek(
@@ -163,6 +215,7 @@ private class ChapterPlayer(player: Player) : ForwardingSimpleBasePlayer(player)
                 Player.COMMAND_SEEK_TO_NEXT -> starts.firstOrNull { it > now }
                 Player.COMMAND_SEEK_TO_PREVIOUS ->
                     starts.lastOrNull { it <= now - CHAPTER_START_MS } ?: 0
+                Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD -> positionMs
                 else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
             }
         // There is no chapter after the last one.

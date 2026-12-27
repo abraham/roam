@@ -2,13 +2,17 @@ import 'dart:math';
 
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/playback.dart';
+import 'package:libroam/model/settings.dart';
+import 'package:libroam/ui/bookmarks_page.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/player_bar.dart';
 import 'package:libroam/ui/position_builder.dart';
+import 'package:libroam/ui/speed_sheet.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/theme.dart';
 import 'package:libroam/ui/time.dart';
+import 'package:libroam/ui/timer_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 
 void openPlayer(BuildContext context, AppStore store) =>
@@ -74,6 +78,8 @@ class _PlayerPageState extends State<PlayerPage> {
                             _seekBar(context, state, _dragged ?? position),
                             const SizedBox(height: 16),
                             _buttons(state),
+                            const SizedBox(height: 16),
+                            _more(context, state),
                           ],
                         ),
                       ),
@@ -211,7 +217,9 @@ class _PlayerPageState extends State<PlayerPage> {
                 const SizedBox(width: double.infinity),
                 Text(formatTime(position)),
                 if (duration != null)
-                  Text('-${formatTime(duration - position)}'),
+                  Text(
+                    '-${formatTime(atSpeed(duration - position, state.speed))}',
+                  ),
               ],
             ),
           ),
@@ -220,23 +228,78 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _buttons(PlaybackState state) => Row(
-    mainAxisAlignment: MainAxisAlignment.center,
-    spacing: 16,
-    children: [
-      _SkipButton(
-        AppStore.skipBack,
-        isForward: false,
-        onPressed: () => _store.skip(-AppStore.skipBack),
-      ),
-      PlayButton(_store, state, size: ButtonSizeVariant.large),
-      _SkipButton(
-        AppStore.skipForward,
-        isForward: true,
-        onPressed: () => _store.skip(AppStore.skipForward),
-      ),
-    ],
+  Widget _buttons(PlaybackState state) => ValueListenableBuilder(
+    valueListenable: _store.settings,
+    builder: (context, settings, _) => Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 16,
+      children: [
+        _SkipButton(
+          settings.skipBack,
+          isForward: false,
+          onPressed: _store.skipBack,
+        ),
+        PlayButton(_store, state, size: ButtonSizeVariant.large),
+        _SkipButton(
+          settings.skipForward,
+          isForward: true,
+          onPressed: _store.skipForward,
+        ),
+      ],
+    ),
   );
+
+  Widget _more(BuildContext context, PlaybackState state) {
+    final hasTimer = state.timer != null;
+    final left = state.timerAt(DateTime.now());
+    final timer = switch (left) {
+      final left? => formatTime(left),
+      null when hasTimer => 'Chapter',
+      null => 'Timer',
+    };
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      children: [
+        Tooltip(
+          message: 'Speed',
+          child: TextButton.icon(
+            onPressed: () => openSpeed(
+              context,
+              speed: state.speed,
+              text:
+                  'Only for this book. The speed of the others is in the '
+                  'settings.',
+              onChanged: _store.setSpeed,
+            ),
+            icon: const Icon(Icons.speed_rounded),
+            label: Text(formatSpeed(state.speed)),
+          ),
+        ),
+        Tooltip(
+          message: 'Sleep timer',
+          child: TextButton.icon(
+            onPressed: () => openTimer(context, _store),
+            icon: Icon(
+              hasTimer ? Icons.bedtime_rounded : Icons.bedtime_outlined,
+            ),
+            label: Text(timer),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.bookmark_add_outlined),
+          tooltip: 'Add bookmark',
+          onPressed: () => addBookmark(context, _store),
+        ),
+        IconButton(
+          icon: const Icon(Icons.bookmarks_outlined),
+          tooltip: 'Bookmarks',
+          onPressed: () => openBookmarks(context, _store, state.isbn),
+        ),
+      ],
+    );
+  }
 }
 
 /// An arrow around how many seconds it skips.

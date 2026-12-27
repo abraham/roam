@@ -72,6 +72,9 @@ final class FakeLibroFm implements HttpClientAdapter {
   /// Where the listener is, by ISBN, the way Libro.fm stores it.
   final states = <String, Map<String, Object?>>{};
 
+  /// The bookmarks of Libro.fm's own apps, by ISBN.
+  final bookmarks = <String, List<Map<String, Object?>>>{};
+
   final requests = <RequestOptions>[];
   final _issued = <String>{};
   final _revoked = <String>{};
@@ -100,6 +103,24 @@ final class FakeLibroFm implements HttpClientAdapter {
     'finished': finished,
     'hidden': hidden,
   };
+
+  void bookmarkElsewhere(
+    String isbn,
+    String id, {
+    required int track,
+    required DateTime at,
+    double seconds = 0,
+    String note = '',
+  }) => (bookmarks[isbn] ??= [])
+    ..removeWhere((bookmark) => bookmark['uuid'] == id)
+    ..add({
+      'uuid': id,
+      'track_index': track,
+      'track_seconds': seconds,
+      'note': note,
+      'created_at': _time(at),
+      'changed_at': _time(at),
+    });
 
   static String _time(DateTime time) => DateTime.fromMillisecondsSinceEpoch(
     time.millisecondsSinceEpoch,
@@ -191,7 +212,13 @@ final class FakeLibroFm implements HttpClientAdapter {
         'total_pages': 1,
         'audiobooks': [
           for (final book in books)
-            {...book, 'user_metadata': _state('${book['isbn']}')},
+            {
+              ...book,
+              'user_metadata': {
+                ..._state('${book['isbn']}'),
+                'bookmarks': bookmarks['${book['isbn']}'] ?? const <Object>[],
+              },
+            },
         ],
       }),
       '/api/v12/library/sync_library' => _json(

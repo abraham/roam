@@ -1,5 +1,6 @@
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/load_problem.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:librofm/librofm.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -19,6 +20,12 @@ typedef StoredBook = ({
   Duration? duration,
   StoredDownload? download,
   StoredProgress? progress,
+
+  /// How fast to play it, in percent.
+  int speed,
+
+  /// Whether [speed] is only of this book.
+  bool hasOwnSpeed,
 });
 
 /// The rest of what is known about a book.
@@ -98,6 +105,38 @@ typedef UnsyncedProgress = ({
 
   /// Null if the listener didn't change it.
   bool? isFinished,
+});
+
+enum BookmarkKind {
+  /// Made on this device, and nowhere else.
+  own,
+
+  /// Made in one of Libro.fm's apps.
+  libroFm,
+
+  /// Where the sleep timer paused. Each book has at most one.
+  sleepStop,
+}
+
+typedef StoredBookmark = ({
+  String id,
+  String isbn,
+  BookmarkKind kind,
+  StoredPosition position,
+
+  /// The position in the whole book, and the title of its chapter, which also work
+  /// after the tracks were removed with the download. Null if they aren't known.
+  Duration? time,
+  String? chapterTitle,
+  String note,
+  DateTime createdAt,
+  DateTime changedAt,
+
+  /// Whether the listener changed one of Libro.fm on this device.
+  bool isEdited,
+
+  /// Only for one of Libro.fm, which would come back otherwise.
+  bool isDeleted,
 });
 
 typedef StoredTrack = ({Duration duration, String? chapterTitle});
@@ -225,6 +264,32 @@ final class AppDatabase {
       is_finished = coalesce(time_ms >= duration_ms - 1000, 0),
       is_finish_new = coalesce(time_ms >= duration_ms - 1000, 0);
     ''',
+    '''
+    -- What the listener chose for all books. Speeds are in percent.
+    CREATE TABLE settings (
+      only_one INTEGER PRIMARY KEY CHECK (only_one = 1),
+      skip_back_ms INTEGER NOT NULL,
+      skip_forward_ms INTEGER NOT NULL,
+      speed INTEGER NOT NULL
+    ) STRICT;
+    -- Null for the one in settings.
+    ALTER TABLE books ADD COLUMN speed INTEGER;
+    CREATE TABLE bookmarks (
+      id TEXT PRIMARY KEY,
+      isbn TEXT NOT NULL REFERENCES books,
+      kind TEXT NOT NULL CHECK (kind IN ('own', 'libroFm', 'sleepStop')),
+      track INTEGER NOT NULL,
+      offset_ms INTEGER NOT NULL,
+      time_ms INTEGER,
+      chapter_title TEXT,
+      note TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      changed_at INTEGER NOT NULL,
+      is_edited INTEGER NOT NULL,
+      is_deleted INTEGER NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX bookmarks_of_book ON bookmarks (isbn);
+    ''',
   ];
 
   final Database _db;
@@ -287,9 +352,11 @@ final class AppDatabase {
     [account.id, account.email],
   );
 
-  /// Because the listener asked for it. Leaves nothing of the account.
+  /// Because the listener asked for it. Leaves nothing of the account. Settings
+  /// aren't about it.
   void deleteAccount() => _transaction(() {
     for (final table in const [
+      'bookmarks',
       'positions',
       'tracks',
       'downloads',
@@ -312,7 +379,8 @@ final class AppDatabase {
   static const _shownBooks =
       '''
     SELECT isbn, title, cover_url, color, books.duration_ms AS book_ms,
-      status, problem, validator, file,
+      status, problem, validator, file, books.speed IS NOT NULL AS has_speed,
+      coalesce(books.speed, (SELECT speed FROM settings), 100) AS speed,
       $_progressColumns
     FROM books
     LEFT JOIN covers ON covers.url = cover_url
@@ -373,6 +441,8 @@ final class AppDatabase {
       _ => null,
     },
     progress: row['track'] == null ? null : _progress(row),
+    speed: row['speed'] as int,
+    hasOwnSpeed: row['has_speed'] == 1,
   );
 
   static StoredProgress _progress(Row row) => (
@@ -430,7 +500,10 @@ final class AppDatabase {
       ..execute('DELETE FROM book_authors')
       ..execute('DELETE FROM book_narrators');
     final insertBook = _db.prepare('''
-      INSERT INTO books
+      INSERT INTO books (
+        isbn, title, place, is_owned, subtitle, series, series_number,
+        description, publisher, published_at, duration_ms, cover_url, is_hidden
+      )
       VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
       ON CONFLICT DO UPDATE SET
         title = ?2, place = ?3, is_owned = 1, subtitle = ?4, series = ?5,
@@ -725,6 +798,104 @@ final class AppDatabase {
     'UPDATE positions SET time_ms = ?, duration_ms = ? WHERE isbn = ?',
     [time?.inMilliseconds, duration.inMilliseconds, isbn],
   );
+
+  Settings readSettings() {
+    final row = _db
+        .select('SELECT skip_back_ms, skip_forward_ms, speed FROM settings')
+        .firstOrNull;
+    if (row == null) return const Settings();
+    return Settings(
+      skipBack: Duration(milliseconds: row['skip_back_ms'] as int),
+      skipForward: Duration(milliseconds: row['skip_forward_ms'] as int),
+      speed: row['speed'] as int,
+    );
+  }
+
+  void writeSettings(Settings settings) =>
+      _db.execute('INSERT OR REPLACE INTO settings VALUES (1, ?, ?, ?)', [
+        settings.skipBack.inMilliseconds,
+        settings.skipForward.inMilliseconds,
+        settings.speed,
+      ]);
+
+  void writeSpeed(String isbn, int speed) =>
+      _db.execute('UPDATE books SET speed = ? WHERE isbn = ?', [speed, isbn]);
+
+  /// Of one book, or of all. Has the deleted ones too.
+  List<StoredBookmark> readBookmarks([String? isbn]) => [
+    for (final row in _db.select(
+      'SELECT * FROM bookmarks WHERE ?1 IS NULL OR isbn = ?1 '
+      'ORDER BY track, offset_ms, id',
+      [isbn],
+    ))
+      _bookmark(row),
+  ];
+
+  StoredBookmark? readBookmark(String id) {
+    final rows = _db.select('SELECT * FROM bookmarks WHERE id = ?', [id]);
+    return rows.isEmpty ? null : _bookmark(rows.single);
+  }
+
+  static StoredBookmark _bookmark(Row row) => (
+    id: row['id'] as String,
+    isbn: row['isbn'] as String,
+    kind: BookmarkKind.values.byName(row['kind'] as String),
+    position: _position(row),
+    time: _duration(row['time_ms']),
+    chapterTitle: row['chapter_title'] as String?,
+    note: row['note'] as String,
+    createdAt: _date(row['created_at'])!,
+    changedAt: _date(row['changed_at'])!,
+    isEdited: row['is_edited'] == 1,
+    isDeleted: row['is_deleted'] == 1,
+  );
+
+  /// Adds or replaces [changed], and deletes the ones with the IDs in [gone]. Does
+  /// nothing for books that are gone, such as after removing the account.
+  void writeBookmarks(
+    Iterable<StoredBookmark> changed, {
+    Iterable<String> gone = const [],
+  }) => _transaction(() {
+    for (final bookmark in changed) {
+      _db.execute(
+        '''
+        INSERT OR REPLACE INTO bookmarks (
+          isbn, id, kind, track, offset_ms, time_ms, chapter_title, note,
+          created_at, changed_at, is_edited, is_deleted
+        )
+        SELECT isbn, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+        FROM books WHERE isbn = ?1
+        ''',
+        [
+          bookmark.isbn,
+          bookmark.id,
+          bookmark.kind.name,
+          bookmark.position.track,
+          bookmark.position.offset.inMilliseconds,
+          bookmark.time?.inMilliseconds,
+          bookmark.chapterTitle,
+          bookmark.note,
+          bookmark.createdAt.millisecondsSinceEpoch,
+          bookmark.changedAt.millisecondsSinceEpoch,
+          bookmark.isEdited ? 1 : 0,
+          bookmark.isDeleted ? 1 : 0,
+        ],
+      );
+    }
+    for (final id in gone) {
+      _db.execute('DELETE FROM bookmarks WHERE id = ?', [id]);
+    }
+  });
+
+  /// The bookmarks and notes that only exist on this device.
+  int countOwnBookmarks() =>
+      _db
+              .select(
+                "SELECT count(*) AS count FROM bookmarks WHERE kind = 'own' "
+                "OR kind = 'libroFm' AND is_edited = 1 AND is_deleted = 0",
+              )
+              .single['count']
+          as int;
 
   static const _unsynced =
       'FROM positions JOIN books USING (isbn) WHERE is_synced = 0';

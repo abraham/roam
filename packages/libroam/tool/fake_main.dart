@@ -33,12 +33,20 @@ void main() {
 
 void _runFakeEngine(EngineArguments arguments) => runEngineWith(
   arguments,
-  adapter: FakeLibroFm(
-    bookCount: _bookCount,
-    trackCount: 36,
-    bytesPerSecond: 6000000,
-    coverSize: 1120,
-  ),
+  adapter:
+      FakeLibroFm(
+        bookCount: _bookCount,
+        trackCount: 36,
+        bytesPerSecond: 6000000,
+        coverSize: 1120,
+      )..bookmarkElsewhere(
+        FakeLibroFm.isbn(1),
+        '00000000-0000-4000-8000-000000000000',
+        track: 6,
+        seconds: 7,
+        at: DateTime.now().subtract(const Duration(days: 3)),
+        note: 'From an app of Libro.fm',
+      ),
   signIn: const SignIn('listener@example.com', FakeLibroFm.password),
 );
 

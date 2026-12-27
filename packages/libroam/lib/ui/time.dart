@@ -22,3 +22,10 @@ String formatAgo(Duration time) {
 String describeTime(Duration time) => time.inHours > 0
     ? '${time.inHours} hours ${time.inMinutes % 60} minutes'
     : '${time.inMinutes} minutes ${time.inSeconds % 60} seconds';
+
+/// Such as `1×` or `1.25×`, from percent.
+String formatSpeed(int speed) {
+  final hundredths = '${speed % 100}'.padLeft(2, '0');
+  final decimals = hundredths.replaceFirst(RegExp(r'0+$'), '');
+  return '${speed ~/ 100}${decimals.isEmpty ? '' : '.$decimals'}×';
+}

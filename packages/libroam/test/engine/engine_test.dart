@@ -8,10 +8,12 @@ import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/engine.dart';
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../fake_libro_fm.dart';
@@ -188,6 +190,11 @@ final class _Device {
     final ended = next<RefreshEnded>();
     engine.handle(const RefreshLibrary());
     expect((await ended).problem, isNull);
+  }
+
+  List<BookmarkView> bookmarks(String isbn) {
+    engine.handle(OpenBookmarks(isbn));
+    return (events.last as BookmarksLoaded).bookmarks;
   }
 
   /// The position in Libro.fm.
@@ -776,6 +783,210 @@ void main() {
     });
   });
 
+  group('speed:', () {
+    setUp(() async {
+      await device.signIn();
+      await device.download(isbn);
+      await device.download(otherIsbn);
+    });
+
+    test('is remembered for each book, and the others have the one from the '
+        'settings', () async {
+      const settings = Settings(
+        speed: 200,
+        skipBack: Duration(seconds: 10),
+        skipForward: Duration(seconds: 45),
+      );
+      device.listen(isbn, const Duration(minutes: 3));
+      device.engine
+        ..handle(SetSpeed(isbn, 150))
+        ..handle(const ChangeSettings(settings));
+      expect(device.book(isbn).progress?.text, '8 min left');
+      expect(device.book(isbn).progress?.percent, 20);
+
+      device.restart();
+      expect(
+        device.events.whereType<SettingsChanged>().single.settings,
+        settings,
+      );
+      final own = await device.play(isbn);
+      expect((own.speed, own.hasOwnSpeed), (150, true));
+      // It doesn't change where the listener is.
+      expect(own.start, const Duration(minutes: 3));
+      final other = await device.play(otherIsbn);
+      expect((other.speed, other.hasOwnSpeed), (200, false));
+    });
+
+    test('shows how long the others take after it changed', () {
+      device.listen(isbn, const Duration(minutes: 5));
+      final before = device.events.length;
+      device.engine.handle(const ChangeSettings(Settings(speed: 200)));
+      final loaded = device.events.skip(before).whereType<LibraryLoaded>().last;
+      expect(
+        loaded.books.singleWhere((book) => book.isbn == isbn).progress?.text,
+        '5 min left',
+      );
+    });
+  });
+
+  group('bookmarks:', () {
+    const minutes7 = Duration(minutes: 7);
+    DateTime ago(Duration duration) => DateTime.now().subtract(duration);
+
+    setUp(() async {
+      await device.signIn();
+      await device.download(isbn);
+    });
+
+    test('are saved with their chapter, and can be changed', () {
+      device.engine
+        ..handle(AddBookmark('b', isbn, minutes7))
+        ..handle(AddBookmark('a', isbn, const Duration(minutes: 1)))
+        ..handle(const EditBookmark('b', 'Good'));
+      device.restart();
+      final [first, second] = device.bookmarks(isbn);
+      expect(
+        (first.id, first.chapter, first.note),
+        ('a', 'Opening Credits', ''),
+      );
+      expect(second.chapter, 'Track 2');
+      expect(second.offset, const Duration(minutes: 2));
+      expect(second.time, minutes7);
+      expect(second.note, 'Good');
+      expect(device.bookmarks(otherIsbn), isEmpty);
+
+      device.engine.handle(const DeleteBookmark('a'));
+      expect(device.bookmarks(isbn).single.id, 'b');
+      device.engine.handle(const CountUnsynced());
+      expect((device.events.last as UnsyncedCounted).bookmarks, 1);
+    });
+
+    test('say so when they cannot be saved', () {
+      final before = device.events.length;
+      device.engine.handle(AddBookmark('a', otherIsbn, minutes7));
+      sqlite3.open('${device.folder.path}/libroam.db')
+        ..execute('DROP TABLE bookmarks')
+        ..close();
+      device.engine.handle(AddBookmark('b', isbn, minutes7));
+      expect(
+        device.events
+            .skip(before)
+            .whereType<BookmarkNotSaved>()
+            .map((event) => event.id),
+        ['a', 'b'],
+      );
+    });
+
+    test('stay when the download is removed', () async {
+      device.engine.handle(AddBookmark('a', isbn, const Duration(minutes: 1)));
+      final before = device.bookmarks(isbn);
+      device.engine.handle(RemoveDownload(isbn));
+      expect(device.bookmarks(isbn), before);
+      await device.download(isbn);
+      expect(device.bookmarks(isbn), before);
+    });
+
+    test('have the last place where the sleep timer paused first', () {
+      device.engine
+        ..handle(AddBookmark('a', isbn, const Duration(minutes: 1)))
+        ..handle(SaveSleepStop(isbn, minutes7))
+        ..handle(SaveSleepStop(isbn, const Duration(minutes: 11)));
+      final [stop, bookmark] = device.bookmarks(isbn);
+      expect(stop.isSleepStop, isTrue);
+      expect(stop.time, const Duration(minutes: 11));
+      expect(bookmark.isSleepStop, isFalse);
+      // Nobody would miss it.
+      device.engine.handle(const CountUnsynced());
+      expect((device.events.last as UnsyncedCounted).bookmarks, 1);
+    });
+
+    test('of Libro.fm are there too, and can be played once the book is '
+        'downloaded', () async {
+      device.libroFm
+        ..bookmarkElsewhere(
+          isbn,
+          'x',
+          track: 1,
+          seconds: 2.5,
+          at: ago(const Duration(days: 1)),
+          note: 'Hm',
+        )
+        ..bookmarkElsewhere(
+          otherIsbn,
+          'y',
+          track: 0,
+          seconds: 7,
+          at: ago(const Duration(days: 1)),
+        )
+        // The audio was replaced since.
+        ..bookmarkElsewhere(
+          otherIsbn,
+          'z',
+          track: 128,
+          at: ago(const Duration(days: 1)),
+        );
+      await device.refresh();
+      final here = device.bookmarks(isbn).single;
+      expect(here.time, const Duration(minutes: 5, milliseconds: 2500));
+      expect(here.note, 'Hm');
+
+      final [there, _] = device.bookmarks(otherIsbn);
+      expect(there.time, isNull);
+      expect((there.chapter, there.offset.inSeconds), ('Track 1', 7));
+      await device.download(otherIsbn);
+      final [found, lost] = device.bookmarks(otherIsbn);
+      expect((found.chapter, found.time?.inSeconds), ('Opening Credits', 7));
+      expect((lost.chapter, lost.time), ('Track 129', null));
+      // Those aren't lost with the account.
+      device.engine.handle(const CountUnsynced());
+      expect((device.events.last as UnsyncedCounted).bookmarks, 0);
+    });
+
+    test('of Libro.fm follow what happens there, and keep what was changed '
+        'here', () async {
+      final yesterday = ago(const Duration(days: 1));
+      for (final id in ['deleted', 'edited', 'left', 'removed']) {
+        device.libroFm.bookmarkElsewhere(isbn, id, track: 1, at: yesterday);
+      }
+      await device.refresh();
+      device.engine
+        ..handle(AddBookmark('own', isbn, minutes7))
+        ..handle(const EditBookmark('edited', 'Mine'))
+        ..handle(const DeleteBookmark('deleted'));
+      Map<String, String> notes() => {
+        for (final bookmark in device.bookmarks(isbn))
+          bookmark.id: bookmark.note,
+      };
+      const kept = {'edited': 'Mine', 'left': '', 'own': ''};
+      expect(notes(), {...kept, 'removed': ''});
+      device.engine.handle(const CountUnsynced());
+      expect((device.events.last as UnsyncedCounted).bookmarks, 2);
+
+      device.libroFm.bookmarks[isbn]!.removeWhere(
+        (b) => b['uuid'] == 'removed',
+      );
+      await device.refresh();
+      expect(notes(), kept);
+
+      // A later change there is the one that counts.
+      device.libroFm.bookmarkElsewhere(
+        isbn,
+        'edited',
+        track: 2,
+        at: DateTime.now(),
+        note: 'Theirs',
+      );
+      await device.refresh();
+      expect(notes(), {...kept, 'edited': 'Theirs'});
+
+      // One with a note from here stays, although it is gone there.
+      device.engine.handle(const EditBookmark('edited', 'Mine again'));
+      device.libroFm.bookmarks.clear();
+      await device.refresh();
+      expect(notes(), {'edited': 'Mine again', 'own': ''});
+    });
+  });
+
   group('syncing:', () {
     const minutes5 = Duration(minutes: 5);
     const minutes7 = Duration(minutes: 7);
@@ -804,7 +1015,7 @@ void main() {
       // Android has to call again.
       await device.next<PositionsNotSaved>();
       device.engine.handle(const CountUnsynced());
-      expect((device.events.last as UnsyncedCounted).count, 1);
+      expect((device.events.last as UnsyncedCounted).positions, 1);
 
       device.restart();
       await device.next<RefreshEnded>(since: 0);
@@ -812,7 +1023,7 @@ void main() {
       await device.refresh();
       expect(device.remote(isbn), (1, 120.0));
       device.engine.handle(const CountUnsynced());
-      expect((device.events.last as UnsyncedCounted).count, 0);
+      expect((device.events.last as UnsyncedCounted).positions, 0);
     });
 
     test('continues where another device was', () async {

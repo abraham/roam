@@ -5,32 +5,38 @@ import 'package:libroam/jobs/download_jobs.dart';
 import 'package:libroam/jobs/refresh_jobs.dart';
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/model/download_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/messages.dart';
 import 'package:libroam/model/playback.dart';
+import 'package:libroam/model/settings.dart';
 import 'package:libroam/playback/player.dart';
 import 'package:libroam/ui/app.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/library_page.dart';
 import 'package:libroam/ui/stores/app_store.dart';
 import 'package:libroam/ui/time.dart';
-import 'package:material_ui/material_ui.dart' show AppBar, ListTile;
+import 'package:material_ui/material_ui.dart'
+    show AppBar, ChoiceChip, ListTile, TextField;
 
 final class _FakePlayer implements Player {
   final calls = <String>[];
   late void Function(PlaybackState?) tell;
+  late void Function(String isbn, Duration position) onSlept;
   late Future<PlaybackItem?> Function() findLastPlayed;
   var attached = 0;
 
   @override
   void attach(
     void Function(PlaybackState?) onState, {
+    required void Function(String isbn, Duration position) onSlept,
     required Future<PlaybackItem?> Function() findLastPlayed,
   }) {
     tell = onState;
+    this.onSlept = onSlept;
     this.findLastPlayed = findLastPlayed;
     attached++;
   }
@@ -43,6 +49,16 @@ final class _FakePlayer implements Player {
   void pause() => calls.add('pause');
   @override
   void seekTo(Duration position) => calls.add('seek $position');
+  @override
+  void setSpeed(int speed) => calls.add('speed $speed');
+  @override
+  void setSkips({required Duration back, required Duration forward}) =>
+      calls.add('skips ${back.inSeconds} ${forward.inSeconds}');
+  @override
+  void startTimer(Duration? duration) =>
+      calls.add('timer ${duration?.inMinutes}');
+  @override
+  void cancelTimer() => calls.add('no timer');
   @override
   void stop() => calls.add('stop');
 }
@@ -161,6 +177,8 @@ void main() {
     bool hasFailed = false,
     Duration position = const Duration(minutes: 1),
     Duration ago = Duration.zero,
+    int speed = 100,
+    SleepTimer? timer,
   }) => PlaybackState(
     isbn: '1',
     title: 'A Book',
@@ -168,6 +186,8 @@ void main() {
     position: position,
     duration: const Duration(hours: 2),
     time: DateTime.now().subtract(ago),
+    speed: speed,
+    timer: timer,
     hasFailed: hasFailed,
   );
 
@@ -460,9 +480,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove account'));
       expect(sent.last, isA<CountUnsynced>());
-      store.handle(const UnsyncedCounted(2));
+      store.handle(const UnsyncedCounted(2, bookmarks: 3));
       await tester.pumpAndSettle();
       expect(find.textContaining('Your place in 2 books'), findsOne);
+      expect(find.textContaining('3 bookmarks are only'), findsOne);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(sent.whereType<RemoveAccount>(), isEmpty);
@@ -471,6 +492,7 @@ void main() {
       store.handle(const UnsyncedCounted(0));
       await tester.pumpAndSettle();
       expect(find.textContaining('is saved in Libro.fm'), findsOne);
+      expect(find.textContaining('bookmarks are only'), findsNothing);
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
       expect(sent.last, isA<RemoveAccount>());
@@ -529,6 +551,89 @@ void main() {
     expect(find.byTooltip('Resume A Book'), findsOne);
   });
 
+  group('bookmarks:', () {
+    final bookmarks = [
+      BookmarkView(
+        id: 'sleep-1',
+        chapter: 'Track 3',
+        offset: const Duration(minutes: 2),
+        time: const Duration(minutes: 12),
+        createdAt: DateTime.now().subtract(const Duration(hours: 8)),
+        isSleepStop: true,
+      ),
+      BookmarkView(
+        id: 'a',
+        chapter: 'Prologue',
+        offset: const Duration(minutes: 1),
+        time: const Duration(minutes: 1),
+        createdAt: DateTime.now(),
+        note: 'Good',
+      ),
+      BookmarkView(
+        id: 'b',
+        chapter: 'Track 129',
+        offset: const Duration(seconds: 7),
+        createdAt: DateTime.now(),
+      ),
+    ];
+
+    Future<void> openList(WidgetTester tester) async {
+      await pumpApp(tester);
+      await openPage(tester);
+      store.handle(BookmarksLoaded('1', bookmarks));
+      await tester.pump();
+      await tester.tap(find.text('3 bookmarks'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('lead to their places', (tester) async {
+      showBooks([book(const Downloaded())]);
+      await openList(tester);
+      expect(find.text('Track 3, 12:00, 8 hours ago'), findsOne);
+      expect(find.text('Track 129, after 0:07'), findsOne);
+      await tester.tap(find.text('Track 129, after 0:07'));
+      expect(sent.whereType<PlayBook>(), isEmpty);
+      await tester.tap(find.text('Where the sleep timer paused'));
+      await tester.pumpAndSettle();
+      expect((sent.last as PlayBook).from, const Duration(minutes: 12));
+      expect(find.text('3 bookmarks'), findsOne);
+    });
+
+    testWidgets('can be changed and deleted', (tester) async {
+      showBooks([book(const Downloaded())]);
+      await openList(tester);
+      await tester.tap(find.byTooltip('Change the bookmark at Prologue, 1:00'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit note'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect((sent.last as EditBookmark).note, '');
+
+      await tester.tap(find.byTooltip('Change the bookmark at Track 3, 12:00'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add note'), findsNothing);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect((sent.last as DeleteBookmark).id, 'sleep-1');
+      store.handle(const BookmarksLoaded('1', []));
+      await tester.pump();
+      expect(find.text('No bookmarks'), findsOne);
+    });
+
+    testWidgets('need a download to listen', (tester) async {
+      showBooks();
+      await openList(tester);
+      expect(find.textContaining('Download the book to listen'), findsOne);
+      await tester.tap(find.text('Good'));
+      await tester.pumpAndSettle();
+      expect(sent.whereType<PlayBook>(), isEmpty);
+    });
+  });
+
   testWidgets('manages the downloads', (tester) async {
     showBooks([
       book(const Downloaded()),
@@ -580,7 +685,7 @@ void main() {
       showBooks();
       await pumpApp(tester);
       await openPage(tester);
-      expect((sent.last as OpenBook).isbn, '1');
+      expect(sent.whereType<OpenBook>().single.isbn, '1');
       expect(find.text('An Author'), findsOne);
 
       store.handle(
@@ -929,6 +1034,172 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('has the speed of the book', (tester) async {
+      showBooks([book(const Downloaded())]);
+      store.handle(PlaybackReady(item()));
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false, position: Duration.zero));
+      await tester.pump();
+      await tester.tap(find.text('2 h left'));
+      await tester.pumpAndSettle();
+      // Another speed for all books is for this one too.
+      player.calls.clear();
+      store.handle(const SettingsChanged(Settings(speed: 125)));
+      expect(player.calls, ['skips 15 30', 'speed 125']);
+
+      await tester.tap(find.text('1×'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, '1.5×'));
+      await tester.tap(find.byTooltip('Faster'));
+      expect(player.calls.skip(2), ['speed 150', 'speed 155']);
+      expect((sent.last as SetSpeed).speed, 155);
+      player.tell(
+        playback(isPlaying: false, position: Duration.zero, speed: 160),
+      );
+      await tester.pump();
+      // Of the time, not of the audio.
+      expect(find.text('-1:15:00'), findsOne);
+
+      // From now on, it has its own.
+      player.calls.clear();
+      store.handle(const SettingsChanged(Settings(speed: 200)));
+      expect(player.calls, ['skips 15 30']);
+    });
+
+    testWidgets('has a sleep timer', (tester) async {
+      showBooks([book(const Downloaded())]);
+      store.handle(PlaybackReady(item()));
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pump();
+      await tester.tap(find.text('1 h 59 min left'));
+      await tester.pumpAndSettle();
+      Future<void> choose(String label) async {
+        await tester.tap(find.byTooltip('Sleep timer'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await choose('30 min');
+      await choose('End of chapter');
+      await choose('Other');
+      await tester.enterText(find.byType(TextField), '42');
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      expect(player.calls.skip(1), ['timer 30', 'timer null', 'timer 42']);
+      expect(find.text('Sleep timer'), findsNothing);
+
+      player.tell(
+        playback(
+          isPlaying: false,
+          timer: const SleepTimer(Duration(minutes: 12, seconds: 5)),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('12:05'), findsOne);
+      await choose('Add 5 minutes');
+      expect(player.calls.last, 'timer 17');
+      await tester.tap(find.text('Turn off'));
+      await tester.pumpAndSettle();
+      expect(player.calls.last, 'no timer');
+
+      player.tell(playback(isPlaying: false, timer: const SleepTimer(null)));
+      await tester.pump();
+      expect(find.text('Chapter'), findsOne);
+
+      player.onSlept('1', const Duration(minutes: 3));
+      expect((sent.last as SaveSleepStop).position, const Duration(minutes: 3));
+    });
+
+    testWidgets('has no timer for the end of a chapter without chapters', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pump();
+      await tester.tap(find.text('1 h 59 min left'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Sleep timer'));
+      await tester.pumpAndSettle();
+      expect(find.text('5 min'), findsOne);
+      expect(find.text('End of chapter'), findsNothing);
+    });
+
+    testWidgets('skips as far as the settings say', (tester) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Skip back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('45 seconds'));
+      await tester.pumpAndSettle();
+      final settings = (sent.last as ChangeSettings).settings;
+      expect(settings, const Settings(skipBack: Duration(seconds: 45)));
+      store.handle(SettingsChanged(settings));
+      expect(player.calls, ['skips 45 30']);
+      await tester.pump();
+      expect(find.text('45 seconds'), findsOne);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      player.tell(playback(isPlaying: false));
+      await tester.pump();
+      await tester.tap(find.text('1 h 59 min left'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back 45 seconds'));
+      expect(player.calls.last, 'seek 0:00:15.000000');
+    });
+
+    testWidgets('saves a bookmark, and then its note', (tester) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pump();
+      await tester.tap(find.text('1 h 59 min left'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add bookmark'));
+      await tester.pump();
+      final command = sent.last as AddBookmark;
+      expect(command.position, const Duration(minutes: 1));
+      // Only once it is.
+      expect(find.text('Bookmark saved'), findsNothing);
+      store.handle(
+        BookmarksLoaded('1', [
+          BookmarkView(
+            id: command.id,
+            chapter: 'Prologue',
+            offset: const Duration(minutes: 1),
+            time: const Duration(minutes: 1),
+            createdAt: DateTime.now(),
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bookmark saved'), findsOne);
+      await tester.tap(find.text('Add note'));
+      await tester.pumpAndSettle();
+      expect(find.text('Prologue, 1:00'), findsOne);
+      await tester.enterText(find.byType(TextField), ' Good ');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final edit = sent.last as EditBookmark;
+      expect((edit.id, edit.note), (command.id, 'Good'));
+
+      for (final failure in [
+        (String id) => BookmarkNotSaved(id),
+        (String _) => const EngineFailed('Stopped'),
+      ]) {
+        await tester.tap(find.byTooltip('Add bookmark'));
+        store.handle(failure((sent.last as AddBookmark).id));
+        await tester.pumpAndSettle();
+        expect(find.textContaining("couldn't be saved"), findsOne);
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+      }
+    });
+
     test('knows where it is between updates', () {
       final state = playback();
       Duration after(Duration time) => state.positionAt(state.time.add(time));
@@ -937,8 +1208,27 @@ void main() {
         const Duration(minutes: 1, seconds: 3),
       );
       expect(after(const Duration(days: 1)), const Duration(hours: 2));
+      final fast = playback(
+        speed: 150,
+        timer: const SleepTimer(Duration(minutes: 1)),
+      );
+      final later = fast.time.add(const Duration(seconds: 20));
+      expect(fast.positionAt(later), const Duration(minutes: 1, seconds: 30));
+      // A timer is about time, not about audio.
+      expect(fast.timerAt(later), const Duration(seconds: 40));
       expect(after(const Duration(days: -1)), const Duration(minutes: 1));
     });
+  });
+
+  test('writes speeds without zeros', () {
+    expect([50, 100, 105, 125, 150, 300].map(formatSpeed), [
+      '0.5×',
+      '1×',
+      '1.05×',
+      '1.25×',
+      '1.5×',
+      '3×',
+    ]);
   });
 
   test('says how long ago something was', () {
@@ -1044,6 +1334,57 @@ void main() {
         await tester.ensureVisible(find.text('Prologue'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Prologue'));
+      },
+      for (final (name, tooltip) in [
+        ('the speed', 'Speed'),
+        ('the sleep timer', 'Sleep timer'),
+      ])
+        name: (tester) async {
+          showBooks([book(const Downloaded())]);
+          store.handle(PlaybackReady(item()));
+          player.tell(
+            playback(
+              isPlaying: false,
+              timer: const SleepTimer(Duration(minutes: 12)),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('1 h 59 min left'));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.byTooltip(tooltip));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip(tooltip));
+        },
+      'the bookmarks': (tester) async {
+        showBooks([book(const Downloaded())]);
+        await tester.pump();
+        await openPage(tester);
+        store.handle(
+          BookmarksLoaded('1', [
+            for (final isSleepStop in [true, false])
+              BookmarkView(
+                id: '$isSleepStop',
+                chapter: 'Track 3',
+                offset: Duration.zero,
+                time: const Duration(minutes: 10),
+                createdAt: DateTime.now(),
+                note: 'A note that is long enough for another line',
+                isSleepStop: isSleepStop,
+              ),
+          ]),
+        );
+        await tester.pump();
+        await tester.ensureVisible(find.text('2 bookmarks'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2 bookmarks'));
+      },
+      'how far to skip': (tester) async {
+        showBooks([]);
+        await tester.pump();
+        await tester.tap(find.byTooltip('Settings'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.text('Skip back'), 100);
+        await tester.tap(find.text('Skip back'));
       },
       'choosing where to continue': (tester) async {
         showBooks([book(const Downloaded())]);

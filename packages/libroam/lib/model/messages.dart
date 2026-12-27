@@ -1,9 +1,11 @@
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/book_view.dart';
+import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_view.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/playback.dart';
+import 'package:libroam/model/settings.dart';
 
 /// Sent from the UI isolate to the engine isolate.
 sealed class Command {
@@ -117,7 +119,66 @@ final class SetFinished extends Command {
   final bool isFinished;
 }
 
-/// Asks how many positions Libro.fm doesn't have yet.
+/// Remembers how fast to play a book.
+final class SetSpeed extends Command {
+  const SetSpeed(this.isbn, this.speed);
+
+  final String isbn;
+
+  /// In percent.
+  final int speed;
+}
+
+final class ChangeSettings extends Command {
+  const ChangeSettings(this.settings);
+
+  final Settings settings;
+}
+
+/// Asks for the bookmarks of a book.
+final class OpenBookmarks extends Command {
+  const OpenBookmarks(this.isbn);
+
+  final String isbn;
+}
+
+/// Saves a place in the book that is playing. Answered by [BookmarksLoaded] or
+/// [BookmarkNotSaved].
+final class AddBookmark extends Command {
+  const AddBookmark(this.id, this.isbn, this.position);
+
+  final String id;
+  final String isbn;
+
+  /// Time in the file.
+  final Duration position;
+}
+
+/// Replaces the note of a bookmark. Empty for none.
+final class EditBookmark extends Command {
+  const EditBookmark(this.id, this.note);
+
+  final String id;
+  final String note;
+}
+
+final class DeleteBookmark extends Command {
+  const DeleteBookmark(this.id);
+
+  final String id;
+}
+
+/// The sleep timer paused a book, so the listener may want to return there.
+final class SaveSleepStop extends Command {
+  const SaveSleepStop(this.isbn, this.position);
+
+  final String isbn;
+
+  /// Time in the file.
+  final Duration position;
+}
+
+/// Asks what Libro.fm doesn't have, and would be lost with the account.
 final class CountUnsynced extends Command {
   const CountUnsynced();
 }
@@ -267,9 +328,13 @@ final class PositionsNotSaved extends EngineEvent {
 
 /// Answers [CountUnsynced].
 final class UnsyncedCounted extends EngineEvent {
-  const UnsyncedCounted(this.count);
+  const UnsyncedCounted(this.positions, {this.bookmarks = 0});
 
-  final int count;
+  /// These can still be sent.
+  final int positions;
+
+  /// Bookmarks can't be sent to Libro.fm.
+  final int bookmarks;
 }
 
 /// Answers [FindLastPlayed]. Null if there is nothing to continue with.
@@ -293,6 +358,29 @@ final class PlaybackReady extends EngineEvent {
   const PlaybackReady(this.item);
 
   final PlaybackItem item;
+}
+
+/// Sent when the engine starts, and after [ChangeSettings].
+final class SettingsChanged extends EngineEvent {
+  const SettingsChanged(this.settings);
+
+  final Settings settings;
+}
+
+final class BookmarkNotSaved extends EngineEvent {
+  const BookmarkNotSaved(this.id);
+
+  final String id;
+}
+
+/// Answers [OpenBookmarks], and is sent again when they change.
+final class BookmarksLoaded extends EngineEvent {
+  const BookmarksLoaded(this.isbn, this.bookmarks);
+
+  final String isbn;
+
+  /// In the order of the book, after the place where the sleep timer paused.
+  final List<BookmarkView> bookmarks;
 }
 
 /// The engine can't start, or stopped. It does nothing until it is restarted.

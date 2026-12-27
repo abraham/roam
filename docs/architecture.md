@@ -31,7 +31,7 @@ packages/libroam/lib/
     run_engine.dart    # entry point of the isolate
     engine.dart        # passes each command to its domain
     track_timeline.dart  # converts between tracks and time in the file
-    accounts/  artwork/  database/  downloads/  library/  progress/  sync/
+    accounts/  artwork/  bookmarks/  database/  downloads/  library/  progress/  sync/
   frame_recorder.dart  # logs how fast the app is, for the scripts in tool/
   jobs/                # asks Android for time to download and refresh
   playback/            # controls the audio player
@@ -93,11 +93,36 @@ unplugged headphones, the notification, and headsets.
   that Android has. The notification has room for skipping by seconds only. Previous
   leads to the start of the chapter, or to the one before in its first 3 seconds, as in
   [AppStore](../packages/libroam/lib/ui/stores/app_store.dart).
+- The skip buttons of the app, Android, and headsets go as far as the settings say.
+  ExoPlayer can't change that once it is built, so `ChapterPlayer` does it. Dart tells
+  Kotlin when it starts, and `Skips` keeps it for as long as the process lives.
 - Play on a headset continues the last book when the app isn't running. Android starts
   the service, which starts Dart and asks it for the book.
 
 The player says where it is on every change, and every 5 seconds while playing. The UI
 works out the time in between.
+
+### Speed
+
+Speeds are in percent, from 50 to 300. A book has its own once the listener chose one,
+and the one from the settings before that. The player keeps the pitch.
+
+Positions, chapters, and bookmarks are always in the time of the audio, so the speed
+never moves them. Right after a change, the player only estimates where it is, so Kotlin
+waits a moment before it tells Dart. Only what is left is shown at the speed of the book, also in the
+library.
+
+### Sleep timer
+
+`SleepTimer` is next to the player in Kotlin, so it doesn't depend on Dart or the screen.
+
+- It only counts while a book plays. After a pause of 30 minutes, or at the end of the
+  book, it is off.
+- It fades out for the last 10 seconds, or 2 seconds at the end of a chapter, where the
+  book is still being read.
+- The end of a chapter is found again after every jump, so it is always about the chapter
+  that plays.
+- The place where it paused is saved as a bookmark of its own kind, one for each book.
 
 ### Downloads
 
@@ -170,6 +195,24 @@ in Libro.fm. The latest change wins, which is Libro.fm's own rule.
 They are the tracks of the audio that was downloaded, so a book has them after its
 download. About half of the books have no titles, and show "Track 3" instead. Whether the
 M4B files have chapters of their own isn't known, and nothing reads them.
+
+### Bookmarks
+
+[Bookmarks](../packages/libroam/lib/engine/bookmarks/bookmarks.dart) are stored like
+positions, with their time and chapter title, so they stay readable after the download
+is removed.
+
+- Libro.fm's own are copied with each refresh. If a book has one that can't be read,
+  nothing about its bookmarks changes, so none is taken for deleted.
+- Nothing is sent back, since how to do that isn't known. New ones, notes, and deletions
+  stay on this device. `is_edited` and `is_deleted` keep a refresh from undoing them, until
+  the bookmark changes in Libro.fm again.
+- Removing the account says how many would be lost.
+
+### Settings
+
+They are in the table `settings`, and stay when the account is removed. The engine sends
+them when it starts, before anything can play.
 
 ### Covers
 
@@ -250,6 +293,10 @@ With Android API 36:
 - Previous and next from outside the app, and the controls in the notification.
 - Play from outside the app while it wasn't running, also with nothing to continue.
 - Playing the last chapter to its end, and starting over.
+- A sleep timer of a minute with the screen off, which faded out and paused on time, and
+  one at the end of a chapter at double speed.
+- Starting a book from outside the app at its own speed, and skipping by other seconds
+  than usual.
 
 **Syncing was only tried with the made-up Libro.fm**, which follows
 [what is known about the API](libro-fm-api.md#save-positions).

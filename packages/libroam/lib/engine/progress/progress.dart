@@ -125,6 +125,8 @@ final class Progress {
       authors: book.authors.join(', '),
       path: file.path,
       start: start,
+      speed: book.speed,
+      hasOwnSpeed: book.hasOwnSpeed,
       coverPath: switch (book.coverUrl) {
         final url? => _coverPathOf(url),
         null => null,

@@ -4,6 +4,7 @@ import 'package:libroam/model/chapter_view.dart';
 import 'package:libroam/model/download_state.dart';
 import 'package:libroam/ui/book_actions.dart';
 import 'package:libroam/ui/book_row.dart';
+import 'package:libroam/ui/bookmarks_page.dart';
 import 'package:libroam/ui/chapters_page.dart';
 import 'package:libroam/ui/cover.dart';
 import 'package:libroam/ui/player_bar.dart';
@@ -34,10 +35,11 @@ class BookPage extends StatefulWidget {
 
 class _BookPageState extends State<BookPage> {
   late final _details = widget.store.library.details(widget.book.value.isbn);
+  late final _bookmarks = widget.store.bookmarks.open(widget.book.value.isbn);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.book, _details]),
+    listenable: Listenable.merge([widget.book, _details, _bookmarks]),
     builder: (context, _) {
       final book = widget.book.value;
       return Scaffold(
@@ -187,6 +189,16 @@ class _BookPageState extends State<BookPage> {
           onPressed: () => _openChapters(context, book, chapters),
           icon: const Icon(Icons.list_rounded),
           label: Text('${chapters.length} chapters'),
+        ),
+      if (_bookmarks.value case final bookmarks? when bookmarks.isNotEmpty)
+        TextButton.icon(
+          onPressed: () => openBookmarks(context, widget.store, isbn),
+          icon: const Icon(Icons.bookmarks_outlined),
+          label: Text(
+            bookmarks.length == 1
+                ? '1 bookmark'
+                : '${bookmarks.length} bookmarks',
+          ),
         ),
       TextButton(
         onPressed: () => widget.store.library.setFinished(
