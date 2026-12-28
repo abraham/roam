@@ -1,18 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The logo: a sound wave shaped like an open book. Also in ic_notification.xml and docs/logo.svg. -->
+<!-- The logo: a sound wave as a mountain range, with the sun. Also in ic_notification.xml and docs/logo.svg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M29,40V66M37,34V70M45,43V73M63,43V73M71,34V70M79,40V66"
+        android:pathData="M29,54V64M37,45V68M45,35V72M54,44V77M63,54V72M71,50V68M79,56V64"
         android:strokeColor="#F6EEE3"
         android:strokeLineCap="round"
         android:strokeWidth="5.4" />
     <path
-        android:pathData="M54,53V80"
-        android:strokeColor="#F7BB72"
-        android:strokeLineCap="round"
-        android:strokeWidth="5.4" />
+        android:fillColor="#F7BB72"
+        android:pathData="M63,35a7,7 0 1,0 14,0a7,7 0 1,0 -14,0z" />
 </vector>
