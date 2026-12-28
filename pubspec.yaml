@@ -1,4 +1,4 @@
-name: libroam_workspace
+name: roam_workspace
 publish_to: none
 
 environment:
@@ -6,4 +6,4 @@ environment:
 
 workspace:
   - packages/librofm
-  - packages/libroam
+  - packages/roam

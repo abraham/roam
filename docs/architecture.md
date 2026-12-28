@@ -9,9 +9,9 @@ they are implemented.
 | Package | Owns | Must not use |
 |---|---|---|
 | `librofm` | Libro.fm authentication, requests, models, pagination, and errors | Flutter, app storage |
-| `libroam` | Everything else: UI, state, playback, persistence, downloads, and Android | |
+| `roam` | Everything else: UI, state, playback, persistence, downloads, and Android | |
 
-`libroam` depends on `librofm` through the Dart workspace, never the other way
+`roam` depends on `librofm` through the Dart workspace, never the other way
 around.
 
 `librofm` gets its `Dio` from the engine, and waits at most 30 seconds at a time where
@@ -19,10 +19,10 @@ that sets no timeouts. Its exceptions separate a rejected login from every other
 failure, for the signed-out banner. Its models compare by value, so the engine can tell
 which books changed. See [libro-fm-api.md](libro-fm-api.md) for what it relies on.
 
-## Layout of `libroam`
+## Layout of `roam`
 
 ```text
-packages/libroam/lib/
+packages/roam/lib/
   main.dart
   start.dart           # connects the engine, Android, and the stores
   engine_client.dart   # starts the engine and carries messages
@@ -43,17 +43,17 @@ Folders without code hold a `.gitkeep`. Delete it when adding the first file.
 
 ## Messages
 
-- [start.dart](../packages/libroam/lib/start.dart) starts the engine before Flutter's
+- [start.dart](../packages/roam/lib/start.dart) starts the engine before Flutter's
   binding. Commands sent before it is ready
-  wait in [engine_client.dart](../packages/libroam/lib/engine_client.dart).
+  wait in [engine_client.dart](../packages/roam/lib/engine_client.dart).
 - Commands and events are sealed classes in
-  [messages.dart](../packages/libroam/lib/model/messages.dart), so the analyzer finds
+  [messages.dart](../packages/roam/lib/model/messages.dart), so the analyzer finds
   every place that has to handle a new one.
 - `OpenLibrary` has a number that goes up with each request, and its answer repeats
-  it. [LibraryStore](../packages/libroam/lib/ui/stores/library_store.dart) ignores
+  it. [LibraryStore](../packages/roam/lib/ui/stores/library_store.dart) ignores
   answers to earlier ones. Do the same for everything else that can be asked twice.
 - `LibraryLoaded` has all books, for a new view only. After that,
-  [Library](../packages/libroam/lib/engine/library/library.dart) knows what the UI has,
+  [Library](../packages/roam/lib/engine/library/library.dart) knows what the UI has,
   and sends what is different: `BookChanged` for one book, and `LibraryChanged` for
   several, their order, or the one to continue with. Call its `sendChanges` after
   changing more than one book.
@@ -61,7 +61,7 @@ Folders without code hold a `.gitkeep`. Delete it when adding the first file.
   private, and the engine continues. If it is about a command, the UI gets a
   `CommandFailed` with that command, also when there is no engine. So every command is
   done or fails, and nothing waits in vain. A new command has to be handled in `_fail` of
-  [AppStore](../packages/libroam/lib/ui/stores/app_store.dart): it is either a question
+  [AppStore](../packages/roam/lib/ui/stores/app_store.dart): it is either a question
   of a page, or a change that the listener can try again. Those stay in a banner on
   every page until then, unless the same was changed again since. If the engine can't start, or stops, there is one
   `EngineFailed`. The library then shows an error with a button that starts a new
@@ -70,7 +70,7 @@ Folders without code hold a `.gitkeep`. Delete it when adding the first file.
 ## Android
 
 The Kotlin code is in
-[android/app/src/main/kotlin](../packages/libroam/android/app/src/main/kotlin/dev/abraham/libroam).
+[android/app/src/main/kotlin](../packages/roam/android/app/src/main/kotlin/dev/abraham/roam).
 
 - **One Flutter engine per process.** `DartRuntime` has it, and the activity, playback,
   and download jobs all use that one. So there is one engine isolate, and nothing else
@@ -79,9 +79,9 @@ The Kotlin code is in
 - **Dart runs without a screen.** A job can start the process, which runs `main` as
   usual. Don't assume in Dart that someone is looking.
 - Android can't send messages to background isolates, so the UI isolate passes them
-  on: [AppStore](../packages/libroam/lib/ui/stores/app_store.dart) connects the engine
-  to [Player](../packages/libroam/lib/playback/player.dart) and
-  [DownloadJobs](../packages/libroam/lib/jobs/download_jobs.dart). Each has a channel
+  on: [AppStore](../packages/roam/lib/ui/stores/app_store.dart) connects the engine
+  to [Player](../packages/roam/lib/playback/player.dart) and
+  [DownloadJobs](../packages/roam/lib/jobs/download_jobs.dart). Each has a channel
   in Kotlin. Dart calls `attach` first, so nothing is sent before it listens.
 - Backups are off, since they would have the login.
 
@@ -102,7 +102,7 @@ unplugged headphones, the notification, and headsets.
   `ChapterPlayer` makes them lead to chapters instead, for headsets and everything else
   that Android has. The notification has room for skipping by seconds only. Previous
   leads to the start of the chapter, or to the one before in its first 3 seconds, as in
-  [AppStore](../packages/libroam/lib/ui/stores/app_store.dart).
+  [AppStore](../packages/roam/lib/ui/stores/app_store.dart).
 - The skip buttons of the app, Android, and headsets go as far as the settings say.
   ExoPlayer can't change that once it is built, so `ChapterPlayer` does it. Dart tells
   Kotlin when it starts, and `Skips` keeps it for as long as the process lives.
@@ -155,14 +155,14 @@ library.
 
 ## Data
 
-- [database.dart](../packages/libroam/lib/engine/database/database.dart) opens the
+- [database.dart](../packages/roam/lib/engine/database/database.dart) opens the
   database. If it can't be opened, the app says so and leaves the file alone. Everything
   else is in parts of it, with one extension of `AppDatabase` for each topic, such as
-  [positions.dart](../packages/libroam/lib/engine/database/positions.dart). Only they can
+  [positions.dart](../packages/roam/lib/engine/database/positions.dart). Only they can
   use SQL, and the others only see `AppDatabase`.
-- [migrations.dart](../packages/libroam/lib/engine/database/migrations.dart) has the
+- [migrations.dart](../packages/roam/lib/engine/database/migrations.dart) has the
   schema as a list of migrations. Only add to it.
-- [stored.dart](../packages/libroam/lib/engine/database/stored.dart) has what it reads
+- [stored.dart](../packages/roam/lib/engine/database/stored.dart) has what it reads
   and writes. Types with many fields are classes, and all of their fields are required, so
   the analyzer finds every place that has to know about a new one. Change progress and
   bookmarks with `copyWith`, never field by field.
@@ -175,13 +175,13 @@ library.
 - What Libro.fm says replaces the library in one transaction. The table `refreshes`
   has when that last worked, and how it last failed.
 - Positions are stored as Libro.fm does: a track, counted from zero, and the time since
-  its start. [TrackTimeline](../packages/libroam/lib/engine/track_timeline.dart)
+  its start. [TrackTimeline](../packages/roam/lib/engine/track_timeline.dart)
   converts them to time in the file. That time is stored too, since the tracks are gone
   once a download is removed.
 
 ### Progress
 
-[PositionSync](../packages/libroam/lib/engine/sync/sync.dart) keeps it the same here and
+[PositionSync](../packages/roam/lib/engine/sync/sync.dart) keeps it the same here and
 in Libro.fm. The latest change wins, which is Libro.fm's own rule.
 
 - Every change waits in `positions` until Libro.fm has it, with the time of listening.
@@ -232,7 +232,7 @@ M4B files have chapters of their own isn't known, and nothing reads them.
 
 ### Bookmarks
 
-[Bookmarks](../packages/libroam/lib/engine/bookmarks/bookmarks.dart) are stored like
+[Bookmarks](../packages/roam/lib/engine/bookmarks/bookmarks.dart) are stored like
 positions, with their time and chapter title, so they stay readable after the download
 is removed.
 
@@ -251,21 +251,21 @@ them when it starts, before anything can play.
 ### Finding books
 
 - The engine sends each book with its state and `searchText`, which has everything to
-  find it by. [fold](../packages/libroam/lib/model/fold.dart) takes away case, accents,
+  find it by. [fold](../packages/roam/lib/model/fold.dart) takes away case, accents,
   and punctuation, there and in what is typed.
 - Filters and search only compare those, so
-  [LibraryStore](../packages/libroam/lib/ui/stores/library_store.dart) does it right away
+  [LibraryStore](../packages/roam/lib/ui/stores/library_store.dart) does it right away
   in the UI isolate. A book that changes appears or disappears by itself.
 - Archived books are only in the library with the filter for them. They are never offered
   to continue with, also not to a headset. Search has them last, and the pages of groups,
   such as authors, have them too, since a series would look incomplete otherwise. Both
   show that they are archived. Their downloads stay.
 - The engine sorts the library, by what the listener chose in
-  [order.dart](../packages/libroam/lib/engine/library/order.dart). Authors are sorted by
+  [order.dart](../packages/roam/lib/engine/library/order.dart). Authors are sorted by
   the last word of their name, which is a guess. The books in progress come from the
   engine too, the first 20 of them in the order they were played.
-- Authors, narrators, series, genres, and publishers have no IDs in LibroAM, only names.
-  [groupKey](../packages/libroam/lib/engine/library/groups.dart) makes one from the name,
+- Authors, narrators, series, genres, and publishers have no IDs in Roam, only names.
+  [groupKey](../packages/roam/lib/engine/library/groups.dart) makes one from the name,
   which is the same for "J.R.R. Tolkien" and "J. R. R. Tolkien", or with and without "The"
   and "Series". Two authors with the same name can't be told apart, and neither can two
   series, so the authors are shown with every book.
@@ -276,7 +276,7 @@ them when it starts, before anything can play.
 
 ### Covers
 
-[Artwork](../packages/libroam/lib/engine/artwork/artwork.dart) downloads them, 8 at a
+[Artwork](../packages/roam/lib/engine/artwork/artwork.dart) downloads them, 8 at a
 time with up to 60 waiting.
 
 - They are a cache of 200 MB. The ones that were shown the longest ago are deleted
@@ -286,25 +286,25 @@ time with up to 60 waiting.
 - Each has a dark color, found in another isolate since decoding is slow. It is the
   placeholder, and the background of the book's page.
 - Rows ask for a cover when they are built.
-  [CoverStore](../packages/libroam/lib/ui/stores/cover_store.dart) sends all requests of
+  [CoverStore](../packages/roam/lib/ui/stores/cover_store.dart) sends all requests of
   a frame at once.
 
 ## UI
 
 - Stores have a `ValueListenable` for each thing that changes on its own.
-  [AppStore](../packages/libroam/lib/ui/stores/app_store.dart) passes them the events.
-- What is loaded is a [RemoteData](../packages/libroam/lib/model/remote_data.dart), and
+  [AppStore](../packages/roam/lib/ui/stores/app_store.dart) passes them the events.
+- What is loaded is a [RemoteData](../packages/roam/lib/model/remote_data.dart), and
   every page shows all four states of it. The engine mostly answers within milliseconds,
-  so [loading.dart](../packages/libroam/lib/ui/loading.dart) only says that something is
+  so [loading.dart](../packages/roam/lib/ui/loading.dart) only says that something is
   pending after 300 ms. An answer stays while the same is asked again, also if that fails.
-- Pages ask through [Questions](../packages/libroam/lib/ui/stores/questions.dart), with
+- Pages ask through [Questions](../packages/roam/lib/ui/stores/questions.dart), with
   `open` in `initState` and `close` in `dispose`. Only what an open page shows is asked
   for again when the library changes.
 - A page stays mounted while others cover it. Only move what is on the screen, such as
-  with [PositionBuilder](../packages/libroam/lib/ui/position_builder.dart).
+  with [PositionBuilder](../packages/roam/lib/ui/position_builder.dart).
 - The library is the home page, and other pages open on top of it. There is no
   navigation bar, which leaves the bottom of the screen for the player.
-- The design is in [theme.dart](../packages/libroam/lib/ui/theme.dart). It is always
+- The design is in [theme.dart](../packages/roam/lib/ui/theme.dart). It is always
   dark and nearly neutral, so covers have the strongest colors. There is one accent
   color, for what can be done. The background is also in `res/values/colors.xml`, so the
   window doesn't flash while the app starts.
@@ -316,10 +316,10 @@ time with up to 60 waiting.
   matters in search, so that has rows. So does the library with large text, since there is
   no space for it below a cover.
 - What a book has in common with others is a chip on its page: authors, series, narrators,
-  genres, and the publisher. [GroupPage](../packages/libroam/lib/ui/group_page.dart) is
+  genres, and the publisher. [GroupPage](../packages/roam/lib/ui/group_page.dart) is
   the library with only those books. It opens on top, so going back leads to the book, and
   has filters of its own. It shares the grid in
-  [book_grid.dart](../packages/libroam/lib/ui/book_grid.dart) with the library.
+  [book_grid.dart](../packages/roam/lib/ui/book_grid.dart) with the library.
 - A long press on a cover has what the page of the book has too. Screen readers get the
   main one as an action, and a label with everything that the cover shows.
 - A page can have the same book twice, such as in the grid and in the books in progress.
@@ -334,13 +334,13 @@ time with up to 60 waiting.
   slider would move by 5%, which is half an hour in a long book.
 - Covers move between pages, unless animations are turned off in Android. They start right
   away, and pages open in 300 ms instead of Flutter's 450.
-- [app_test.dart](../packages/libroam/test/ui/app_test.dart) checks every page for
+- [app_test.dart](../packages/roam/test/ui/app_test.dart) checks every page for
   contrast, labels, touch targets, and large text on a small screen. Add new pages
   there.
 
 ## Import rules
 
-[layers_test.dart](../packages/libroam/test/layers_test.dart) checks these:
+[layers_test.dart](../packages/roam/test/layers_test.dart) checks these:
 
 - `ui/` does not import the engine, or packages for requests or storage. Add new
   packages of that kind to the list in the test.
@@ -354,11 +354,11 @@ time with up to 60 waiting.
 
 It also checks that nothing calls `DateTime.now()`. Use `clock.now()` of `package:clock`,
 so that tests decide what time it is. In widget tests, `pump` moves that clock along. In
-[engine_test.dart](../packages/libroam/test/engine/engine_test.dart), the time stands
+[engine_test.dart](../packages/roam/test/engine/engine_test.dart), the time stands
 still until `device.pass`, which also runs the timers of the engine that are due. Never
 wait there for real time to pass.
 
-Imports within `libroam` are written as `package:libroam/…`, which the analyzer
+Imports within `roam` are written as `package:roam/…`, which the analyzer
 enforces, so that the test recognizes them.
 
 ## Measurements

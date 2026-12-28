@@ -1,9 +1,9 @@
-# LibroAM plan
+# Roam plan
 
 ## Vision
 
-Build LibroAM, an open-source, independent Android client for Libro.fm made with
-Flutter, as a dark, immersive, minimalist audiobook workspace. LibroAM is not
+Build Roam, an open-source, independent Android client for Libro.fm made with
+Flutter, as a dark, immersive, minimalist audiobook workspace. Roam is not
 affiliated with, endorsed by, or sponsored by Libro.fm. The main screen is a
 library of books, with clear actions to download and play them. Use modern
 Material expressive patterns for motion, shape, and feedback without distracting
@@ -28,14 +28,14 @@ Use a Dart workspace with two packages and a shared, compatible Dart SDK:
 ```text
 packages/
   librofm/   # Dart client for Libro.fm
-  libroam/   # Flutter application (Android only)
+  roam/   # Flutter application (Android only)
 ```
 
 - **librofm** owns service authentication and API requests, response models,
   pagination, error mapping, and contract tests. Keep Flutter and app storage
   dependencies out of this package. Inject the HTTP transport and configuration
   so the client can be tested independently.
-- **libroam** owns presentation, application state, playback, persistence,
+- **roam** owns presentation, application state, playback, persistence,
   downloads, and Android integrations. Depend on `librofm` through the
   workspace. [Architecture](#architecture) describes how it is organized.
 
@@ -84,7 +84,7 @@ relays to the audio player     events    search, filters, sorting, and series
 ### Layout
 
 ```text
-packages/libroam/lib/
+packages/roam/lib/
   main.dart
   engine_client.dart   # starts the engine and carries messages
   model/               # commands, events, and view objects; no I/O
@@ -106,10 +106,10 @@ packages/libroam/lib/
 - Use the packages Lightning already relies on: `dio` for requests, `sqlite3` for
   the database, and `flutter_secure_storage` for tokens.
 
-### Where LibroAM differs from Lightning
+### Where Roam differs from Lightning
 
 - **SQL is the source of truth.** Lightning's cache is optional and can be thrown
-  away. LibroAM's database holds progress and bookmarks that may exist nowhere
+  away. Roam's database holds progress and bookmarks that may exist nowhere
   else, so it needs a relational schema, tested migrations, and a visible error if
   it cannot be opened or written. Never recover by deleting it.
 - **Playback cannot run in the engine.** Background isolates [cannot receive
@@ -151,7 +151,7 @@ packages/libroam/lib/
 Measure on a Pixel 11 Pro XL at 120 Hz with a generated library of 1,000 books, in
 profile mode, or release mode for cold starts. Also check an older mid-range phone.
 Nothing has been measured yet, so treat these as starting points. The scripts are in
-`packages/libroam/tool/`.
+`packages/roam/tool/`.
 
 | Measure | Target |
 |---|---|
@@ -266,7 +266,7 @@ launch or after removing the account.
 - Save playback position locally during playback and on pause, interruption, or
   shutdown.
 - Sync progress the way the Libro.fm API supports it, and no further. Use its
-  position format, finished state, timestamps, and conflict rule, so LibroAM behaves
+  position format, finished state, timestamps, and conflict rule, so Roam behaves
   like Libro.fm's own apps. Do not add a separate conflict system or prompts.
   - The API stores a track index, seconds, timestamps, and a finished state for each
     book, and keeps the latest change. See
