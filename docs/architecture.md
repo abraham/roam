@@ -330,6 +330,8 @@ time with up to 60 waiting.
   `res/drawable/ic_launcher_foreground.xml`, also for themed icons and the splash screen,
   in `res/drawable/ic_notification.xml`, in [logo.svg](logo.svg), and in
   [social.svg](social.svg). Change all of them together.
+  [logo.png](logo.png) is [logo.svg](logo.svg) in 1024 by 1024 pixels, for where an SVG
+  doesn't work. Export it again after a change.
 - [social.png](social.png) is what links to the repository show, once it is uploaded in
   the settings on GitHub. It is [social.svg](social.svg) in 1280 by 640 pixels. The text
   there is Roboto as shapes, so it looks the same without the font.
