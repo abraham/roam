@@ -10,10 +10,14 @@ abstract interface class DownloadJobs {
   void attach(void Function(Command) send);
 
   /// Asks for a job. Does nothing if there is one.
-  ///
-  /// [askForNotifications] only when the listener did something. The question leaves
-  /// the app for a moment, so asking whenever it is opened would never end.
-  void schedule({required bool askForNotifications});
+  void schedule();
+
+  /// Whether to say why notifications are useful, before [askForNotifications]. Only
+  /// true once, so nobody is asked again and again.
+  Future<bool> shouldExplainNotifications();
+
+  /// Lets Android ask whether the progress of downloads can be a notification.
+  void askForNotifications();
   void showProgress(DownloadJobProgress progress);
   void end(DownloadJobEnded event);
 
@@ -40,8 +44,15 @@ final class AndroidDownloadJobs implements DownloadJobs {
   }
 
   @override
-  void schedule({required bool askForNotifications}) =>
-      unawaited(_channel.invokeMethod<void>('schedule', askForNotifications));
+  void schedule() => unawaited(_channel.invokeMethod<void>('schedule'));
+
+  @override
+  Future<bool> shouldExplainNotifications() async =>
+      await _channel.invokeMethod<bool>('shouldExplainNotifications') ?? false;
+
+  @override
+  void askForNotifications() =>
+      unawaited(_channel.invokeMethod<void>('askForNotifications'));
 
   @override
   void showProgress(DownloadJobProgress progress) => unawaited(

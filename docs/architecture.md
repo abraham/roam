@@ -143,6 +143,9 @@ library.
   while the app isn't on the screen, such as when a headset started it, so the app asks
   again every time it is opened. Without a login, it
   continues after signing in. After any other problem, the listener has to try again.
+- The notification needs a permission, which Android asks for without saying why. So Roam
+  explains it first, once, when the listener starts a download. The download has started
+  by then, and works whatever the answer is.
 - A partial file has the extension `.part`. It continues only if the server confirms
   with its `ETag` or `Last-Modified` that the file is the same.
 - The access token isn't sent to the servers that have the files and covers.

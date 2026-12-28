@@ -60,6 +60,7 @@ final class AppStore {
   final _waitingForCount = <Completer<UnsyncedCounted?>>[];
   final _settings = ValueNotifier(const Settings());
   final _lostPosition = ValueNotifier<PositionLost?>(null);
+  final _explainsNotifications = ValueNotifier(false);
   final _canSaveProgress = ValueNotifier(true);
   final _failed = ValueNotifier<List<Command>>(const []);
 
@@ -74,6 +75,10 @@ final class AppStore {
 
   /// The book of which the listener has to choose where to continue.
   ValueListenable<PositionLost?> get lostPosition => _lostPosition;
+
+  /// Whether the listener has to choose if they want notifications. Android only asks
+  /// them after that, since it doesn't say what they are for.
+  ValueListenable<bool> get explainsNotifications => _explainsNotifications;
 
   /// Asks for what is shown first.
   void start() {
@@ -238,6 +243,17 @@ final class AppStore {
   /// The listener doesn't want to choose now.
   void forgetLostPosition() => _lostPosition.value = null;
 
+  void answerNotifications({required bool areWanted}) {
+    _explainsNotifications.value = false;
+    if (areWanted) _jobs.askForNotifications();
+  }
+
+  Future<void> _explainNotifications() async {
+    if (await _jobs.shouldExplainNotifications()) {
+      _explainsNotifications.value = true;
+    }
+  }
+
   void _play(PlaybackItem item) {
     if (!playback.isWanted(item.isbn)) return;
     playback
@@ -383,7 +399,10 @@ final class AppStore {
         if (event.problem == null) covers.retry();
         _endBackgroundRefresh(retry: retry);
       case DownloadJobNeeded(:final isRequested):
-        _jobs.schedule(askForNotifications: isRequested);
+        // The download doesn't wait for the answer.
+        _jobs.schedule();
+        // Not for those that go on by themselves when the app is opened.
+        if (isRequested) unawaited(_explainNotifications());
       case DownloadJobProgress():
         _jobs.showProgress(event);
       case DownloadJobEnded():

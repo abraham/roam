@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:roam/ui/confirm.dart';
 import 'package:roam/ui/failures.dart';
 import 'package:roam/ui/library_page.dart';
 import 'package:roam/ui/lost_position.dart';
@@ -26,6 +27,7 @@ class _RoamAppState extends State<RoamApp> {
     super.initState();
     _listener = AppLifecycleListener(onResume: widget.store.resume);
     widget.store.lostPosition.addListener(_askForPosition);
+    widget.store.explainsNotifications.addListener(_explainNotifications);
     // It can have happened before the app was opened.
     WidgetsBinding.instance.addPostFrameCallback((_) => _askForPosition());
   }
@@ -34,6 +36,7 @@ class _RoamAppState extends State<RoamApp> {
   void dispose() {
     _listener.dispose();
     widget.store.lostPosition.removeListener(_askForPosition);
+    widget.store.explainsNotifications.removeListener(_explainNotifications);
     super.dispose();
   }
 
@@ -42,6 +45,21 @@ class _RoamAppState extends State<RoamApp> {
     final context = _navigator.currentContext;
     if (lost == null || context == null) return;
     unawaited(askForPosition(context, widget.store, lost));
+  }
+
+  Future<void> _explainNotifications() async {
+    final context = _navigator.currentContext;
+    if (!widget.store.explainsNotifications.value || context == null) return;
+    final areWanted = await confirm(
+      context,
+      title: 'Show download progress?',
+      text:
+          'Roam can show it in a notification while you do something else. '
+          'Downloads also work without that.',
+      action: 'Allow',
+      refusal: 'Not now',
+    );
+    widget.store.answerNotifications(areWanted: areWanted);
   }
 
   @override
