@@ -420,8 +420,8 @@ final class BookOpened extends EngineEvent {
   final BookDetails details;
 }
 
-/// Answers [OpenGroup]. Comes again for a series when Hardcover said which other books are
-/// in it.
+/// Answers [OpenGroup]. Comes again for a series or an author when Hardcover said which
+/// other books there are.
 final class GroupOpened extends EngineEvent {
   const GroupOpened(this.group, this.view);
 

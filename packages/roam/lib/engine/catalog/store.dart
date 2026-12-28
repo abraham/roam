@@ -27,7 +27,7 @@ final class Store {
   /// Null if Libro.fm doesn't seem to have it. Not all ISBNs are known, so it still can.
   Future<StoreLink?> find(int bookId) async {
     if (_found.containsKey(bookId)) return _found[bookId];
-    final book = _database.readSeriesBook(bookId);
+    final book = _database.readCatalogBook(bookId);
     if (book == null) return null;
     return _found[bookId] = await _find(book);
   }

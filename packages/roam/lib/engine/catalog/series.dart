@@ -1,7 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:hardcover/hardcover.dart';
-import 'package:librofm/librofm.dart' show LibroFmStore;
 import 'package:roam/engine/catalog/match.dart';
+import 'package:roam/engine/catalog/missing.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/model/fold.dart';
 import 'package:roam/model/group_names.dart';
@@ -73,8 +73,8 @@ const _sayNothing = {'the', 'a', 'and', 'of', 'series', 'saga', 'trilogy', ''};
 /// [group] are those that Libro.fm says are in it. Others of the [library] can be too, by
 /// what Hardcover says: [matches] and [places] have that by ISBN.
 ///
-/// Of what the listener doesn't have, this leaves out what is only in the way: collections,
-/// and side stories that hardly anyone has or that aren't an audiobook.
+/// Of what the listener doesn't have, this leaves out collections, and the side stories that
+/// aren't worth showing.
 List<GroupSection> seriesSections(
   int seriesId,
   HardcoverSeries series, {
@@ -142,23 +142,16 @@ List<GroupSection> seriesSections(
     }
     // Hardcover doesn't have it there, so this is what Libro.fm says.
     final position = place?.position ?? book.seriesNumber?.toDouble();
-    parts[_isMain(position) ? SeriesPart.main : SeriesPart.others]!.add((
+    parts[isMain(position) ? SeriesPart.main : SeriesPart.others]!.add((
       position: position,
-      entry: OwnBook(book.isbn, number: _number(position)),
+      entry: OwnBook(book.isbn, number: numberText(position)),
     ));
   }
 
-  final fewReaders =
-      entries.values.fold(
-        0,
-        (most, entry) =>
-            entry.book.readerCount > most ? entry.book.readerCount : most,
-      ) /
-      _fewReaders;
+  final mostReaders = mostReadersOf(entries.values.map((e) => e.book));
   for (final entry in entries.values) {
     final SeriesEntry(:position, :book) = entry;
-    final isMain = _isMain(position);
-    final part = isMain ? SeriesPart.main : SeriesPart.others;
+    final part = isMain(position) ? SeriesPart.main : SeriesPart.others;
     final owned = own[book.id];
     if (owned != null) {
       parts[part]!.addAll([
@@ -170,41 +163,36 @@ List<GroupSection> seriesSections(
       ]);
       continue;
     }
-    final (:isUpcoming, :release) = _release(entry, now);
-    if (!isMain &&
-        (book.readerCount < fewReaders ||
-            (book.audioIsbns.isEmpty && !isUpcoming))) {
+    final (:isUpcoming, :release) = releaseOf(
+      book,
+      position: position,
+      now: now,
+    );
+    if (!isMain(position) &&
+        !isWorthShowing(
+          book,
+          mostReaders: mostReaders,
+          isUpcoming: isUpcoming,
+        )) {
       continue;
     }
     parts[isUpcoming ? SeriesPart.upcoming : part]!.add((
       position: position,
-      entry: MissingBook(
-        id: book.id,
-        title: book.title.isEmpty ? 'Untitled' : book.title,
-        authors: book.authors.map((author) => author.name).join(', '),
+      entry: missingBook(
+        book,
         number: _numberOf(entry),
-        status: isUpcoming
-            ? MissingStatus.upcoming
-            : ownCollections.any((other) => _covers(other.label, position))
-            ? MissingStatus.inCollection
-            : MissingStatus.notOwned,
+        isUpcoming: isUpcoming,
+        isInCollection: ownCollections.any(
+          (other) => covers(other.label, position),
+        ),
         release: release,
-        coverUrl: book.coverUrl?.toString(),
-        page: '${book.page}',
-        storeSearch:
-            '${LibroFmStore.searchPage([book.title, ?book.authors.firstOrNull?.name].join(' '))}',
       ),
     ));
   }
   for (final books in parts.values) {
     mergeSort(
       books,
-      compare: (a, b) => switch ((a.position, b.position)) {
-        (final a?, final b?) => a.compareTo(b),
-        (null, null) => 0,
-        (null, _) => 1,
-        (_, null) => -1,
-      },
+      compare: (a, b) => comparePositions(a.position, b.position),
     );
   }
   return [
@@ -214,88 +202,13 @@ List<GroupSection> seriesSections(
   ];
 }
 
-/// A side story has at least one reader for every 200 of the most popular book. Others
-/// are mostly halves of a book, translations, and mistakes.
-const _fewReaders = 200;
-
-/// Hardcover counts these as the books of the series too.
-bool _isMain(double? position) =>
-    position != null && position >= 1 && position == position.roundToDouble();
-
-/// Several numbers, such as `1-3` or `1, 2, 5`. Some of these aren't marked otherwise.
-final _several = RegExp(r'\d\s*[-–,]\s*\d');
-
+/// Some of these aren't marked otherwise.
 bool _isCollection(SeriesEntry entry) =>
     entry.isCompilation ||
-    (!_isMain(entry.position) && _several.hasMatch(entry.label ?? ''));
-
-/// Whether a collection such as `1-3, 5` has the book at [position].
-bool _covers(String? label, double? position) {
-  if (label == null || position == null) return false;
-  for (final part in label.split(',')) {
-    final ends = [
-      for (final end in part.split(RegExp('[-–]'))) double.tryParse(end.trim()),
-    ];
-    switch (ends) {
-      case [final only?] when only == position:
-        return true;
-      // The stories between two books aren't always in it.
-      case [final first?, final last?]
-          when first <= position &&
-              position <= last &&
-              position == position.roundToDouble():
-        return true;
-    }
-  }
-  return false;
-}
+    (!isMain(entry.position) && severalNumbers.hasMatch(entry.label ?? ''));
 
 String? _numberOf(SeriesEntry? entry) => switch (entry?.label) {
-  final label? when _several.hasMatch(label) =>
+  final label? when severalNumbers.hasMatch(label) =>
     'Books ${label.replaceAll('-', '–')}',
-  _ => _number(entry?.position),
+  _ => numberText(entry?.position),
 };
-
-String? _number(double? position) =>
-    position == null ? null : 'Book ${formatNumber(position)}';
-
-/// Whether a book isn't out yet, and when it will be if that is known.
-({bool isUpcoming, String? release}) _release(SeriesEntry entry, DateTime now) {
-  final HardcoverBook(:releaseDate, :releaseYear, :audioIsbns) = entry.book;
-  if (releaseDate != null) {
-    final today = DateTime.utc(now.year, now.month, now.day);
-    if (!releaseDate.isAfter(today)) return (isUpcoming: false, release: null);
-    final DateTime(:year, :month, :day) = releaseDate;
-    // January 1 is what Hardcover has if only the year is known.
-    final isOnlyYear = month == 1 && day == 1;
-    return (
-      isUpcoming: true,
-      release: isOnlyYear ? '$year' : '${_months[month - 1]} $day, $year',
-    );
-  }
-  if (releaseYear != null) {
-    return releaseYear > now.year
-        ? (isUpcoming: true, release: '$releaseYear')
-        : (isUpcoming: false, release: null);
-  }
-  // Such as "The Winds of Winter".
-  return (
-    isUpcoming: _isMain(entry.position) && audioIsbns.isEmpty,
-    release: null,
-  );
-}
-
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];

@@ -72,6 +72,7 @@ FakeLibroFm _fakeLibroFm() {
     );
   }
   _addSeries(libroFm);
+  _addAuthors(libroFm);
   // The listener finished some books, and archived half of those. They are in others, but
   // not in the first one.
   for (var i = 4; i <= _bookCount; i++) {
@@ -131,6 +132,23 @@ void _addSeries(FakeLibroFm libroFm) {
           canPreorder: position == 5,
         );
       }
+    }
+  }
+}
+
+/// The other books of the authors, in a series that the listener has nothing of, and alone.
+void _addAuthors(FakeLibroFm libroFm) {
+  for (var author = 0; author < 7; author++) {
+    for (var i = 1; i <= 5; i++) {
+      final number = 2000 + author * 10 + i;
+      libroFm.addToCatalog(
+        number,
+        'Another Book $number',
+        author: 'Author $author',
+        isbn: FakeLibroFm.isbn(number),
+        cover: 'https://covers.test/$number.jpg',
+        series: [if (i < 4) (100 + author, 'Unknown Series $author', i * 1.0)],
+      );
     }
   }
 }

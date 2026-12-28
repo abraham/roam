@@ -364,6 +364,14 @@ void main() {
       ]);
     });
 
+    test('can be only the most popular ones', () async {
+      hardcover.data(author([for (var i = 0; i < 100; i++) i]));
+      expect(await client.authorBooks(3, limit: 30), hasLength(30));
+      hardcover.data(author([for (var i = 0; i < 100; i++) i]));
+      expect(await client.authorBooks(3, limit: 100), hasLength(100));
+      expect(hardcover.variables, hasLength(2));
+    });
+
     test('are those of the author that they were merged into', () async {
       hardcover
         ..data(author([], canonicalId: 5))

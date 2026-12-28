@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:hardcover/hardcover.dart';
 import 'package:librofm/librofm.dart' show LibroFmNetworkException;
 import 'package:roam/engine/accounts/accounts.dart' show TokenStore;
+import 'package:roam/engine/catalog/author.dart';
 import 'package:roam/engine/catalog/connection.dart';
 import 'package:roam/engine/catalog/match.dart';
 import 'package:roam/engine/catalog/series.dart';
@@ -18,11 +19,18 @@ import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/messages.dart';
 import 'package:roam/model/remote_data.dart';
 
+/// Shows all books of a series or an author, or says why there are only those that the
+/// listener has.
+typedef ShowWhole = void Function(
+  WholeGroup whole, [
+  List<GroupSection>? sections,
+]);
+
 /// What Hardcover knows about the books in the library, if the listener connected an
 /// account there.
 ///
 /// Libro.fm decides which books there are. This finds out which ones of Hardcover those are,
-/// and which others are in the same series. It keeps that for when there is no network.
+/// and which others are in the same series or by the same author. It keeps that for when there is no network.
 final class Catalog {
   /// Can't connect anything if [clientId] is empty.
   Catalog(
@@ -52,6 +60,9 @@ final class Catalog {
   /// the other apps of the listener need some of it too.
   static const _pause = Duration(seconds: 3);
 
+  /// Three requests. What comes after these has hardly any readers, even for Stephen King.
+  static const _maxAuthorBooks = 300;
+
   final void Function(EngineEvent) _emit;
   final AppDatabase _database;
   late final Connection _connection;
@@ -69,9 +80,9 @@ final class Catalog {
   /// What that found, by ID.
   var _found = const <int, HardcoverBook>{};
 
-  /// The series that are asked for now, by ID.
-  final _asking = <int, Future<LoadProblem?>>{};
-  var _seriesToken = CancelToken();
+  /// The series and authors that are asked for now.
+  final _asking = <Object, Future<LoadProblem?>>{};
+  var _openToken = CancelToken();
 
   void start() => _connection.start();
 
@@ -84,8 +95,8 @@ final class Catalog {
     _running?.cancel();
     _running = null;
     _searchToken.cancel();
-    _seriesToken.cancel();
-    _seriesToken = CancelToken();
+    _openToken.cancel();
+    _openToken = CancelToken();
     _asking.clear();
     await _connection.disconnect();
     _database.deleteCatalog();
@@ -311,64 +322,128 @@ final class Catalog {
   Future<void> openSeries(
     String name, {
     required List<StoredBook> Function() readGroup,
-    required void Function(WholeSeries whole, [List<GroupSection>? sections])
-    show,
+    required ShowWhole show,
+  }) {
+    final key = groupKey(GroupKind.series, name);
+    final id =
+        findSeries(name, readGroup(), _database.readPlaces()) ??
+        // None of its books is in the library, or none was found.
+        _database
+            .readSeriesNames()
+            .where((other) => groupKey(GroupKind.series, other.name) == key)
+            .firstOrNull
+            ?.id;
+    if (id == null) return _openUnknown(show);
+    return _open(
+      ('series', id),
+      readTime: () => _database.readSeries(id)?.checkedAt,
+      showSaved: () {
+        final series = _database.readSeries(id)?.series;
+        if (series == null) return false;
+        show(
+          Success((name: series.name, page: '${series.page}')),
+          seriesSections(
+            id,
+            series,
+            group: readGroup(),
+            library: _database.readBooks(),
+            matches: _database.readMatches(),
+            places: _database.readPlaces(),
+            now: clock.now(),
+          ),
+        );
+        return true;
+      },
+      ask: (cancelToken) async {
+        final series = await _connection.ask(
+          (client) => client.series(id, cancelToken: cancelToken),
+        );
+        return () => _database.writeSeries(id, series, clock.now());
+      },
+      show: show,
+    );
+  }
+
+  /// The same for the author [name].
+  Future<void> openAuthor(
+    String name, {
+    required List<StoredBook> Function() readGroup,
+    required ShowWhole show,
+  }) {
+    final author = findAuthor(
+      name,
+      readGroup(),
+      _database.readCatalogAuthors(),
+    );
+    if (author == null) return _openUnknown(show);
+    return _open(
+      ('author', author.id),
+      readTime: () => _database.readAuthor(author.id)?.checkedAt,
+      showSaved: () {
+        final found = _database.readAuthor(author.id)?.found;
+        if (found == null) return false;
+        show(
+          Success((name: found.author.name, page: '${found.author.page}')),
+          authorSections(
+            found.books,
+            group: readGroup(),
+            library: _database.readBooks(),
+            matches: _database.readMatches(),
+            places: _database.readPlaces(),
+            collections: _database.readOwnCollections(),
+            now: clock.now(),
+          ),
+        );
+        return true;
+      },
+      ask: (cancelToken) async {
+        final books = await _connection.ask(
+          (client) => client.authorBooks(
+            author.id,
+            limit: _maxAuthorBooks,
+            cancelToken: cancelToken,
+          ),
+        );
+        return () => _database.writeAuthor(author, books, clock.now());
+      },
+      show: show,
+    );
+  }
+
+  /// The books can still be found. Then the UI asks again.
+  Future<void> _openUnknown(ShowWhole show) async =>
+      show(_running == null ? const Initial() : const Pending());
+
+  /// Shows what is saved, and asks Hardcover if that is old or missing. [showSaved]
+  /// returns false if there is nothing to show. [ask] returns what saves the answer.
+  Future<void> _open(
+    Object key, {
+    required DateTime? Function() readTime,
+    required bool Function() showSaved,
+    required Future<void Function()> Function(CancelToken) ask,
+    required ShowWhole show,
   }) async {
-    final id = findSeries(name, readGroup(), _database.readPlaces());
-    if (id == null) {
-      // Its books can still be found. Then the UI asks again.
-      return show(_running == null ? const Initial() : const Pending());
-    }
-
-    /// Returns false if there is nothing to show.
-    bool showSaved(StoredSeries? saved) {
-      final series = saved?.series;
-      if (series == null) return false;
-      show(
-        Success((name: series.name, page: '${series.page}')),
-        seriesSections(
-          id,
-          series,
-          group: readGroup(),
-          library: _database.readBooks(),
-          matches: _database.readMatches(),
-          places: _database.readPlaces(),
-          now: clock.now(),
-        ),
-      );
-      return true;
-    }
-
-    final saved = _database.readSeries(id);
-    final isShown = showSaved(saved);
-    if (saved != null && !_isOld(saved.checkedAt) ||
-        !await _connection.isConnected) {
+    final isShown = showSaved();
+    final time = readTime();
+    if (time != null && !_isOld(time) || !await _connection.isConnected) {
       if (!isShown) show(const Initial());
       return;
     }
     if (!isShown) show(const Pending());
-    final asking = _asking[id] ??= _askForSeries(id);
+    final cancelToken = _openToken;
+    final asking = _asking[key] ??= _try(() async {
+      final save = await ask(cancelToken);
+      // It was disconnected, and the rest is deleted already.
+      if (cancelToken.isCancelled) throw const HardcoverCancelledException();
+      save();
+    });
     final problem = await asking;
-    if (_asking[id] == asking) _asking.remove(id)?.ignore();
-    if (problem == null && showSaved(_database.readSeries(id)) || isShown) {
-      return;
-    }
+    if (_asking[key] == asking) _asking.remove(key)?.ignore();
+    if (problem == null && showSaved() || isShown) return;
     show(switch (problem) {
       // It doesn't exist there, or there is no account anymore.
       null || LoadProblem.signedOut => const Initial(),
       _ => Failure(problem),
-    });
-  }
-
-  Future<LoadProblem?> _askForSeries(int id) {
-    final cancelToken = _seriesToken;
-    return _try(() async {
-      final series = await _connection.ask(
-        (client) => client.series(id, cancelToken: cancelToken),
-      );
-      // It was disconnected, and the rest is deleted already.
-      if (cancelToken.isCancelled) throw const HardcoverCancelledException();
-      _database.writeSeries(id, series, clock.now());
     });
   }
 

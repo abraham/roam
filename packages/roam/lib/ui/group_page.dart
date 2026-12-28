@@ -21,8 +21,8 @@ void openGroup(BuildContext context, AppStore store, GroupId group) =>
     );
 
 /// The library with only the books of a group, such as an author. It has the archived
-/// ones too, since a series would look incomplete otherwise. A series also has the books
-/// that the listener doesn't have, if Hardcover knows them.
+/// ones too, since a series would look incomplete otherwise. Series and authors also have
+/// the books that the listener doesn't have, if Hardcover knows them.
 class GroupPage extends StatefulWidget {
   const GroupPage(this.store, this.group, {super.key});
 
@@ -130,19 +130,22 @@ class _GroupPageState extends State<GroupPage> {
         ),
     ].where((shown) => shown.entries.isNotEmpty).toList();
     final count = sections.fold(0, (sum, shown) => sum + shown.entries.length);
-    // A series is always in its own order.
+    // A series is always in its own order, and so is what Hardcover knows.
     final canBeSorted =
         widget.group.kind != GroupKind.series &&
+        view.whole is! Success &&
         view.sections.every((section) => section.series == null);
     return [
       SliverToBoxAdapter(child: _Summary(widget.group.kind, view, all)),
-      SliverToBoxAdapter(
-        child: BookFilters(
-          _filter,
-          hasArchived: all.any((book) => book.isArchived),
-          onChanged: _setFilter,
+      // A series on the page of an author can be one without any of their books.
+      if (all.isNotEmpty)
+        SliverToBoxAdapter(
+          child: BookFilters(
+            _filter,
+            hasArchived: all.any((book) => book.isArchived),
+            onChanged: _setFilter,
+          ),
         ),
-      ),
       if (canBeSorted && all.isNotEmpty)
         SliverToBoxAdapter(
           child: BookGridHeader(
@@ -170,7 +173,7 @@ class _GroupPageState extends State<GroupPage> {
   }
 
   /// How it is going with the books that the listener doesn't have.
-  Widget _others(WholeSeries whole) => Padding(
+  Widget _others(WholeGroup whole) => Padding(
     padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
     child: switch (whole) {
       Failure(:final error) => Wrap(
@@ -199,7 +202,7 @@ class _GroupPageState extends State<GroupPage> {
   );
 
   /// Says whose data it is, and leads to where it can be corrected.
-  Widget _source(BuildContext context, SeriesSource source) => Padding(
+  Widget _source(BuildContext context, CatalogSource source) => Padding(
     padding: const EdgeInsets.only(top: 24),
     child: ListTile(
       leading: const Icon(Icons.auto_stories_outlined),
@@ -222,6 +225,7 @@ class _GroupPageState extends State<GroupPage> {
       return title == null ? null : _title(title);
     }
     final series = section.series;
+    if (section.part == SeriesPart.upcoming) return _title('Not out yet');
     if (series == null) {
       return view.sections.length == 1 ? null : _title('Other books');
     }

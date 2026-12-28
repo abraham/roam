@@ -212,4 +212,46 @@ const _migrations = [
       book_id INTEGER
     ) STRICT;
     ''',
+  '''
+    -- Series and authors have the same books, so each is saved once now. The series can be
+    -- asked for again, and so can who wrote the books in the library.
+    DROP TABLE catalog_series_books;
+    DELETE FROM catalog_series;
+    UPDATE catalog_matches SET checked_at = 0 WHERE book_id IS NOT NULL;
+    CREATE TABLE catalog_books (
+      id INTEGER PRIMARY KEY,
+      title TEXT NOT NULL,
+      subtitle TEXT,
+      -- As JSON, with the ID and the name of each.
+      authors TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      cover_url TEXT,
+      released_at INTEGER,
+      release_year INTEGER,
+      readers INTEGER NOT NULL,
+      -- Of its audiobooks, as JSON.
+      isbns TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE catalog_series_books (
+      series_id INTEGER NOT NULL REFERENCES catalog_series,
+      place INTEGER NOT NULL,
+      book_id INTEGER NOT NULL REFERENCES catalog_books,
+      position REAL,
+      label TEXT,
+      is_compilation INTEGER NOT NULL,
+      PRIMARY KEY (series_id, place)
+    ) STRICT, WITHOUT ROWID;
+    -- The authors that were opened. Without a name if there is none.
+    CREATE TABLE catalog_authors (
+      id INTEGER PRIMARY KEY,
+      name TEXT,
+      checked_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE catalog_author_books (
+      author_id INTEGER NOT NULL REFERENCES catalog_authors,
+      place INTEGER NOT NULL,
+      book_id INTEGER NOT NULL REFERENCES catalog_books,
+      PRIMARY KEY (author_id, place)
+    ) STRICT, WITHOUT ROWID;
+    ''',
 ];
