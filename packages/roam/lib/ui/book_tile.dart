@@ -34,6 +34,73 @@ class BookTile extends StatelessWidget {
   /// Such as `Book 2`, in a series.
   final String? number;
 
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: book,
+    builder: (context, book, _) {
+      final tag = heroTag ?? coverTag(book.isbn);
+      final (icon: _, :label, :run) = mainAction(context, store, book);
+      return CoverTile(
+        size: size,
+        cover: Cover(
+          store.covers,
+          book,
+          size: size,
+          heroTag: tag,
+          overlay: _State.of(book),
+        ),
+        title: book.title,
+        text: showsStatus
+            ? book.progress?.text ?? ''
+            : [?number, if (book.authors.isNotEmpty) book.authors].join(', '),
+        label: _describe(book, number),
+        onTap: () => openBook(context, store, this.book, heroTag: tag),
+        onLongPress: () => openActions(context, store, this.book),
+        actions: {CustomSemanticsAction(label: label): run},
+      );
+    },
+  );
+
+  /// Everything that the state on the cover shows.
+  static String _describe(BookView book, String? number) => [
+    book.title,
+    ?number,
+    if (book.authors.isNotEmpty) book.authors,
+    ?book.progress?.text,
+    describeDownload(book.download) ??
+        (book.download is Downloaded ? 'Downloaded' : 'Not downloaded'),
+    if (book.isArchived) 'Archived',
+  ].join(', ');
+}
+
+/// A cover with two lines of a title and one of text below.
+class CoverTile extends StatelessWidget {
+  const CoverTile({
+    required this.size,
+    required this.cover,
+    required this.title,
+    required this.text,
+    required this.label,
+    required this.onTap,
+    this.onLongPress,
+    this.actions = const {},
+    super.key,
+  });
+
+  /// Of the cover, and the width of all of it.
+  final double size;
+  final Widget cover;
+  final String title;
+  final String text;
+
+  /// For screen readers, instead of everything else.
+  final String label;
+  final VoidCallback onTap;
+
+  /// Shows what else can be done.
+  final VoidCallback? onLongPress;
+  final Map<CustomSemanticsAction, VoidCallback> actions;
+
   static const _titleLines = 2;
   static const _space = 8.0;
 
@@ -56,87 +123,58 @@ class BookTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: book,
-    builder: (context, book, _) {
-      final (titleStyle, textStyle) = _styles(context);
-      final tag = heroTag ?? coverTag(book.isbn);
-      void open() => openBook(context, store, this.book, heroTag: tag);
-      void openMore() => openActions(context, store, this.book);
-      final (icon: _, :label, :run) = mainAction(context, store, book);
-      return Semantics(
-        container: true,
-        button: true,
-        label: _describe(book, number),
-        onTap: open,
-        onLongPress: openMore,
-        onLongPressHint: 'More actions',
-        customSemanticsActions: {CustomSemanticsAction(label: label): run},
-        child: ExcludeSemantics(
-          child: Stack(
-            children: [
-              SizedBox(
-                width: size,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Cover(
-                      store.covers,
-                      book,
-                      size: size,
-                      heroTag: tag,
-                      overlay: _State.of(book),
-                    ),
-                    const SizedBox(height: _space),
-                    Text(
-                      book.title,
-                      style: titleStyle,
-                      maxLines: _titleLines,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      showsStatus
-                          ? book.progress?.text ?? ''
-                          : [
-                              ?number,
-                              if (book.authors.isNotEmpty) book.authors,
-                            ].join(', '),
-                      style: textStyle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              // On top, since the cover would hide it.
-              Positioned.fill(
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    onTap: open,
-                    onLongPress: openMore,
-                    onSecondaryTap: openMore,
-                    borderRadius: BorderRadius.circular(coverRadius(size)),
+  Widget build(BuildContext context) {
+    final (titleStyle, textStyle) = _styles(context);
+    return Semantics(
+      container: true,
+      button: true,
+      label: label,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onLongPressHint: onLongPress == null ? null : 'More actions',
+      customSemanticsActions: actions,
+      child: ExcludeSemantics(
+        child: Stack(
+          children: [
+            SizedBox(
+              width: size,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  cover,
+                  const SizedBox(height: _space),
+                  Text(
+                    title,
+                    style: titleStyle,
+                    maxLines: _titleLines,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                  Text(
+                    text,
+                    style: textStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            // On top, since the cover would hide it.
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: onTap,
+                  onLongPress: onLongPress,
+                  onSecondaryTap: onLongPress,
+                  borderRadius: BorderRadius.circular(coverRadius(size)),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      );
-    },
-  );
-
-  /// Everything that the state on the cover shows.
-  static String _describe(BookView book, String? number) => [
-    book.title,
-    ?number,
-    if (book.authors.isNotEmpty) book.authors,
-    ?book.progress?.text,
-    describeDownload(book.download) ??
-        (book.download is Downloaded ? 'Downloaded' : 'Not downloaded'),
-    if (book.isArchived) 'Archived',
-  ].join(', ');
+      ),
+    );
+  }
 }
 
 /// How far the listener is, and whether the book is on this device.

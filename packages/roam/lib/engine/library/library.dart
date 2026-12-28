@@ -4,6 +4,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/accounts/accounts.dart';
 import 'package:roam/engine/bookmarks/bookmarks.dart';
+import 'package:roam/engine/catalog/catalog.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/engine/library/groups.dart';
 import 'package:roam/engine/library/order.dart';
@@ -26,6 +27,7 @@ final class Library {
     required this._accounts,
     required this._sync,
     required this._bookmarks,
+    required this._catalog,
     required this._percentOf,
     required this._onUpdated,
   });
@@ -41,6 +43,7 @@ final class Library {
   final Accounts _accounts;
   final PositionSync _sync;
   final Bookmarks _bookmarks;
+  final Catalog _catalog;
 
   /// How much of a book is downloaded, if it is being downloaded now.
   final int? Function(String isbn) _percentOf;
@@ -162,21 +165,56 @@ final class Library {
 
   void openBook(String isbn) => _emit(
     BookOpened(switch (_database.readDetails(isbn)) {
-      final details? => bookDetails(isbn, details, _database.readTracks(isbn)),
+      final details? => bookDetails(
+        isbn,
+        details,
+        _database.readTracks(isbn),
+        place: details.series == null
+            ? _database.readPlaces()[isbn]?.firstWhereOrNull(
+                (place) => !place.isCompilation,
+              )
+            : null,
+      ),
       // Such as after the account was removed.
       null => BookDetails(isbn: isbn),
     }),
   );
 
-  void openGroup(GroupId group) {
-    final names = switch (group.kind) {
+  /// A series can come again, once more is known about it.
+  Future<void>? openGroup(GroupId group) {
+    if (group.kind != GroupKind.series) {
+      _emit(GroupOpened(group, groupView(group, _booksOf(group))));
+      return null;
+    }
+    return _catalog.openSeries(
+      group.name,
+      readGroup: () => _booksOf(group),
+      show: (whole, [sections]) => _emit(
+        GroupOpened(
+          group,
+          GroupView(
+            sections ?? groupView(group, _booksOf(group)).sections,
+            whole: whole,
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<StoredBook> _booksOf(GroupId group) => booksOf(
+    group,
+    _readInOrder(),
+    names: switch (group.kind) {
       GroupKind.genre => _database.readGenres(),
       GroupKind.publisher => _database.readPublishers(),
-      _ => const <String, List<String>>{},
-    };
-    final view = groupView(group, _readInOrder(), names: names);
-    _emit(GroupOpened(group, view));
-  }
+      GroupKind.series => {
+        for (final MapEntry(key: isbn, value: places)
+            in _database.readPlaces().entries)
+          isbn: [for (final place in places) place.name],
+      },
+      _ => const {},
+    },
+  );
 
   List<ChapterView> chaptersOf(String isbn) =>
       chapterViews(_database.readTracks(isbn));

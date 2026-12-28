@@ -1,6 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:roam/engine/database/database.dart';
-import 'package:roam/engine/library/groups.dart';
+import 'package:roam/model/group_names.dart';
 import 'package:roam/model/fold.dart';
 import 'package:roam/model/group_view.dart';
 import 'package:roam/model/settings.dart';

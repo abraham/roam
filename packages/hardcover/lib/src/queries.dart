@@ -22,6 +22,13 @@ fragment Book on books {
   ) {
     isbn_13
   }
+  audio_covers: editions(
+    where: {reading_format_id: {_eq: 2}, image_id: {_is_null: false}}
+    order_by: [{users_count: desc}, {id: asc}]
+    limit: 5
+  ) {
+    image { url width height }
+  }
   contributions(
     where: {contributor_role: {slug: {_eq: "author"}}}
     order_by: {id: asc}

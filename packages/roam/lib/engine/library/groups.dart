@@ -1,34 +1,19 @@
 import 'package:collection/collection.dart';
 import 'package:roam/engine/database/database.dart';
-import 'package:roam/model/fold.dart';
+import 'package:roam/model/group_names.dart';
 import 'package:roam/model/group_view.dart';
 
-/// Identifies a group, such as an author. Libro.fm has only names, which can be written in
-/// several ways, such as `J.R.R. Tolkien` and `J. R. R. Tolkien`.
-String groupKey(GroupKind kind, String name) {
-  var words = fold(name);
-  if (kind == GroupKind.series) {
-    final short = words
-        .replaceFirst(RegExp('^the '), '')
-        .replaceFirst(RegExp(r' series$'), '');
-    if (short.isNotEmpty) words = short;
-  }
-  final key = words.replaceAll(' ', '');
-  // Such as a name that is only punctuation.
-  return key.isEmpty ? name.trim().toLowerCase() : key;
-}
-
-/// Finds the books of [group] in the library. Only those that the listener has, so
-/// nothing here says whether a series is complete.
+/// The books of [group] in the library.
 ///
-/// [names] are those of the genres or publishers by ISBN, for a group of these.
-GroupView groupView(
+/// [names] are those of the genres or publishers by ISBN, for a group of these. For a
+/// series, what Hardcover says in addition to Libro.fm.
+List<StoredBook> booksOf(
   GroupId group,
   List<StoredBook> library, {
   Map<String, List<String>> names = const {},
 }) {
   final key = groupKey(group.kind, group.name);
-  final books = [
+  return [
     for (final book in library)
       if (_namesOf(
         group.kind,
@@ -37,6 +22,11 @@ GroupView groupView(
       ).any((name) => groupKey(group.kind, name) == key))
         book,
   ];
+}
+
+/// Shows [books], which are those of [group]. These are only the ones in the library, so
+/// nothing here says whether a series is complete.
+GroupView groupView(GroupId group, List<StoredBook> books) {
   switch (group.kind) {
     case GroupKind.author:
       return _bySeries(books);
@@ -73,7 +63,7 @@ List<String> _namesOf(
 ) => switch (kind) {
   GroupKind.author => book.authors,
   GroupKind.narrator => book.narrators,
-  GroupKind.series => [?book.series],
+  GroupKind.series => [?book.series, ...?names[book.isbn]],
   GroupKind.genre || GroupKind.publisher => names[book.isbn] ?? const [],
 };
 
@@ -104,7 +94,3 @@ GroupSection _series(List<StoredBook> books, {String? name}) {
       ),
   ], series: name);
 }
-
-/// The database has every number as a real one.
-String formatNumber(num number) =>
-    number == number.roundToDouble() ? '${number.round()}' : '$number';

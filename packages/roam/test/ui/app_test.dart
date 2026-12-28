@@ -22,6 +22,7 @@ import 'package:roam/model/group_view.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/messages.dart';
 import 'package:roam/model/playback.dart';
+import 'package:roam/model/remote_data.dart';
 import 'package:roam/model/settings.dart';
 import 'package:roam/playback/player.dart';
 import 'package:roam/ui/app.dart';
@@ -2836,6 +2837,148 @@ void main() {
     expect(find.text('No books yet'), findsOne);
   });
 
+  /// A series with a book of each kind. The listener has the first one.
+  const wholeSeries = GroupView([
+    GroupSection([
+      GroupEntry('1', number: 'Book 1'),
+      MissingBook(
+        id: 2,
+        title: 'The Second',
+        authors: 'An Author',
+        number: 'Book 2',
+        coverUrl: 'https://a.test/2.jpg',
+        page: 'https://hardcover.test/2',
+      ),
+      MissingBook(
+        id: 3,
+        title: 'The Third',
+        number: 'Book 3',
+        status: MissingStatus.inCollection,
+        page: 'https://hardcover.test/3',
+      ),
+    ], part: SeriesPart.main),
+    GroupSection([
+      GroupEntry('4', number: 'Book 1.5'),
+      MissingBook(id: 5, title: 'A Story', page: 'https://hardcover.test/5'),
+    ], part: SeriesPart.others),
+    GroupSection([
+      MissingBook(
+        id: 6,
+        title: 'The Fourth',
+        number: 'Book 4',
+        status: MissingStatus.upcoming,
+        release: 'Mar 2, 2031',
+        page: 'https://hardcover.test/6',
+      ),
+      MissingBook(
+        id: 7,
+        title: 'The Fifth',
+        number: 'Book 5',
+        status: MissingStatus.upcoming,
+        page: 'https://hardcover.test/7',
+      ),
+    ], part: SeriesPart.upcoming),
+  ], whole: Success((name: 'The Tales', page: 'https://hardcover.test/s')));
+  const tales = GroupId.series('Tales');
+
+  Future<void> openTales(WidgetTester tester, GroupView view) async {
+    showBooks([
+      book(const NotDownloaded(), progress: started),
+      const BookView(isbn: '4', title: 'A Novella', authors: 'An Author'),
+    ]);
+    await tester.pump();
+    openGroup(tester.element(find.byType(LibraryPage)), store, tales);
+    await tester.pump();
+    store.handle(GroupOpened(tales, view));
+    await tester.pumpAndSettle();
+  }
+
+  group('a series', () {
+    const own = [
+      GroupSection([GroupEntry('1', number: 'Book 1')]),
+    ];
+
+    testWidgets('has all books, and says which ones the listener has', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpApp(tester);
+      await openTales(tester, wholeSeries);
+      // The collection counts, but not what isn't out.
+      expect(
+        find.text(
+          'You have 2 of 3 main books, and 1 other, in this series: '
+          '1 in progress, 1 not started',
+        ),
+        findsOne,
+      );
+      expect(find.text('Book 2, not owned'), findsOne);
+      expect(find.text('Book 3, in a collection'), findsOne);
+      expect(find.text('Not owned'), findsOne);
+      expect(
+        find.bySemanticsLabel('The Second, Book 2, An Author, Not owned'),
+        findsOne,
+      );
+      await scrollTo(tester, find.text('Book 5, no date yet'));
+      expect(find.text('Not out yet'), findsOne);
+      expect(find.text('Book 4, Mar 2, 2031'), findsOne);
+
+      await tester.tap(find.text('The Fourth'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Expected: Mar 2, 2031.'), findsOne);
+      await tester.tap(find.text('See it on Hardcover'));
+      expect(browser.opened, ['https://hardcover.test/6']);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await scrollTo(tester, find.text('The Tales'));
+      browser.canOpen = false;
+      await tester.tap(find.text('From Hardcover'));
+      await tester.pumpAndSettle();
+      expect(browser.opened.last, 'https://hardcover.test/s');
+      expect(find.text('This needs a browser.'), findsOne);
+      semantics.dispose();
+    });
+
+    testWidgets('only has the books of the listener with a filter', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await openTales(tester, wholeSeries);
+      await tester.tap(find.widgetWithText(FilterChip, 'In progress'));
+      await tester.pumpAndSettle();
+      expect(find.text('Book 1, An Author'), findsOne);
+      expect(find.text('Book 2, not owned'), findsNothing);
+      expect(find.text('Not out yet'), findsNothing);
+      expect(find.text('1 book'), findsOne);
+    });
+
+    testWidgets('has the books of the listener while the others are looked up, '
+        'and if that fails', (tester) async {
+      await pumpApp(tester);
+      await openTales(tester, const GroupView(own, whole: Pending()));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Looking up the other books…'), findsOne);
+      expect(find.text('Book 1, An Author'), findsOne);
+
+      store.handle(
+        const GroupOpened(
+          tales,
+          GroupView(own, whole: Failure(LoadProblem.unreachable)),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Book 1, An Author'), findsOne);
+      expect(find.textContaining("Hardcover can't be reached"), findsOne);
+      await tester.tap(find.text('Try again'));
+      expect((sent.last as OpenGroup).group, tales);
+
+      // The books that were looked up can say more about it.
+      final before = sent.length;
+      store.handle(const CatalogCounted(found: 1, total: 1, isRunning: false));
+      expect((sent.skip(before).single as OpenGroup).group, tales);
+    });
+  });
+
   group('is accessible:', () {
     final pages = <String, Future<void> Function(WidgetTester)>{
       'signing in': (tester) async => store
@@ -3140,6 +3283,22 @@ void main() {
           ),
         );
       },
+      'a whole series': (tester) => openTales(tester, wholeSeries),
+      'the end of a whole series': (tester) async {
+        await openTales(tester, wholeSeries);
+        await scrollTo(tester, find.text('From Hardcover'));
+      },
+      'a book that the listener does not have': (tester) async {
+        await openTales(tester, wholeSeries);
+        await scrollTo(tester, find.text('The Second'));
+        await tester.tap(find.text('The Second'));
+      },
+      'a series without the other books': (tester) => openTales(
+        tester,
+        const GroupView([
+          GroupSection([GroupEntry('1', number: 'Book 1')]),
+        ], whole: Failure(LoadProblem.unreachable)),
+      ),
       'a genre that cannot be loaded': (tester) async {
         showBooks();
         await tester.pump();

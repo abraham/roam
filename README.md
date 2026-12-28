@@ -8,8 +8,9 @@ Libro.fm.
 
 The app can sign in, show and search your library, download books, and play them
 offline. It has a sleep timer, speeds, chapters, and bookmarks, can archive books, and
-shows the books of an author, narrator, series, genre, or publisher. Your progress is the
-same as in Libro.fm's own apps. [PLAN.md](PLAN.md) describes what is planned, and
+shows the books of an author, narrator, series, genre, or publisher. With an account of
+[Hardcover](https://hardcover.app), a series also has the books that you don't have. Your
+progress is the same as in Libro.fm's own apps. [PLAN.md](PLAN.md) describes what is planned, and
 [docs/architecture.md](docs/architecture.md) how the code is organized.
 
 ## Packages
@@ -43,8 +44,8 @@ To try the app without an account, run it with a made-up Libro.fm. It installs a
 (cd packages/roam && flutter run -t tool/fake_main.dart)
 ```
 
-Connecting an account of Hardcover isn't in releases yet. To try it, build the app with
-its ID there:
+An account of Hardcover can only be connected in builds that have the ID of the app
+there. Releases do, and others need it as an option:
 
 ```sh
 (cd packages/roam && flutter run \

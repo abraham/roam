@@ -219,6 +219,8 @@ final class Artwork {
         // Not where it was before, since it can have been moved.
         final path = _find(url);
         if (path == null) return;
+        // Books that the listener doesn't have need none.
+        if (_database.readIsbnsOf(url).isEmpty) return;
         final color = await _colorInWorker(await File(path).readAsBytes());
         // The account can have been removed since.
         final isbns = _database.readIsbnsOf(url);

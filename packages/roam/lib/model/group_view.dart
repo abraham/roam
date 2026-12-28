@@ -1,3 +1,6 @@
+import 'package:roam/model/load_problem.dart';
+import 'package:roam/model/remote_data.dart';
+
 enum GroupKind { author, narrator, series, genre, publisher }
 
 /// The books that have something in common, such as their author. Libro.fm has only names
@@ -20,26 +23,99 @@ final class GroupId {
   int get hashCode => (kind, name).hashCode;
 }
 
-/// The books of a group that the listener has.
+/// Whether a page has all books of a series, which only Hardcover knows. Initial if there
+/// is nothing to find out, such as without an account there.
+typedef WholeSeries = RemoteData<SeriesSource, LoadProblem>;
+
+/// Where the books of a series are from: its name at Hardcover, and the address of its page
+/// there.
+typedef SeriesSource = ({String name, String page});
+
+/// The books of a group that the listener has. For a [whole] series, also the others.
 final class GroupView {
-  const GroupView(this.sections);
+  const GroupView(this.sections, {this.whole = const Initial()});
 
   final List<GroupSection> sections;
+  final WholeSeries whole;
+}
+
+/// What the books in a section of a whole series are.
+enum SeriesPart {
+  main,
+
+  /// Such as novellas between two books.
+  others,
+
+  /// What is announced, or only expected.
+  upcoming,
+
+  /// Several books of the series in one.
+  collections,
 }
 
 final class GroupSection {
-  const GroupSection(this.entries, {this.series});
+  const GroupSection(this.entries, {this.series, this.part});
 
   /// The series of these books, on the page of an author. Null for the others.
   final String? series;
+
+  /// Only on the page of a whole series.
+  final SeriesPart? part;
   final List<GroupEntry> entries;
 }
 
-final class GroupEntry {
-  const GroupEntry(this.isbn, {this.number});
+sealed class GroupEntry {
+  const factory GroupEntry(String isbn, {String? number}) = OwnBook;
+
+  const GroupEntry._(this.number);
+
+  /// Such as `Book 2`, or null if nobody says.
+  final String? number;
+}
+
+/// A book in the library.
+final class OwnBook extends GroupEntry {
+  const OwnBook(this.isbn, {String? number}) : super._(number);
 
   final String isbn;
+}
 
-  /// Such as `Book 2`, or null if Libro.fm doesn't say.
-  final String? number;
+/// A book that the listener doesn't have.
+final class MissingBook extends GroupEntry {
+  const MissingBook({
+    required this.id,
+    required this.title,
+    required this.page,
+    this.authors = '',
+    this.status = MissingStatus.notOwned,
+    this.release,
+    this.coverUrl,
+    String? number,
+  }) : super._(number);
+
+  /// The one of Hardcover.
+  final int id;
+  final String title;
+
+  /// The names of all authors, or empty if they are unknown.
+  final String authors;
+  final MissingStatus status;
+
+  /// When it comes out, such as `Mar 2, 2027` or `2027`. Null if it is out, or if nobody
+  /// knows.
+  final String? release;
+  final String? coverUrl;
+
+  /// Its address on Hardcover.
+  final String page;
+}
+
+enum MissingStatus {
+  notOwned,
+
+  /// It is part of another book that the listener has.
+  inCollection,
+
+  /// It isn't out yet.
+  upcoming,
 }

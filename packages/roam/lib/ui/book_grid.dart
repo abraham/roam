@@ -2,10 +2,12 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/book_view.dart';
+import 'package:roam/model/group_view.dart';
 import 'package:roam/model/settings.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/book_tile.dart';
 import 'package:roam/ui/message.dart';
+import 'package:roam/ui/missing_book.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/stores/library_store.dart';
 import 'package:roam/ui/theme.dart';
@@ -145,17 +147,13 @@ class BookGridHeader extends StatelessWidget {
 class BookGrid extends StatelessWidget {
   const BookGrid(
     this.store,
-    this.isbns, {
-    this.numbers = const {},
+    this.entries, {
     this.saysNotStarted = false,
     super.key,
   });
 
   final AppStore store;
-  final List<String> isbns;
-
-  /// Such as `Book 2`, for the books of a series.
-  final Map<String, String> numbers;
+  final List<GroupEntry> entries;
 
   /// See [BookRow.saysNotStarted].
   final bool saysNotStarted;
@@ -166,14 +164,21 @@ class BookGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     if (textScaleOf(context) > 1.5) {
       return SliverList.builder(
-        itemCount: isbns.length,
-        itemBuilder: (context, index) => BookRow(
-          store,
-          store.library.book(isbns[index]),
-          number: numbers[isbns[index]],
-          saysNotStarted: saysNotStarted,
-          key: ValueKey(isbns[index]),
-        ),
+        itemCount: entries.length,
+        itemBuilder: (context, index) => switch (entries[index]) {
+          OwnBook(:final isbn, :final number) => BookRow(
+            store,
+            store.library.book(isbn),
+            number: number,
+            saysNotStarted: saysNotStarted,
+            key: ValueKey(isbn),
+          ),
+          final MissingBook book => MissingRow(
+            store,
+            book,
+            key: ValueKey(book.id),
+          ),
+        },
       );
     }
     return SliverPadding(
@@ -190,16 +195,24 @@ class BookGrid extends StatelessWidget {
               crossAxisCount: columns,
               crossAxisSpacing: _space,
               mainAxisSpacing: 16,
-              mainAxisExtent: BookTile.heightOf(context, size),
+              mainAxisExtent: CoverTile.heightOf(context, size),
             ),
-            itemCount: isbns.length,
-            itemBuilder: (context, index) => BookTile(
-              store,
-              store.library.book(isbns[index]),
-              size: size,
-              number: numbers[isbns[index]],
-              key: ValueKey(isbns[index]),
-            ),
+            itemCount: entries.length,
+            itemBuilder: (context, index) => switch (entries[index]) {
+              OwnBook(:final isbn, :final number) => BookTile(
+                store,
+                store.library.book(isbn),
+                size: size,
+                number: number,
+                key: ValueKey(isbn),
+              ),
+              final MissingBook book => MissingTile(
+                store,
+                book,
+                size: size,
+                key: ValueKey(book.id),
+              ),
+            },
           );
         },
       ),

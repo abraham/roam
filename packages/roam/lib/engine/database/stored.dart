@@ -1,3 +1,4 @@
+import 'package:hardcover/hardcover.dart' show HardcoverSeries;
 import 'package:roam/model/download_state.dart';
 import 'package:roam/model/load_problem.dart';
 
@@ -296,7 +297,17 @@ final class StoredBookmark {
 typedef StoredMatch = ({int? bookId, DateTime checkedAt});
 
 /// Where a book is in a series of Hardcover.
-typedef StoredPlace = ({int seriesId, String name, double? position});
+typedef StoredPlace = ({
+  int seriesId,
+  String name,
+  double? position,
+
+  /// Whether the book has several books of the series in it.
+  bool isCompilation,
+});
+
+/// A series of Hardcover, or null if it doesn't exist there.
+typedef StoredSeries = ({HardcoverSeries? series, DateTime checkedAt});
 
 typedef StoredTrack = ({Duration duration, String? chapterTitle});
 

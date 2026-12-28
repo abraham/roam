@@ -1,4 +1,6 @@
-import 'package:hardcover/hardcover.dart' show HardcoverBook;
+import 'dart:convert';
+
+import 'package:hardcover/hardcover.dart';
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/database/stored.dart';
 import 'package:roam/model/download_state.dart';

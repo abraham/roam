@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hardcover/hardcover.dart' show HardcoverBook, SeriesPlace;
+import 'package:hardcover/hardcover.dart';
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/model/load_problem.dart';
@@ -309,6 +309,56 @@ void main() {
     expect(database.readRefresh().problem, isNull);
   });
 
+  test('has a series as it was, and what is in it now', () {
+    final author = HardcoverAuthor.fromJson(const {'id': 3, 'name': 'Ann'});
+    HardcoverBook book(int id) => HardcoverBook(
+      id: id,
+      title: 'Book $id',
+      subtitle: 'A Subtitle',
+      authors: [author],
+      coverUrl: Uri.parse('https://a.test/paperback.jpg'),
+      audioCoverUrl: Uri.parse('https://a.test/square.jpg'),
+      releaseDate: DateTime.utc(2031, 1, 31),
+      releaseYear: 2031,
+      readerCount: 12,
+      audioIsbns: const ['9780000000001'],
+    );
+    final database = open();
+    expect(database.readSeries(4), isNull);
+    database.writeSeries(
+      4,
+      HardcoverSeries(
+        // It was merged into this one.
+        id: 5,
+        name: 'A Series',
+        books: [
+          SeriesEntry(book: book(1), position: 1.5, label: '1.5'),
+          SeriesEntry(book: book(2)),
+        ],
+        compilations: [
+          SeriesEntry(book: book(3), label: '1-2', isCompilation: true),
+        ],
+      ),
+      time,
+    );
+    final (:series, :checkedAt) = database.readSeries(4)!;
+    expect((series!.name, checkedAt), ('A Series', time));
+    final entry = series.books.first;
+    expect((entry.position, entry.label), (1.5, '1.5'));
+    expect(entry.book.title, 'Book 1');
+    expect(entry.book.subtitle, 'A Subtitle');
+    expect(entry.book.authors.single.name, 'Ann');
+    expect('${entry.book.coverUrl}', 'https://a.test/square.jpg');
+    expect(entry.book.releaseDate, DateTime.utc(2031, 1, 31));
+    expect((entry.book.releaseYear, entry.book.readerCount), (2031, 12));
+    expect(entry.book.audioIsbns, ['9780000000001']);
+    expect(series.books.last.position, isNull);
+    expect(series.compilations.single.label, '1-2');
+
+    database.writeSeries(4, null, time);
+    expect(database.readSeries(4)?.series, isNull);
+  });
+
   test('leaves nothing of an account that is removed', () {
     final database = open()
       ..writeAccount((id: '1', email: 'a@b.test'))
@@ -337,10 +387,8 @@ void main() {
     );
     database
       ..writeBookmarks([bookmark])
-      ..writeMatches({'1': match}, time);
-    expect(database.readPlaces('1'), [
-      (seriesId: 4, name: 'A Series', position: 1.5),
-    ]);
+      ..writeMatches({'1': match}, time)
+      ..writeSeries(4, const HardcoverSeries(id: 4, name: 'A Series'), time);
     database
       ..deleteAccount()
       ..writeBookmarks([bookmark])
