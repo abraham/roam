@@ -90,6 +90,7 @@ final class FakeLibroFm implements HttpClientAdapter {
   final _spent = <String>{};
   final _catalog = <({String? isbn, Map<String, Object?> json})>[];
   final _merged = <int, int>{};
+  final _authors = <String>[];
   final _store = <String, Map<String, Object?>>{};
   var _expired = 0;
 
@@ -322,7 +323,7 @@ final class FakeLibroFm implements HttpClientAdapter {
       'audio_covers': <Object?>[],
       'contributions': [
         {
-          'author': {'id': 1, 'name': author},
+          'author': {'id': _authorId(author), 'name': author},
         },
       ],
       'book_series': [
@@ -335,6 +336,11 @@ final class FakeLibroFm implements HttpClientAdapter {
       ],
     },
   ));
+
+  int _authorId(String name) {
+    if (!_authors.contains(name)) _authors.add(name);
+    return _authors.indexOf(name) + 1;
+  }
 
   /// Someone removes a book there, or merges it into the one with the ID [into].
   void removeFromCatalog(int id, {int? into}) {
@@ -446,11 +452,30 @@ final class FakeLibroFm implements HttpClientAdapter {
         'BooksNow' => {
           'books': [for (final id in list('ids')) ?_now(id! as int)],
         },
+        'AuthorBooks' => {
+          'authors_by_pk': {
+            'contributions': [
+              for (final book
+                  in _booksBy(variables['id']! as int)
+                      .skip(variables['offset']! as int)
+                      .take(variables['limit']! as int))
+                {'book': book},
+            ],
+          },
+        },
         'Series' => {'series_by_pk': _series(variables['id']! as int)},
         final name => throw StateError('No answer for $name'),
       },
     });
   }
+
+  /// The most popular one first.
+  List<Map<String, Object?>> _booksBy(int author) => [
+    for (final (isbn: _, :json) in _catalog)
+      if (json case {'contributions': [{'author': {'id': final int id}}]}
+          when id == author)
+        json,
+  ]..sort((a, b) => (b['users_count']! as int) - (a['users_count']! as int));
 
   /// Null if no book is in it.
   Map<String, Object?>? _series(int id) {

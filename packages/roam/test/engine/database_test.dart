@@ -359,6 +359,46 @@ void main() {
     expect(database.readSeries(4)?.series, isNull);
   });
 
+  test('has the books of an author with their series', () {
+    const author = HardcoverAuthor(id: 3, name: 'Ann');
+    const book = HardcoverBook(
+      id: 1,
+      title: 'Book 1',
+      authors: [author],
+      kind: BookKind.graphicNovel,
+      series: [SeriesPlace(seriesId: 4, name: 'A Series', position: 1.5)],
+    );
+    const other = HardcoverBook(id: 2, title: 'Book 2', authors: [author]);
+    final database = open();
+    expect(database.readAuthor(3), isNull);
+    database.writeAuthor(author, const [other, book], time);
+    final (:found, :checkedAt) = database.readAuthor(3)!;
+    expect((found!.author.name, checkedAt), ('Ann', time));
+    expect([for (final book in found.books) book.id], [2, 1]);
+    final read = found.books.last;
+    expect((read.kind, read.authors.single.id), (BookKind.graphicNovel, 3));
+    expect(
+      (read.series.single.name, read.series.single.position),
+      ('A Series', 1.5),
+    );
+    expect(database.readSeriesNames(), [(id: 4, name: 'A Series')]);
+
+    // A series has the same book.
+    database
+      ..writeSeries(
+        4,
+        const HardcoverSeries(
+          id: 4,
+          name: 'A Series',
+          books: [SeriesEntry(book: book, position: 1.5)],
+        ),
+        time,
+      )
+      ..writeAuthor(author, null, time);
+    expect(database.readAuthor(3)?.found, isNull);
+    expect(database.readSeries(4)?.series?.books.single.book.title, 'Book 1');
+  });
+
   test('leaves nothing of an account that is removed', () {
     final database = open()
       ..writeAccount((id: '1', email: 'a@b.test'))
@@ -389,7 +429,16 @@ void main() {
       ..writeBookmarks([bookmark])
       ..writeMatches({'1': match}, time)
       ..writeChoice('1', 7, time)
-      ..writeSeries(4, const HardcoverSeries(id: 4, name: 'A Series'), time);
+      ..writeSeries(
+        4,
+        HardcoverSeries(
+          id: 4,
+          name: 'A Series',
+          books: [SeriesEntry(book: match, position: 1)],
+        ),
+        time,
+      )
+      ..writeAuthor(const HardcoverAuthor(id: 3, name: 'Ann'), [match], time);
     database
       ..deleteAccount()
       ..writeBookmarks([bookmark])

@@ -191,13 +191,15 @@ class HardcoverClient {
   static Iterable<SeriesEntry> _entries(Json json, String key) =>
       json.objects(key).map(SeriesEntry.fromJson).nonNulls;
 
-  /// Everything that an author wrote, with the most popular first, or null if there is
-  /// no author with this ID.
+  /// What an author wrote, with the most popular first, or null if there is no author with
+  /// this ID. Famous authors have many hundreds of books, most of them translations and
+  /// parts, so [limit] leaves out the least popular ones.
   ///
   /// One request for every 100 books, and one more if the author was merged into
   /// another.
   Future<List<HardcoverBook>?> authorBooks(
     int authorId, {
+    int? limit,
     CancelToken? cancelToken,
   }) async {
     Future<Json?> ask(int id, int offset) async => (await _query(
@@ -221,7 +223,10 @@ class HardcoverClient {
         if (book == null || books.containsKey(book.integer('id'))) continue;
         books[book.integer('id')] = HardcoverBook.fromJson(book);
       }
-      if (contributions.length < _authorBooksAtOnce) return [...books.values];
+      if (contributions.length < _authorBooksAtOnce ||
+          limit != null && books.length >= limit) {
+        return [...books.values.take(limit ?? books.length)];
+      }
       offset += _authorBooksAtOnce;
       json = await ask(id, offset);
     }

@@ -1,4 +1,5 @@
-import 'package:hardcover/hardcover.dart' show HardcoverSeries;
+import 'package:hardcover/hardcover.dart'
+    show HardcoverAuthor, HardcoverBook, HardcoverSeries;
 import 'package:roam/model/download_state.dart';
 import 'package:roam/model/load_problem.dart';
 
@@ -314,6 +315,12 @@ typedef StoredPlace = ({
 
 /// A series of Hardcover, or null if it doesn't exist there.
 typedef StoredSeries = ({HardcoverSeries? series, DateTime checkedAt});
+
+/// An author of Hardcover with the most popular books, or null if there is none.
+typedef StoredAuthor = ({
+  ({HardcoverAuthor author, List<HardcoverBook> books})? found,
+  DateTime checkedAt,
+});
 
 typedef StoredTrack = ({Duration duration, String? chapterTitle});
 

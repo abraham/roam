@@ -9,8 +9,8 @@ Libro.fm.
 The app can sign in, show and search your library, download books, and play them
 offline. It has a sleep timer, speeds, chapters, and bookmarks, can archive books, and
 shows the books of an author, narrator, series, genre, or publisher. With an account of
-[Hardcover](https://hardcover.app), a series also has the books that you don't have. Your
-progress is the same as in Libro.fm's own apps. [PLAN.md](PLAN.md) describes what is planned, and
+[Hardcover](https://hardcover.app), series and authors also have the books that you don't
+have, with links to get them. Your progress is the same as in Libro.fm's own apps. [PLAN.md](PLAN.md) describes what is planned, and
 [docs/architecture.md](docs/architecture.md) how the code is organized.
 
 ## Packages

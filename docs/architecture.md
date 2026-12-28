@@ -37,6 +37,8 @@ which is in beta:
 - What is between those is often a story in an anthology, half a book, or a translation. The
   Dresden Files has 36 of them.
 - Books that aren't out have a date in the future, only a year, or neither.
+- Famous authors have hundreds of books there, such as 604 for Stephen King and 561 for
+  Jane Austen. Most are translations and parts with a handful of readers.
 - Most covers are of paperbacks. Many audiobooks have a square one, and some a tiny one.
 - About half of 39 other books in them could be found in Libro.fm's store with an ISBN from
   Hardcover. A third had no ISBN of an audiobook.
@@ -188,6 +190,31 @@ it. [series.dart](../packages/roam/lib/engine/catalog/series.dart) decides what 
   popular book. So are collections, but the books in one that the listener has say so.
 - What isn't out yet is in a section of its own, and doesn't count as missing.
 - If Libro.fm doesn't say which series a book is in, its page has the one from Hardcover.
+
+### All books of an author
+
+The page of an author has the other books too, if Hardcover knows them.
+[author.dart](../packages/roam/lib/engine/catalog/author.dart) decides what is on it, and
+[missing.dart](../packages/roam/lib/engine/catalog/missing.dart) has the rules that series
+have too.
+
+- The author is who wrote the matched books at Hardcover and has the same name. Without a
+  matched book, the page only has the books in the library.
+- It asks for the 300 most popular books, which takes up to 3 requests. They are saved and
+  asked for again like a series.
+- A missing book is there if it has an audiobook, or isn't out yet, and has at least 1
+  reader for every 200 of the author's most popular one. Hardcover doesn't know all
+  audiobooks, so the main books of a series don't need one, unless they are comics or
+  another book is at the same place. Books with more than 4 authors are anthologies, and
+  are left out. This leaves 10 of Jane Austen's.
+- So the page never says how many books there are in all.
+- Books are in the series that Libro.fm says, even if Hardcover has a part of it as the more
+  important one. A series that only Hardcover knows needs at least two books on the page.
+- Such a series can be one that the listener has nothing of. It is found by its name among
+  all books that were saved.
+
+`catalog_books` has every book of Hardcover that was seen once, for matches, series, and
+authors together.
 
 ### Getting a missing book
 

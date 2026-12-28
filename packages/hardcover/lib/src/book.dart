@@ -1,6 +1,6 @@
 import 'json.dart';
 
-/// What kind of book something is, by Hardcover's IDs.
+/// What kind of book something is, by Hardcover's IDs. Roam saves these by name.
 enum BookKind {
   book(1),
   novella(2),
@@ -33,6 +33,9 @@ final class HardcoverAuthor {
 
   final int id;
   final String name;
+
+  /// Their page on Hardcover, also after the name changes.
+  Uri get page => Uri.parse('https://hardcover.app/id/author/$id');
 }
 
 /// A series that a book belongs to, and where.

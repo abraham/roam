@@ -805,7 +805,7 @@ void main() {
       const own = ['9780000000002'];
       expect(
         (await openSeries('Tales')).whole,
-        isA<Initial<SeriesSource, LoadProblem>>(),
+        isA<Initial<CatalogSource, LoadProblem>>(),
       );
       expect(booksOf(series('Tales')), own);
 
@@ -818,7 +818,7 @@ void main() {
       expect(view.whole.dataOrNull?.name, 'The Tales Series');
       // The books of the listener are there right away.
       final first = device.events.skip(before).whereType<GroupOpened>().first;
-      expect(first.view.whole, isA<Pending<SeriesSource, LoadProblem>>());
+      expect(first.view.whole, isA<Pending<CatalogSource, LoadProblem>>());
       expect(booksOf(first.view), own);
 
       libroFm.isReachable = false;
@@ -853,7 +853,7 @@ void main() {
       final view = await openSeries('Tales');
       expect(
         view.whole,
-        const Failure<SeriesSource, LoadProblem>(LoadProblem.unreachable),
+        const Failure<CatalogSource, LoadProblem>(LoadProblem.unreachable),
       );
       expect(booksOf(view), ['9780000000002']);
       device.libroFm.isReachable = true;
@@ -884,7 +884,7 @@ void main() {
       await device.until(() => device.libroFm.catalogQueries.length == 2);
       await pumpEventQueue();
       device.engine.handle(const OpenGroup(GroupId.series('Tales')));
-      expect(series('Tales').whole, isA<Pending<SeriesSource, LoadProblem>>());
+      expect(series('Tales').whole, isA<Pending<CatalogSource, LoadProblem>>());
     });
 
     test('forgets the series too, also while one is asked for', () async {
@@ -901,13 +901,90 @@ void main() {
         expect(
           series('Tales').whole,
           anyOf(
-            isA<Initial<SeriesSource, LoadProblem>>(),
+            isA<Initial<CatalogSource, LoadProblem>>(),
             // It was there before that.
-            isA<Success<SeriesSource, LoadProblem>>(),
+            isA<Success<CatalogSource, LoadProblem>>(),
           ),
           reason: 'after $steps',
         );
       }
+    });
+
+    GroupView author(String name) => device.events
+        .whereType<GroupOpened>()
+        .lastWhere((event) => event.group == GroupId.author(name))
+        .view;
+
+    Future<GroupView> openAuthor(String name) async {
+      final before = device.events.length;
+      device.engine.handle(OpenGroup(GroupId.author(name)));
+      await device.until(
+        () => device.events
+            .skip(before)
+            .whereType<GroupOpened>()
+            .any((event) => event.view.whole is! Pending),
+      );
+      return author(name);
+    }
+
+    test('has all books of an author, also without a network after that, and '
+        'leads to series without a book of the listener', () async {
+      final libroFm = device.libroFm;
+      addSeries();
+      for (var i = 1; i <= 2; i++) {
+        libroFm.addToCatalog(
+          40 + i,
+          'Song $i',
+          author: 'Author 2',
+          readers: 5,
+          isbn: '979000000004$i',
+          series: [(8, 'Songs', i.toDouble())],
+        );
+      }
+      libroFm.addToCatalog(50, 'Not Theirs', author: 'Author 3');
+      await device.signIn();
+      const own = ['9780000000002'];
+      expect(booksOf(await openAuthor('Author 2')), own);
+      await connect();
+      await device.until(() => matches().length == 1);
+      final before = device.events.length;
+      final view = await openAuthor('Author 2');
+      expect(
+        [for (final section in view.sections) section.series],
+        ['Tales', 'Songs'],
+      );
+      const all = ['Tale 1', ...own, 'Tale 3', 'Song 1', 'Song 2'];
+      expect(booksOf(view), all);
+      expect(view.whole.dataOrNull?.name, 'Author 2');
+      // The books of the listener are there right away.
+      final first = device.events.skip(before).whereType<GroupOpened>().first;
+      expect(first.view.whole, isA<Pending<CatalogSource, LoadProblem>>());
+      expect(booksOf(first.view), own);
+
+      libroFm.isReachable = false;
+      device.restart();
+      await device.next<RefreshEnded>(since: 0);
+      expect(booksOf(await openAuthor('Author 2')), all);
+      expect(
+        libroFm.catalogQueries.where((query) => query == 'AuthorBooks'),
+        hasLength(1),
+      );
+      // It is known from there, and can be opened later.
+      expect(
+        (await openSeries('Songs')).whole,
+        const Failure<CatalogSource, LoadProblem>(LoadProblem.unreachable),
+      );
+      libroFm.isReachable = true;
+      expect(booksOf(await openSeries('Songs')), ['Song 1', 'Song 2']);
+      // So is where to get it.
+      libroFm.addToStore('9790000000041', 'Song 1', author: 'Author 2');
+      final found = device.next<StoreSearched>();
+      device.engine.handle(const FindInStore(41));
+      expect((await found).link, isNotNull);
+
+      device.engine.handle(const DisconnectCatalog());
+      await device.until(() => matches().isEmpty);
+      expect(booksOf(await openAuthor('Author 2')), own);
     });
 
     test('leads to the books that Libro.fm sells', () async {

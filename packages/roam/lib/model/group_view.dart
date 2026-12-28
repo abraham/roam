@@ -23,23 +23,24 @@ final class GroupId {
   int get hashCode => (kind, name).hashCode;
 }
 
-/// Whether a page has all books of a series, which only Hardcover knows. Initial if there
-/// is nothing to find out, such as without an account there.
-typedef WholeSeries = RemoteData<SeriesSource, LoadProblem>;
+/// Whether a page also has the books that the listener doesn't have, which only Hardcover
+/// knows. Initial if there is nothing to find out, such as without an account there.
+typedef WholeGroup = RemoteData<CatalogSource, LoadProblem>;
 
-/// Where the books of a series are from: its name at Hardcover, and the address of its page
-/// there.
-typedef SeriesSource = ({String name, String page});
+/// Where the books of a series or an author are from: the name at Hardcover, and the address
+/// of the page there.
+typedef CatalogSource = ({String name, String page});
 
-/// The books of a group that the listener has. For a [whole] series, also the others.
+/// The books of a group that the listener has. For a [whole] series or author, also the
+/// others.
 final class GroupView {
   const GroupView(this.sections, {this.whole = const Initial()});
 
   final List<GroupSection> sections;
-  final WholeSeries whole;
+  final WholeGroup whole;
 }
 
-/// What the books in a section of a whole series are.
+/// What the books in a section are, if the page also has those that are missing.
 enum SeriesPart {
   main,
 
@@ -59,7 +60,7 @@ final class GroupSection {
   /// The series of these books, on the page of an author. Null for the others.
   final String? series;
 
-  /// Only on the page of a whole series.
+  /// On the page of a whole series. On that of an author, only for [SeriesPart.upcoming].
   final SeriesPart? part;
   final List<GroupEntry> entries;
 }

@@ -3044,6 +3044,124 @@ void main() {
     store.handle(CatalogSearched(isbn, text, result));
   }
 
+  const author = GroupId.author('An Author');
+  const wholeAuthor = GroupView([
+    GroupSection([
+      GroupEntry('1', number: 'Book 1'),
+      MissingBook(
+        id: 2,
+        title: 'The Second',
+        number: 'Book 2',
+        page: 'https://hardcover.test/2',
+        storeSearch: 'https://libro.test/search?q=2',
+      ),
+    ], series: 'Tales'),
+    GroupSection([
+      MissingBook(
+        id: 3,
+        title: 'A Song',
+        number: 'Book 1',
+        page: 'https://hardcover.test/3',
+        storeSearch: 'https://libro.test/search?q=3',
+      ),
+    ], series: 'Songs'),
+    GroupSection([
+      GroupEntry('4'),
+      MissingBook(
+        id: 5,
+        title: 'Alone',
+        page: 'https://hardcover.test/5',
+        storeSearch: 'https://libro.test/search?q=5',
+      ),
+    ]),
+    GroupSection([
+      MissingBook(
+        id: 6,
+        title: 'The Next',
+        status: MissingStatus.upcoming,
+        release: '2031',
+        page: 'https://hardcover.test/6',
+        storeSearch: 'https://libro.test/search?q=6',
+      ),
+    ], part: SeriesPart.upcoming),
+  ], whole: Success((name: 'Ann Author', page: 'https://hardcover.test/a')));
+
+  Future<void> openAuthor(WidgetTester tester) async {
+    showBooks([
+      book(const NotDownloaded(), progress: started),
+      const BookView(isbn: '4', title: 'A Novella', authors: 'An Author'),
+    ]);
+    await tester.pump();
+    openGroup(tester.element(find.byType(LibraryPage)), store, author);
+    await tester.pump();
+    store.handle(const GroupOpened(author, wholeAuthor));
+    await tester.pumpAndSettle();
+  }
+
+  group('an author', () {
+    testWidgets('has all books by series, and leads to those', (tester) async {
+      await pumpApp(tester);
+      await openAuthor(tester);
+      // Not of how many, since only some of the others are here.
+      expect(
+        find.text(
+          'You have 2 books by this author: 1 in progress, 1 not started',
+        ),
+        findsOne,
+      );
+      expect(find.text('Book 2, not owned'), findsOne);
+      expect(find.byTooltip('Sort books'), findsNothing);
+      await scrollTo(tester, find.text('Ann Author'));
+      expect(find.text('Other books'), findsOne);
+      expect(find.text('Not out yet'), findsOne);
+      expect(find.text('2031'), findsOne);
+
+      // The listener has none of these.
+      await tester.scrollUntilVisible(
+        find.text('Songs'),
+        -100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Songs'));
+      await tester.pump();
+      const songs = GroupId.series('Songs');
+      expect((sent.last as OpenGroup).group, songs);
+      store.handle(
+        const GroupOpened(
+          songs,
+          GroupView([
+            GroupSection([
+              MissingBook(
+                id: 3,
+                title: 'A Song',
+                number: 'Book 1',
+                page: 'https://hardcover.test/3',
+                storeSearch: 'https://libro.test/search?q=3',
+              ),
+            ], part: SeriesPart.main),
+          ], whole: Success((name: 'Songs', page: 'https://hardcover.test/s'))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('You have 0 of 1 books in this series.'), findsOne);
+      // There is nothing to filter.
+      expect(find.byType(FilterChip), findsNothing);
+    });
+
+    testWidgets('only has the books of the listener with a filter', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await openAuthor(tester);
+      await tester.tap(find.widgetWithText(FilterChip, 'In progress'));
+      await tester.pumpAndSettle();
+      expect(find.text('Book 1, An Author'), findsOne);
+      expect(find.text('Alone'), findsNothing);
+      expect(find.text('Songs'), findsNothing);
+      expect(find.text('Not out yet'), findsNothing);
+    });
+  });
+
   group('getting a book that is missing', () {
     Future<void> open(WidgetTester tester, String title) async {
       await pumpApp(tester);
@@ -3546,6 +3664,7 @@ void main() {
         await openTales(tester, wholeSeries);
         await scrollTo(tester, find.text('From Hardcover'));
       },
+      'all books of an author': openAuthor,
       'a book that the listener does not have': (tester) async {
         await openTales(tester, wholeSeries);
         await scrollTo(tester, find.text('The Second'));

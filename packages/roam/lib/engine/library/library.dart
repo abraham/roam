@@ -180,13 +180,18 @@ final class Library {
     }),
   );
 
-  /// A series can come again, once more is known about it.
+  /// A series or an author can come again, once more is known about it.
   Future<void>? openGroup(GroupId group) {
-    if (group.kind != GroupKind.series) {
+    final open = switch (group.kind) {
+      GroupKind.series => _catalog.openSeries,
+      GroupKind.author => _catalog.openAuthor,
+      GroupKind.narrator || GroupKind.genre || GroupKind.publisher => null,
+    };
+    if (open == null) {
       _emit(GroupOpened(group, groupView(group, _booksOf(group))));
       return null;
     }
-    return _catalog.openSeries(
+    return open(
       group.name,
       readGroup: () => _booksOf(group),
       show: (whole, [sections]) => _emit(
