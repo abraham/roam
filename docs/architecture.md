@@ -474,8 +474,8 @@ time with up to 60 waiting.
   title is a `PageTitle` in the page, and the bar shows it once that is gone.
 - [PlayerBar](../packages/roam/lib/ui/player_bar.dart) floats over the bottom of the pages:
   the cover, which opens the player, the most used controls, and the chapters. There is no
-  space for the title, so the cover has it as a tooltip and for screen readers. The bar
-  fills up as the book goes on.
+  space for the title, so the cover has it as a tooltip and for screen readers. A line along
+  its bottom shows how far the book is. It starts and ends where the round corners do.
 - A page with it sets `extendBody`, so it goes on behind the bar. Inside of the `Scaffold`,
   the padding at the bottom is as high as the bar. End every page with that, or something
   can't be reached. The bar never hides while scrolling, and isn't see-through, which would

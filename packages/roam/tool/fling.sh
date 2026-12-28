@@ -63,7 +63,7 @@ if [ "$busy" = true ]; then
   density=$(adb shell wm density | tail -1 | sed 's/.*: //')
   adb logcat -c
   for _ in 1 2 3; do
-    adb shell input tap "$((48 * density / 160))" "$((${size#*x} - 72 * density / 160))"
+    adb shell input tap "$((64 * density / 160))" "$((${size#*x} - 88 * density / 160))"
     sleep 2
     adb shell input keyevent KEYCODE_BACK
     sleep 2

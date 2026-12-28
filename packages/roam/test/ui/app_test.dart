@@ -2236,9 +2236,9 @@ void main() {
       expect(there(find.text('Prologue')), findsOne);
       await tester.tap(there(find.byTooltip('Forward 30 seconds')));
       expect(player.calls, hasLength(2));
-      final bar = tester.view.physicalSize.height - 72;
+      final bar = tester.view.physicalSize.height - 104;
       await tester.pageBack();
-      await checkClosing(tester, Rect.fromLTWH(16, bar, 380, 64));
+      await checkClosing(tester, Rect.fromLTWH(16, bar, 380, 96));
       expect(card, findsNothing);
     });
 
@@ -3051,6 +3051,28 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('has a line along the bottom of its bar for how far it is', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      Future<Rect> lineAt(Duration position) async {
+        player.tell(playback(isPlaying: false, position: position));
+        await tester.pump();
+        return tester.getRect(find.byKey(PlayerBarControls.lineKey));
+      }
+
+      final start = await lineAt(Duration.zero);
+      final bar = tester.getRect(find.byType(PlayerBarControls));
+      expect(start.bottomLeft, bar.bottomLeft);
+      final middle = await lineAt(const Duration(hours: 1));
+      expect(middle.right, bar.center.dx);
+      final end = await lineAt(const Duration(hours: 2));
+      // The round corners cut off as much of both ends, so all of it can be seen.
+      expect(bar.right - end.right, start.right - bar.left);
+      expect(start.right, greaterThan(bar.left));
+    });
+
     testWidgets('only moves on the page that is on the screen', (tester) async {
       showBooks([book(const Downloaded())]);
       await pumpApp(tester);
@@ -3198,7 +3220,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       final moving = tester.getSize(find.byType(Cover).last);
-      expect(moving.width, greaterThan(48));
+      expect(moving.width, greaterThan(76));
       await tester.pumpAndSettle();
     });
 

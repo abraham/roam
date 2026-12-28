@@ -27,8 +27,8 @@ class PlayerBar extends StatelessWidget {
   /// Wider, the buttons would be far apart.
   static const _maxWidth = 480.0;
   static const corners = BorderRadius.all(Radius.circular(28));
-  static const _coverSize = 48.0;
-  static const _padding = 8.0;
+  static const _coverSize = 76.0;
+  static const _padding = 10.0;
   static const _below = 8.0;
   static const _height = _coverSize + 2 * _padding;
 
@@ -72,9 +72,12 @@ class PlayerBar extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SaveProblem(
-                      store,
-                      builder: (context, text) => _Problem(text),
+                    // Large text leaves space for the controls.
+                    Flexible(
+                      child: SaveProblem(
+                        store,
+                        builder: (context, text) => _Problem(text),
+                      ),
                     ),
                     _Shown(store, builder: _bar),
                   ],
@@ -209,6 +212,12 @@ class _Shown extends StatelessWidget {
 class PlayerBarControls extends StatelessWidget {
   const PlayerBarControls(this.store, {super.key});
 
+  static const lineKey = ValueKey('progress');
+  static const _lineHeight = 4.0;
+
+  /// How much of the line the round corners cut off at each end.
+  static const _hidden = 14.0;
+
   final AppStore store;
 
   @override
@@ -220,17 +229,16 @@ class PlayerBarControls extends StatelessWidget {
 
   Widget _controls(BuildContext context, PlaybackState state) => Stack(
     children: [
-      Positioned.fill(
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        height: _lineHeight,
         // Only this and what is said about it change every second.
         child: PositionBuilder(
           store.playback,
-          builder: (context, state, position) => FractionallySizedBox(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: _part(state, position),
-            child: ColoredBox(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            ),
-          ),
+          builder: (context, state, position) =>
+              _line(context, _part(state, position)),
         ),
       ),
       Padding(
@@ -240,25 +248,9 @@ class PlayerBarControls extends StatelessWidget {
             // For the cover.
             const SizedBox.square(dimension: PlayerBar._coverSize),
             Expanded(
-              child: ValueListenableBuilder(
-                valueListenable: store.settings,
-                builder: (context, settings, _) => Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  spacing: 8,
-                  children: [
-                    SkipButton(
-                      settings.skipBack,
-                      isForward: false,
-                      onPressed: store.skipBack,
-                    ),
-                    PlayButton(store, state),
-                    SkipButton(
-                      settings.skipForward,
-                      isForward: true,
-                      onPressed: store.skipForward,
-                    ),
-                  ],
-                ),
+              child: LayoutBuilder(
+                builder: (context, constraints) =>
+                    _buttons(state, isWide: constraints.maxWidth >= 168),
               ),
             ),
             IconButton(
@@ -274,6 +266,51 @@ class PlayerBarControls extends StatelessWidget {
       ),
     ],
   );
+
+  /// On the smallest screens, there is just enough space for three small buttons.
+  Widget _buttons(PlaybackState state, {required bool isWide}) =>
+      ValueListenableBuilder(
+        valueListenable: store.settings,
+        builder: (context, settings, _) => Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: isWide ? 8 : 0,
+          children: [
+            SkipButton(
+              settings.skipBack,
+              isForward: false,
+              onPressed: store.skipBack,
+            ),
+            PlayButton(
+              store,
+              state,
+              size: isWide ? ButtonSizeVariant.medium : ButtonSizeVariant.small,
+            ),
+            SkipButton(
+              settings.skipForward,
+              isForward: true,
+              onPressed: store.skipForward,
+            ),
+          ],
+        ),
+      );
+
+  /// How far the book is, along the bottom of the bar.
+  static Widget _line(BuildContext context, double part) {
+    final colors = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: colors.surfaceContainerHighest,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SizedBox(
+            width: _hidden + part * (constraints.maxWidth - 2 * _hidden),
+            height: _lineHeight,
+            child: ColoredBox(key: lineKey, color: colors.primary),
+          ),
+        ),
+      ),
+    );
+  }
 
   static double _part(PlaybackState state, Duration position) =>
       switch (state.duration) {
@@ -295,7 +332,8 @@ class _Problem extends StatelessWidget {
     return PlayerBar._floating(
       color: colors.errorContainer,
       edge: colors.errorContainer,
-      child: Padding(
+      child: SingleChildScrollView(
+        primary: false,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: DefaultTextStyle.merge(
           style: TextStyle(color: colors.onErrorContainer),
