@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/download_state.dart';
 import 'package:roam/ui/book_actions.dart';
-import 'package:roam/ui/book_page.dart';
+import 'package:roam/ui/book_route.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/stores/app_store.dart';
 

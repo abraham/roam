@@ -21,31 +21,17 @@ import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 import 'package:roam/ui/time.dart';
 
-/// Of the cover that moves between the library and the page of its book.
-String coverTag(String isbn) => 'book-$isbn';
-
-/// [heroTag] is the one of the cover that was tapped, since a page can have the same
-/// book twice.
-void openBook(
-  BuildContext context,
-  AppStore store,
-  ValueListenable<BookView> book, {
-  String? heroTag,
-}) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (context) => BookPage(store, book, heroTag: heroTag),
-  ),
-);
-
 /// Everything about a book, by what it is for: which book it is, listening to it, what it
 /// is about, and what it has in common with others. The first two are there before the
 /// rest is loaded.
 class BookPage extends StatefulWidget {
-  const BookPage(this.store, this.book, {this.heroTag, super.key});
+  const BookPage(this.store, this.book, {required this.heroTag, super.key});
 
   final AppStore store;
   final ValueListenable<BookView> book;
-  final String? heroTag;
+
+  /// Of the cover.
+  final String heroTag;
 
   @override
   State<BookPage> createState() => _BookPageState();
@@ -164,7 +150,8 @@ class _BookPageState extends State<BookPage> {
             widget.store.covers,
             book,
             size: constraints.maxWidth.clamp(0, 224),
-            heroTag: widget.heroTag ?? coverTag(book.isbn),
+            heroTag: widget.heroTag,
+            movesWithPage: true,
           ),
         ),
       ),

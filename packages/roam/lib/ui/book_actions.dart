@@ -6,6 +6,7 @@ import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/download_state.dart';
 import 'package:roam/ui/confirm.dart';
 import 'package:roam/ui/match_page.dart';
+import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/sheet.dart';
 import 'package:roam/ui/sign_in_form.dart';
 import 'package:roam/ui/start_builder.dart';
@@ -34,9 +35,7 @@ void startDownload(BuildContext context, AppStore store, String isbn) {
 void openSignIn(NavigatorState navigator, AppStore store) {
   // It has been followed, or isn't needed anymore.
   ScaffoldMessenger.of(navigator.context).clearSnackBars();
-  navigator.push(
-    MaterialPageRoute<void>(builder: (context) => SignInPage(store.account)),
-  );
+  openPage(navigator.context, (context) => SignInPage(store.account));
 }
 
 Future<void> confirmRemoveDownload(

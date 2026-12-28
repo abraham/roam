@@ -9,11 +9,11 @@ import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/message.dart';
 import 'package:roam/ui/page_bar.dart';
+import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/stores/app_store.dart';
 
-void openDownloads(BuildContext context, AppStore store) => Navigator.of(
-  context,
-).push(MaterialPageRoute<void>(builder: (context) => DownloadsPage(store)));
+void openDownloads(BuildContext context, AppStore store) =>
+    openPage(context, (context) => DownloadsPage(store));
 
 /// What takes space on this device, and how to get it back.
 class DownloadsPage extends StatefulWidget {

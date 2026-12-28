@@ -9,6 +9,7 @@ import 'package:roam/model/playback.dart';
 import 'package:roam/model/settings.dart';
 import 'package:roam/ui/bookmarks_sheet.dart';
 import 'package:roam/ui/chapters_sheet.dart';
+import 'package:roam/ui/continue_card.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/player_bar.dart';
@@ -20,20 +21,36 @@ import 'package:roam/ui/theme.dart';
 import 'package:roam/ui/time.dart';
 import 'package:roam/ui/timer_sheet.dart';
 
-void openPlayer(BuildContext context, AppStore store) =>
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (context) => PlayerPage(store)));
-
 /// Everything to control what is playing. Empty if that stops.
 class PlayerPage extends StatelessWidget {
   const PlayerPage(this.store, {super.key});
 
   final AppStore store;
 
+  /// What is there until a book that is continued has started, which can take a while.
+  PlaybackState? _starting() {
+    final isbn = store.playback.continuing.value;
+    final book = isbn == null ? null : store.library.find(isbn)?.value;
+    if (book == null) return null;
+    return PlaybackState(
+      isbn: book.isbn,
+      title: book.title,
+      isPlaying: false,
+      position: Duration.zero,
+      duration: null,
+      time: clock.now(),
+      speed: store.settings.value.speed,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: store.playback.state,
-    builder: (context, state, _) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      store.playback.state,
+      store.playback.continuing,
+    ]),
+    builder: (context, _) {
+      final state = store.playback.state.value ?? _starting();
       final book = state == null ? null : store.library.find(state.isbn);
       return ListenableBuilder(
         listenable: Listenable.merge([book]),
@@ -77,7 +94,10 @@ class PlayerPage extends StatelessWidget {
                                 store.covers,
                                 book,
                                 size: _coverSize(context),
-                                heroTag: PlayerBar.coverTag,
+                                heroTag: store.playback.continuing.value == null
+                                    ? PlayerBar.coverTag
+                                    : ContinueCard.coverTagOf(book.isbn),
+                                movesWithPage: true,
                               ),
                             ),
                           const SizedBox(height: 32),
@@ -91,14 +111,21 @@ class PlayerPage extends StatelessWidget {
                               child: text,
                             ),
                           ),
-                          _Place(store),
+                          _Started(
+                            store,
+                            child: _Place(store, state, book?.progress),
+                          ),
                           const SizedBox(height: 16),
                           _buttons(state),
                           const SizedBox(height: 16),
-                          PositionBuilder(
-                            store.playback,
-                            builder: (context, state, _) =>
-                                _more(context, state),
+                          _Started(
+                            store,
+                            child: PositionBuilder(
+                              store.playback,
+                              instead: state,
+                              builder: (context, state, _) =>
+                                  _more(context, state),
+                            ),
                           ),
                         ],
                       ),
@@ -154,18 +181,24 @@ class PlayerPage extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       spacing: 16,
       children: [
-        SkipButton(
-          settings.skipBack,
-          isForward: false,
-          isLarge: true,
-          onPressed: store.skipBack,
+        _Started(
+          store,
+          child: SkipButton(
+            settings.skipBack,
+            isForward: false,
+            isLarge: true,
+            onPressed: store.skipBack,
+          ),
         ),
         PlayButton(store, state, size: ButtonSizeVariant.large),
-        SkipButton(
-          settings.skipForward,
-          isForward: true,
-          isLarge: true,
-          onPressed: store.skipForward,
+        _Started(
+          store,
+          child: SkipButton(
+            settings.skipForward,
+            isForward: true,
+            isLarge: true,
+            onPressed: store.skipForward,
+          ),
         ),
       ],
     ),
@@ -224,11 +257,36 @@ class PlayerPage extends StatelessWidget {
   }
 }
 
-/// The chapter and the seek bar.
-class _Place extends StatefulWidget {
-  const _Place(this.store);
+/// What can only be used once the book has started. Looks the same before that, since it
+/// mostly takes a moment, and the button to play says so if it takes longer.
+class _Started extends StatelessWidget {
+  const _Started(this.store, {required this.child});
 
   final AppStore store;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isWaiting = store.playback.state.value == null;
+    return IgnorePointer(
+      ignoring: isWaiting,
+      child: ExcludeFocus(
+        excluding: isWaiting,
+        child: ExcludeSemantics(excluding: isWaiting, child: child),
+      ),
+    );
+  }
+}
+
+/// The chapter and the seek bar.
+class _Place extends StatefulWidget {
+  const _Place(this.store, this.state, this.progress);
+
+  final AppStore store;
+  final PlaybackState state;
+
+  /// About where the book will start.
+  final BookProgress? progress;
 
   @override
   State<_Place> createState() => _PlaceState();
@@ -239,14 +297,19 @@ class _PlaceState extends State<_Place> {
   Duration? _dragged;
 
   AppStore get _store => widget.store;
+  bool get _isWaiting => _store.playback.state.value == null;
 
   @override
   Widget build(BuildContext context) => PositionBuilder(
     _store.playback,
+    instead: widget.state,
     builder: (context, state, position) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_store.playback.chapters.length > 1)
+        if (_isWaiting)
+          // Most books have chapters, so nothing moves once they are there.
+          const SizedBox(height: 64)
+        else if (_store.playback.chapters.length > 1)
           _chapter(context, state, _dragged ?? position),
         const SizedBox(height: 16),
         _seekBar(context, state, _dragged ?? position),
@@ -309,9 +372,11 @@ class _PlaceState extends State<_Place> {
           position,
           duration,
           child: Slider(
-            max: end,
-            value: position.inMilliseconds.toDouble().clamp(0, end),
-            onChanged: duration == null
+            max: _isWaiting ? 100 : end,
+            value: _isWaiting
+                ? (widget.progress?.percent ?? 0).toDouble()
+                : position.inMilliseconds.toDouble().clamp(0, end),
+            onChanged: duration == null && !_isWaiting
                 ? null
                 : (value) => setState(
                     () => _dragged = Duration(milliseconds: value.round()),
@@ -331,7 +396,7 @@ class _PlaceState extends State<_Place> {
               children: [
                 // As wide as there is space, so the times are at the ends.
                 const SizedBox(width: double.infinity),
-                Text(formatTime(position)),
+                Text(_isWaiting ? '' : formatTime(position)),
                 if (duration != null)
                   Text(
                     '-${formatTime(atSpeed(duration - position, state.speed))}',

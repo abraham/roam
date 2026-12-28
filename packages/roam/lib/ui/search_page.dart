@@ -2,14 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/message.dart';
 import 'package:roam/ui/page_bar.dart';
+import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 import 'package:roam/ui/time.dart';
 
 void openSearch(BuildContext context, AppStore store) =>
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (context) => SearchPage(store)));
+    openPage(context, (context) => SearchPage(store));
 
 /// Finds books in the library while typing. Needs no network.
 class SearchPage extends StatefulWidget {

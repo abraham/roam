@@ -8,11 +8,19 @@ import 'package:roam/ui/stores/playback_store.dart';
 /// Builds again every second while a book plays on the screen, and whenever the
 /// player does something. Rests while another page covers it.
 class PositionBuilder extends StatefulWidget {
-  const PositionBuilder(this.store, {required this.builder, super.key});
+  const PositionBuilder(
+    this.store, {
+    required this.builder,
+    this.instead,
+    super.key,
+  });
 
   final PlaybackStore store;
 
-  /// Not called while there is no book.
+  /// While there is no book.
+  final PlaybackState? instead;
+
+  /// Not called while there is no book, and nothing [instead].
   final Widget Function(BuildContext, PlaybackState, Duration position) builder;
 
   @override
@@ -70,12 +78,13 @@ class _PositionBuilderState extends State<PositionBuilder>
   }
 
   @override
-  Widget build(BuildContext context) => switch (widget.store.state.value) {
-    null => const SizedBox.shrink(),
-    final state => widget.builder(
-      context,
-      state,
-      state.positionAt(clock.now()),
-    ),
-  };
+  Widget build(BuildContext context) =>
+      switch (widget.store.state.value ?? widget.instead) {
+        null => const SizedBox.shrink(),
+        final state => widget.builder(
+          context,
+          state,
+          state.positionAt(clock.now()),
+        ),
+      };
 }

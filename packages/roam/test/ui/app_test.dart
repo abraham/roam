@@ -7,7 +7,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show AppBar, ChoiceChip, FilterChip, IconButton, Icons, ListTile, TextField;
+    show
+        AppBar,
+        BottomSheet,
+        ChoiceChip,
+        FilterChip,
+        IconButton,
+        Icons,
+        ListTile,
+        Slider,
+        SnackBar,
+        TextField;
 import 'package:roam/browser/browser.dart';
 import 'package:roam/jobs/download_jobs.dart';
 import 'package:roam/jobs/refresh_jobs.dart';
@@ -28,6 +38,7 @@ import 'package:roam/model/settings.dart';
 import 'package:roam/model/store_link.dart';
 import 'package:roam/playback/player.dart';
 import 'package:roam/ui/app.dart';
+import 'package:roam/ui/book_page.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/book_tile.dart';
 import 'package:roam/ui/chapters_sheet.dart';
@@ -36,6 +47,8 @@ import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/downloads_page.dart';
 import 'package:roam/ui/group_page.dart';
 import 'package:roam/ui/library_page.dart';
+import 'package:roam/ui/player_bar.dart';
+import 'package:roam/ui/player_page.dart';
 import 'package:roam/ui/position_builder.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/stores/library_store.dart';
@@ -281,6 +294,26 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// What Android sends while the listener swipes back.
+  Future<void> swipeBack(
+    WidgetTester tester,
+    String event, [
+    double? progress,
+  ]) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    'flutter/backgesture',
+    const StandardMethodCodec().encodeMethodCall(
+      MethodCall(event, switch (progress) {
+        null => null,
+        _ => {
+          'touchOffset': [progress * 300, 300.0],
+          'progress': progress,
+          'swipeEdge': 0,
+        },
+      }),
+    ),
+    (_) {},
+  );
+
   /// What the menu on the page of a book offers.
   Future<void> chooseOnPage(WidgetTester tester, String action) async {
     await tester.tap(find.byTooltip('More for this book'));
@@ -370,19 +403,6 @@ void main() {
       expect(sent.whereType<RefreshLibrary>().single.onlyIfStale, isTrue);
       // Android only allows a download job while the app is visible.
       expect(sent.whereType<ResumeDownloads>(), hasLength(1));
-    });
-
-    testWidgets('offers to continue the last book until something plays', (
-      tester,
-    ) async {
-      showBooks([book(const Downloaded(), progress: started)], '1');
-      await pumpApp(tester);
-      await tester.tap(find.text('Continue'));
-      expect((sent.last as PlayBook).isbn, '1');
-
-      player.tell(playback(isPlaying: false));
-      await tester.pump();
-      expect(find.text('Continue'), findsNothing);
     });
 
     testWidgets(
@@ -968,6 +988,69 @@ void main() {
       for (final row in tester.widgetList<BookRow>(find.byType(BookRow)))
         row.book.value.isbn,
     };
+
+    testWidgets('only opens the keyboard on the page that is on the screen', (
+      tester,
+    ) async {
+      showBooks([one('1'), one('2')]);
+      await pumpApp(tester);
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      final keyboard = tester.testTextInput;
+      expect(keyboard.isVisible, isTrue);
+      await tester.enterText(find.byType(TextField), 'title');
+      await tester.pump();
+      await tester.tap(find.text('Title 1'));
+      await tester.pumpAndSettle();
+
+      Future<void> swipe(String end) async {
+        await swipeBack(tester, 'startBackGesture', 0);
+        await tester.pump();
+        await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+        await tester.pump();
+        expect(keyboard.isVisible, isFalse);
+        await swipeBack(tester, end);
+        await tester.pumpAndSettle();
+        expect(keyboard.isVisible, isFalse);
+      }
+
+      await swipe('cancelBackGesture');
+      await tester.tap(find.text('An Author'));
+      await tester.pump();
+      store.handle(
+        const GroupOpened(
+          GroupId.author('An Author'),
+          GroupView([
+            GroupSection([GroupEntry('1')]),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await swipe('commitBackGesture');
+      expect(find.byType(BookPage), findsOne);
+      await swipe('commitBackGesture');
+
+      // The results are still there, and the text can be changed.
+      expect(find.text('Title 2'), findsOne);
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(keyboard.isVisible, isTrue);
+    });
+
+    testWidgets('goes back to the button that had the focus', (tester) async {
+      showBooks([one('1')]);
+      await pumpApp(tester);
+      final button = Focus.of(
+        tester.element(find.byIcon(Icons.settings_outlined)),
+      )..requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(button.hasPrimaryFocus, isFalse);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(button.hasPrimaryFocus, isTrue);
+    });
 
     testWidgets('filters the library, also while books change', (tester) async {
       showBooks(library(), '1');
@@ -2050,7 +2133,394 @@ void main() {
     expect(sent.last, isA<DownloadBook>());
   });
 
+  group('the card to continue with a book', () {
+    final card = find.byKey(ContinueCard.shapeKey);
+    Rect page(WidgetTester tester) => tester.getRect(find.byType(PlayerPage));
+
+    Future<void> tapContinue(WidgetTester tester) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      await tester.tap(find.text('Continue'));
+      expect((sent.last as PlayBook).isbn, '1');
+      await tester.pump();
+      await tester.pump();
+    }
+
+    /// The player ends where [end] starts.
+    Future<void> checkClosing(WidgetTester tester, Rect end) async {
+      await tester.pump();
+      var last = page(tester);
+      for (var i = 0; i < 14; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(page(tester).top, greaterThan(last.top));
+        last = page(tester);
+      }
+      expect(last.top, closeTo(end.top, 3));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+    }
+
+    testWidgets('turns into the player, which then belongs to the bar', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      final before = tester.getRect(card);
+      final library = tester.getRect(tile('A Book'));
+      await tapContinue(tester);
+      expect(page(tester).topCenter, before.topCenter);
+
+      // Nothing in the library moves when the book is there before the player is.
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('A Book'), findsWidgets);
+      player.tell(playback());
+      await tester.pump();
+      expect(tester.getRect(card), before);
+      expect(tester.getRect(tile('A Book')), library);
+      expect(find.byType(PlayerBarControls), findsNothing);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+      expect(page(tester).topLeft, Offset.zero);
+      expect(find.byTooltip('Pause'), findsOne);
+      expect(find.text('1:00'), findsOne);
+
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump();
+      expect(card, findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(find.byType(PlayerBarControls), findsOne);
+
+      // Once nothing plays, the card is back, and works again.
+      player.tell(null);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsOne);
+    });
+
+    testWidgets('shows the book in the player while it takes long to start', (
+      tester,
+    ) async {
+      await tapContinue(tester);
+      await tester.pumpAndSettle();
+      final inPlayer = find.byType(PlayerPage);
+      Finder there(Finder finder) =>
+          find.descendant(of: inPlayer, matching: finder);
+      expect(there(find.text('A Book')), findsOne);
+      expect(there(find.text('An Author')), findsOne);
+      expect(tester.widget<Slider>(there(find.byType(Slider))).value, 40);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(there(find.byTooltip('Starting')), findsOne);
+      final cover = tester.getRect(there(find.byType(Cover)));
+
+      // There is nothing to control yet.
+      await tester.tap(there(find.byTooltip('Bookmarks')), warnIfMissed: false);
+      await tester.tap(
+        there(find.byTooltip('Forward 30 seconds')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(player.calls, isEmpty);
+
+      store.handle(PlaybackReady(item(start: const Duration(minutes: 1))));
+      expect(player.calls, hasLength(1));
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      // Only what is new appears.
+      expect(tester.getRect(there(find.byType(Cover))), cover);
+      expect(there(find.text('Prologue')), findsOne);
+      await tester.tap(there(find.byTooltip('Forward 30 seconds')));
+      expect(player.calls, hasLength(2));
+      final bar = tester.view.physicalSize.height - 72;
+      await tester.pageBack();
+      await checkClosing(tester, Rect.fromLTWH(16, bar, 380, 64));
+      expect(card, findsNothing);
+    });
+
+    testWidgets('is back if the book cannot be started', (tester) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      final before = tester.getRect(card);
+      await tapContinue(tester);
+      await tester.pumpAndSettle();
+      store.handle(const AudioMissing('1'));
+      await tester.pump();
+      await checkClosing(tester, before);
+      expect(tester.getRect(card), before);
+      expect(find.byType(SnackBar), findsOne);
+
+      // Also before the player is all there.
+      await tester.tap(find.text('Continue'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      store.handle(const AudioMissing('1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(card, findsOne);
+    });
+
+    testWidgets('waits for the listener to say where they were', (
+      tester,
+    ) async {
+      await tapContinue(tester);
+      await tester.pumpAndSettle();
+      store.handle(const PositionLost('1', chapters));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsOne);
+      await tester.tap(find.text('Choose a chapter'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsOne);
+      await tester.tap(find.text('Track 2'));
+      await tester.pumpAndSettle();
+      expect((sent.last as PlayBook).from, const Duration(minutes: 5));
+      expect(find.byType(PlayerPage), findsOne);
+
+      // They can also not say it.
+      store.handle(const PositionLost('1', chapters));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(card, findsOne);
+    });
+
+    testWidgets('is there when the player is closed before the book starts', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      final before = tester.getRect(card);
+      await tapContinue(tester);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await checkClosing(tester, before);
+      expect(card, findsOne);
+      player.tell(playback());
+      await tester.pump();
+      expect(card, findsNothing);
+      expect(find.byType(PlayerBarControls), findsOne);
+      expect(find.byType(PlayerPage), findsNothing);
+    });
+  });
+
   group('the page of a book', () {
+    BookView one(String isbn, {String authors = 'An Author'}) => BookView(
+      isbn: isbn,
+      title: 'Title $isbn',
+      authors: authors,
+      authorNames: [authors],
+      download: const Downloaded(),
+    );
+    Rect coverOn(WidgetTester tester, String title) => tester.getRect(
+      find.descendant(of: tile(title), matching: find.byType(Cover)),
+    );
+    Rect page(WidgetTester tester) => tester.getRect(find.byType(BookPage));
+
+    /// Where the cover that moves is, by its icon.
+    Offset movingCover(WidgetTester tester) =>
+        tester.getCenter(find.byIcon(Icons.menu_book_rounded).last);
+
+    /// The page always goes on in the same direction, and ends around the cover.
+    Future<void> checkClosing(WidgetTester tester, Rect cover) async {
+      await tester.pump();
+      var last = page(tester);
+      for (var i = 0; i < 14; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        final now = page(tester);
+        expect(now.width, lessThan(last.width));
+        last = now;
+      }
+      expect(last.width, closeTo(cover.width, 3));
+      expect(last.top, closeTo(cover.top, 3));
+      expect(last.center.dx, closeTo(cover.center.dx, 3));
+      expect((movingCover(tester) - cover.center).distance, lessThan(3));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookPage), findsNothing);
+    }
+
+    testWidgets('grows out of the cover, and shrinks back into it', (
+      tester,
+    ) async {
+      showBooks([for (var i = 1; i <= 6; i++) one('$i')]);
+      await pumpApp(tester);
+      final cover = coverOn(tester, 'Title 5');
+      await tester.tap(tile('Title 5'));
+      await tester.pump();
+      await tester.pump();
+      expect(page(tester).topCenter, cover.topCenter);
+      expect(page(tester).width, cover.width);
+      expect((movingCover(tester) - cover.center).distance, lessThan(0.1));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(coverOn(tester, 'Title 1').left, 16);
+      final Size(:width, :height) = tester.getSize(
+        find
+            .ancestor(
+              of: find.byIcon(Icons.menu_book_rounded).last,
+              matching: find.byType(ClipRRect),
+            )
+            .first,
+      );
+      expect(width, closeTo(height, 0.1));
+      await tester.pumpAndSettle();
+      expect(page(tester), Offset.zero & const Size(412, 915));
+
+      await tester.pageBack();
+      await checkClosing(tester, cover);
+    });
+
+    testWidgets('shrinks into the cover where it is by then', (tester) async {
+      showBooks([for (var i = 1; i <= 6; i++) one('$i')]);
+      await pumpApp(tester);
+      final first = coverOn(tester, 'Title 1');
+      for (final swipes in [false, true]) {
+        final isbn = swipes ? '4' : '5';
+        await tester.tap(tile('Title $isbn'));
+        await tester.pumpAndSettle();
+        store.handle(
+          LibraryChanged(
+            viewId(),
+            isbns: [
+              isbn,
+              for (var i = 1; i <= 6; i++)
+                if ('$i' != isbn) '$i',
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (swipes) {
+          await swipeBack(tester, 'startBackGesture', 0);
+          await tester.pump();
+          await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+          await tester.pump();
+          await tester.pump();
+          expect(page(tester).width, inExclusiveRange(200, 400));
+          await swipeBack(tester, 'commitBackGesture');
+        } else {
+          await tester.pageBack();
+        }
+        await checkClosing(tester, first);
+      }
+    });
+
+    for (final swipes in [false, true]) {
+      Future<void> close(WidgetTester tester) async {
+        if (swipes) {
+          await swipeBack(tester, 'startBackGesture', 0);
+          await tester.pump();
+          await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+          await tester.pump();
+          await swipeBack(tester, 'commitBackGesture');
+        } else {
+          await tester.pageBack();
+        }
+      }
+
+      testWidgets('fades if its cover is gone, '
+          '${swipes ? 'after a swipe' : 'with the button'}', (tester) async {
+        showBooks([one('1'), one('2')]);
+        await pumpApp(tester);
+        await tester.tap(tile('Title 2'));
+        await tester.pumpAndSettle();
+        store.handle(LibraryChanged(viewId(), isbns: const ['1']));
+        await tester.pumpAndSettle();
+        await close(tester);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(page(tester).width, inExclusiveRange(412 * 0.89, 412));
+        expect(page(tester).center.dx, closeTo(206, 0.1));
+        await tester.pumpAndSettle();
+        expect(find.byType(BookPage), findsNothing);
+      });
+
+      testWidgets('shrinks into a cover that is only just back, '
+          '${swipes ? 'after a swipe' : 'with the button'}', (tester) async {
+        showBooks([book(const Downloaded(), progress: started)], '1');
+        await pumpApp(tester);
+        await tester.tap(find.text('A Book').first);
+        await tester.pumpAndSettle();
+        // The card to continue isn't there while something plays.
+        player.tell(playback(isPlaying: false));
+        await tester.pumpAndSettle();
+        player.tell(null);
+        await tester.pumpAndSettle();
+        await close(tester);
+        await tester.pumpAndSettle();
+        expect(find.byType(BookPage), findsNothing);
+        await tester.tap(find.text('Continue'));
+        expect((sent.last as PlayBook).isbn, '1');
+      });
+    }
+
+    testWidgets('stays where it is while another page closes over it', (
+      tester,
+    ) async {
+      showBooks([one('1'), one('2')]);
+      await pumpApp(tester);
+      await tester.tap(tile('Title 1'));
+      await tester.pumpAndSettle();
+      Future<void> openAuthor() async {
+        await tester.tap(find.text('An Author'));
+        await tester.pump();
+        const author = GroupId.author('An Author');
+        store.handle(
+          const GroupOpened(
+            author,
+            GroupView([
+              GroupSection([GroupEntry('1'), GroupEntry('2')]),
+            ]),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(GroupPage), findsOne);
+      }
+
+      await openAuthor();
+      await swipeBack(tester, 'startBackGesture', 0);
+      await tester.pump();
+      await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+      await tester.pump();
+      await tester.pump();
+      expect(page(tester), Offset.zero & const Size(412, 915));
+      // The author's page has the same cover, which doesn't leave that yet.
+      expect(
+        find.descendant(
+          of: find.byType(BookPage),
+          matching: find.byIcon(Icons.menu_book_rounded),
+        ),
+        findsOne,
+      );
+      await swipeBack(tester, 'commitBackGesture');
+      await tester.pumpAndSettle();
+      expect(find.byType(GroupPage), findsNothing);
+
+      // The same book can be opened from there, on top of its own page.
+      await openAuthor();
+      final cover = coverOn(tester, 'Title 1');
+      await tester.tap(tile('Title 1'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+      expect(
+        tester.getRect(find.byType(BookPage).last).top,
+        closeTo(cover.top, 3),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GroupPage), findsOne);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(page(tester), Offset.zero & const Size(412, 915));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(BookPage), findsNothing);
+    });
+
     testWidgets('is there before its details', (tester) async {
       showBooks();
       await pumpApp(tester);
@@ -2694,6 +3164,279 @@ void main() {
         semantics.dispose();
       },
     );
+
+    testWidgets('has a bar that stays where it is while pages change', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      Rect bar() => tester.getRect(find.byTooltip('Resume'));
+      final before = bar();
+
+      /// One bar on the screen, at every moment.
+      Future<void> checkWhilePagesChange() async {
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          expect(find.byTooltip('Resume'), findsOne);
+          expect(bar(), before);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tapAt(
+        tester.getTopLeft(tile('A Book')) + const Offset(40, 40),
+      );
+      await checkWhilePagesChange();
+      expect(find.byTooltip('More for this book'), findsOne);
+      await tester.pageBack();
+      await checkWhilePagesChange();
+
+      // The cover still moves to the player.
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final moving = tester.getSize(find.byType(Cover).last);
+      expect(moving.width, greaterThan(48));
+      await tester.pumpAndSettle();
+    });
+
+    /// The icon of the topmost one, which can be on its way to another page.
+    Finder drawnCover() => find.byIcon(Icons.menu_book_rounded).last;
+
+    for (final reducesMotion in [false, true]) {
+      testWidgets('has a whole bar on a page that was covered when it started, '
+          '${reducesMotion ? 'without' : 'with'} animations', (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reducesMotion);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        showBooks([book(const Downloaded())]);
+        await pumpApp(tester);
+        Rect button() => tester.getRect(find.byTooltip('Resume').last);
+
+        /// The cover is in the bar, not left behind.
+        void checkCover() => expect(
+          button().center.dy - tester.getCenter(drawnCover()).dy,
+          closeTo(0, 1),
+        );
+
+        for (final swipes in [false, true]) {
+          await openPage(tester);
+          player.tell(playback(isPlaying: false));
+          await tester.pumpAndSettle();
+          final before = button();
+          if (swipes) {
+            await swipeBack(tester, 'startBackGesture', 0);
+            await tester.pump();
+            await swipeBack(tester, 'updateBackGestureProgress', 0.4);
+            await tester.pump();
+            await tester.pump();
+            if (!reducesMotion) expect(button(), before);
+            checkCover();
+            await swipeBack(tester, 'commitBackGesture');
+          } else {
+            await tester.pageBack();
+          }
+          for (var i = 0; i < 20; i++) {
+            await tester.pump(const Duration(milliseconds: 20));
+            if (!reducesMotion) expect(button(), before);
+            checkCover();
+          }
+          await tester.pumpAndSettle();
+          expect(find.byTooltip('More for this book'), findsNothing);
+          expect(button(), before);
+          player.tell(null);
+          await tester.pumpAndSettle();
+        }
+      });
+    }
+
+    testWidgets('moves its cover back while the listener swipes', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      double place() => tester.getCenter(drawnCover()).dy;
+      final before = place();
+
+      await swipeBack(tester, 'startBackGesture', 0);
+      await tester.pump();
+      await swipeBack(tester, 'updateBackGestureProgress', 0.4);
+      await tester.pump();
+      await tester.pump();
+      expect(place(), greaterThan(before + 20));
+      await swipeBack(tester, 'cancelBackGesture');
+      await tester.pumpAndSettle();
+      expect(place(), before);
+    });
+
+    /// Where the player starts, which is the top of the bar while it is that small.
+    double top(WidgetTester tester) =>
+        tester.getTopLeft(find.byType(PlayerPage)).dy;
+
+    for (final size in const [Size(412, 915), Size(915, 412)]) {
+      testWidgets('grows out of its bar, and shrinks back into it, on $size', (
+        tester,
+      ) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size
+          ..padding = const FakeViewPadding(left: 40, bottom: 24);
+        addTearDown(tester.view.reset);
+        showBooks([book(const Downloaded())]);
+        await pumpApp(tester);
+        player.tell(playback(isPlaying: false));
+        await tester.pumpAndSettle();
+        final bar = tester.getRect(find.byType(PlayerBarControls));
+        final library = tester.getRect(tile('A Book'));
+
+        await tester.tap(find.byTooltip('A Book'));
+        await tester.pump();
+        await tester.pump();
+        var last = top(tester);
+        expect(last, bar.top);
+        expect(tester.getCenter(find.byType(PlayerPage)).dx, bar.center.dx);
+        for (var i = 0; i < 14; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          expect(top(tester), lessThan(last));
+          expect(tester.getRect(tile('A Book')), library);
+          last = top(tester);
+        }
+        await tester.pumpAndSettle();
+        expect(top(tester), 0);
+        // Only the player has buttons now.
+        expect(find.byType(PlayerBarControls), findsNothing);
+
+        await tester.pageBack();
+        await tester.pump();
+        for (var i = 0; i < 14; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          expect(top(tester), greaterThan(last));
+          expect(tester.getRect(tile('A Book')), library);
+          last = top(tester);
+        }
+        expect(last, closeTo(bar.top, 3));
+        await tester.pumpAndSettle();
+        expect(find.byType(PlayerPage), findsNothing);
+        expect(tester.getRect(find.byType(PlayerBarControls)), bar);
+      });
+    }
+
+    testWidgets('goes on from where the listener stops swiping back', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      final cover = tester.getCenter(drawnCover()).dy;
+
+      Future<void> swipe() async {
+        await swipeBack(tester, 'startBackGesture', 0);
+        await tester.pump();
+        await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await swipe();
+      final held = (top(tester), tester.getCenter(drawnCover()).dy);
+      expect(held.$1, greaterThan(100));
+      expect(held.$2, greaterThan(cover));
+      final Size(:width, :height) = tester.getSize(
+        find.ancestor(of: drawnCover(), matching: find.byType(ClipRRect)).first,
+      );
+      expect(width, closeTo(height, 0.1));
+      await swipeBack(tester, 'cancelBackGesture');
+      await tester.pumpAndSettle();
+      expect((top(tester), tester.getCenter(drawnCover()).dy), (0, cover));
+      // The player still works.
+      await tester.tap(find.byTooltip('Resume'));
+      expect(player.calls, isNotEmpty);
+
+      await swipe();
+      await swipeBack(tester, 'commitBackGesture');
+      await tester.pump();
+      var last = held;
+      for (var i = 0; i < 14; i++) {
+        final now = (top(tester), tester.getCenter(drawnCover()).dy);
+        expect(now.$1, greaterThanOrEqualTo(last.$1));
+        expect(now.$2, greaterThanOrEqualTo(last.$2));
+        last = now;
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+
+      // Swiping is over, so it can be opened again.
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      expect(top(tester), 0);
+    });
+
+    testWidgets('closes when there is no bar anymore', (tester) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      player.tell(null);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(PlayerBarControls), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(tile('A Book'), findsOne);
+    });
+
+    testWidgets('has only one bar while a page closes', (tester) async {
+      showBooks([book(const Downloaded())]);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(412, 915);
+      addTearDown(tester.view.reset);
+      const all = ValueKey('all');
+      await tester.pumpWidget(RepaintBoundary(key: all, child: RoamApp(store)));
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byTooltip('Resume'));
+      await openPage(tester);
+
+      /// Next to the bar, where one that moves away with its page would be.
+      Future<int> brightness() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(all),
+        );
+        return (await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final bytes = (await image.toByteData())!;
+          final at = (bar.center.dy.round() * image.width + 406) * 4;
+          image.dispose();
+          return bytes.getUint8(at) + bytes.getUint8(at + 1);
+        }))!;
+      }
+
+      final before = await brightness();
+      await tester.pageBack();
+      await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(await brightness(), closeTo(before, 3), reason: 'frame $i');
+      }
+      await tester.pumpAndSettle();
+    });
 
     testWidgets('covers no book at the end of a page', (tester) async {
       showBooks([

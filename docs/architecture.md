@@ -480,6 +480,33 @@ time with up to 60 waiting.
   the padding at the bottom is as high as the bar. End every page with that, or something
   can't be reached. The bar never hides while scrolling, and isn't see-through, which would
   cost time in every frame.
+- Every page has a bar of its own, and the player none. The bar is a hero, so it stays
+  where it is while pages change, also while someone swipes back. Its cover is another one
+  on top of it, since it moves to the player, and a hero can't be in another. They are
+  above the pages then, and ignore taps until the change is over, 0.3 seconds later.
+- The bar grows into the player, and the cover of a book into its page, with
+  [GrowingRoute](../packages/roam/lib/ui/growing_route.dart). That is the whole page, scaled
+  and cut to a shape between the start and the screen, under the color of the start, which
+  fades. The page below stays where it is. The animation itself slows down, and neither the
+  shape nor the cover has a curve, so they stay together, also when someone lets go of a
+  swipe. For that, set `movesWithPage` for the cover of such a page.
+- What the page came out of is looked for again when it closes, since the page below can
+  change in the meantime. If it is gone, the page fades. The bar isn't looked for:
+  `PlayerBar.placeOn` has to match where it is.
+- "Continue" on the card in the library turns the card into the player. Starting a book can
+  take two seconds, so the player shows what the library knows about it until then, without
+  anything to control. While `PlaybackStore.continuing` is set, the card stays and there is
+  no bar, although the book may play already. After that, the player closes into the bar. If
+  the book can't be started, it closes into the card by itself.
+- Flutter remembers the size of a hero from when its page was covered. Playback can start
+  after that, so the bar only relies on the size of the one that is shown.
+- Open pages with `openPage` from
+  [page_route.dart](../packages/roam/lib/ui/page_route.dart). Flutter moves pictures of
+  the pages, and the usual route takes them while the heroes are still on the page. The bar
+  would be there twice, and one of them would move away.
+- That route also takes the focus from a text field when a page opens on top of it. While
+  someone swipes back, Flutter gives the focus to what had it before, which would open the
+  keyboard for a page that is covered.
 - While a book plays, only what depends on the position is built every second.
 - The design is in [theme.dart](../packages/roam/lib/ui/theme.dart). It is always
   dark and nearly neutral, so covers have the strongest colors. There is one accent
@@ -517,7 +544,8 @@ time with up to 60 waiting.
 - A long press on a cover has the main button and the menu of its page. Screen readers
   get the main one as an action, and a label with everything that the cover shows.
 - A page can have the same book twice, such as in the grid and in the books in progress.
-  Then each cover needs its own `heroTag`, also for the page that it opens.
+  Then each cover needs its own `heroTag`, also for the page that it opens, or that would
+  shrink into the wrong one.
 - Android makes large text less larger than small text. Use `textScaleOf` to decide about
   the layout, and never `scale` with the size of something else.
 - Controls are Material 3 Expressive wherever Flutter has it. Set that in the theme, not
@@ -562,7 +590,7 @@ alone:
 
 - `tool/fling.sh` prints frame times while flinging, events that took longer than a
   millisecond, and how long pages and filters take. With `--busy`, it downloads and
-  plays at the same time.
+  plays at the same time, and also opens the player.
 - `tool/cold_start.sh` prints how long the stored library takes to appear.
 
 Both on a Pixel 11 Pro XL with Android 17 at 120 Hz, once each, in December 2026. A cold

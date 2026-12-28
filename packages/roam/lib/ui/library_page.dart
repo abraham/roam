@@ -259,6 +259,7 @@ class _InProgress extends StatelessWidget {
       store.library.inProgress,
       store.library.lastPlayed,
       store.playback.state,
+      store.playback.continuing,
     ]),
     builder: (context, _) {
       // That one is right above.

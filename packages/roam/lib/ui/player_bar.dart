@@ -1,10 +1,12 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/length.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/settings.dart';
 import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/cover.dart';
-import 'package:roam/ui/player_page.dart';
+import 'package:roam/ui/player_route.dart';
 import 'package:roam/ui/position_builder.dart';
 import 'package:roam/ui/save_problem.dart';
 import 'package:roam/ui/start_builder.dart';
@@ -20,12 +22,30 @@ class PlayerBar extends StatelessWidget {
   const PlayerBar(this.store, {super.key});
 
   static const coverTag = 'player';
+  static const _barTag = 'player bar';
 
   /// Wider, the buttons would be far apart.
   static const _maxWidth = 480.0;
-  static const _radius = BorderRadius.all(Radius.circular(28));
+  static const corners = BorderRadius.all(Radius.circular(28));
+  static const _coverSize = 48.0;
+  static const _padding = 8.0;
+  static const _below = 8.0;
+  static const _height = _coverSize + 2 * _padding;
 
   final AppStore store;
+
+  static Color color(ColorScheme colors) => colors.surfaceContainerHigh;
+
+  /// Where it is on the screen, without any problem above it.
+  static Rect placeOn(BuildContext context) {
+    final area = MediaQuery.paddingOf(context)
+        .deflateRect(Offset.zero & MediaQuery.sizeOf(context));
+    return Rect.fromCenter(
+      center: Offset(area.center.dx, area.bottom - _below - _height / 2),
+      width: min(area.width, _maxWidth) - 2 * pageMargin,
+      height: _height,
+    );
+  }
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -34,55 +54,171 @@ class PlayerBar extends StatelessWidget {
       heightFactor: 1,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SaveProblem(store, builder: (context, text) => _Problem(text)),
-            ValueListenableBuilder(
-              valueListenable: store.playback.state,
-              builder: (context, state, _) => state == null
-                  ? const SizedBox.shrink()
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (state.hasFailed) const _Problem(PlaybackFailed()),
-                        _floating(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHigh,
-                          edge: Theme.of(context).colorScheme.outlineVariant,
-                          child: _player(context, state),
-                        ),
-                      ],
+        child: HeroMode(
+          // As for the cover. Only one of them would leave the page otherwise.
+          enabled: !MediaQuery.disableAnimationsOf(context),
+          child: Stack(
+            children: [
+              // Every page has a bar of its own. This shows only one of them while pages
+              // change, above both, so it seems to stay where it is.
+              Hero(
+                tag: _barTag,
+                transitionOnUserGestures: true,
+                // The page below can still have it at the size from when it was covered,
+                // such as empty if nothing was playing then.
+                createRectTween: (shown, _) =>
+                    RectTween(begin: shown, end: shown),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SaveProblem(
+                      store,
+                      builder: (context, text) => _Problem(text),
                     ),
-            ),
-          ],
+                    _Shown(store, builder: _bar),
+                  ],
+                ),
+              ),
+              // On its own, since it moves to the player, and a hero can't be in another.
+              PositionedDirectional(
+                start: pageMargin + _padding,
+                bottom: _below + _padding,
+                child: _Shown(store, builder: _cover),
+              ),
+            ],
+          ),
         ),
       ),
     ),
   );
+
+  Widget _bar(BuildContext context, PlaybackState state) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (state.hasFailed) const _Problem(PlaybackFailed()),
+        _floating(
+          color: color(colors),
+          edge: colors.outlineVariant,
+          child: PlayerBarControls(store),
+        ),
+      ],
+    );
+  }
 
   static Widget _floating({
     required Color color,
     required Color edge,
     required Widget child,
   }) => Padding(
-    padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 8),
+    padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, _below),
     child: Material(
       color: color,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         // The page behind is almost black.
         side: BorderSide(color: edge),
-        borderRadius: _radius,
+        borderRadius: corners,
       ),
       child: child,
     ),
   );
 
-  Widget _player(BuildContext context, PlaybackState state) => Stack(
+  /// Says what is playing, since there is no space for the title.
+  Widget _cover(BuildContext context, PlaybackState state) {
+    final book = store.library.find(state.isbn)?.value;
+    void open() => openPlayer(context, store);
+    final cover = ExcludeSemantics(
+      child: Tooltip(
+        message: state.title,
+        child: Stack(
+          children: [
+            if (book == null)
+              Cover.other(store.covers, null, size: _coverSize)
+            else
+              Cover(
+                store.covers,
+                book,
+                size: _coverSize,
+                heroTag: coverTag,
+                movesWithPage: true,
+              ),
+            // On top, since the cover would hide it.
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: open,
+                  borderRadius: BorderRadius.circular(coverRadius(_coverSize)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return PositionBuilder(
+      store.playback,
+      builder: (context, state, position) => Semantics(
+        container: true,
+        button: true,
+        label: [state.title, ?_describeTime(state, position)].join(', '),
+        hint: 'Opens the player',
+        onTap: open,
+        child: cover,
+      ),
+    );
+  }
+
+  static String? _describeTime(PlaybackState state, Duration position) =>
+      switch (state.duration) {
+        final duration? =>
+          '${formatLength(atSpeed(duration - position, state.speed))} left',
+        null => null,
+      };
+}
+
+/// Only there while a book is in the player. When the card to continue with one turns into
+/// the player, that is after the card has, or there would be two players for a moment.
+class _Shown extends StatelessWidget {
+  const _Shown(this.store, {required this.builder});
+
+  final AppStore store;
+  final Widget Function(BuildContext context, PlaybackState state) builder;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      store.playback.state,
+      store.playback.continuing,
+    ]),
+    builder: (context, _) => switch (store.playback.state.value) {
+      final state? when store.playback.continuing.value == null => builder(
+        context,
+        state,
+      ),
+      _ => const SizedBox.shrink(),
+    },
+  );
+}
+
+/// What is in the bar, without the cover.
+class PlayerBarControls extends StatelessWidget {
+  const PlayerBarControls(this.store, {super.key});
+
+  final AppStore store;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: store.playback.state,
+    builder: (context, state, _) =>
+        state == null ? const SizedBox.shrink() : _controls(context, state),
+  );
+
+  Widget _controls(BuildContext context, PlaybackState state) => Stack(
     children: [
       Positioned.fill(
         // Only this and what is said about it change every second.
@@ -98,10 +234,11 @@ class PlayerBar extends StatelessWidget {
         ),
       ),
       Padding(
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.all(PlayerBar._padding),
         child: Row(
           children: [
-            _cover(context, state),
+            // For the cover.
+            const SizedBox.square(dimension: PlayerBar._coverSize),
             Expanded(
               child: ValueListenableBuilder(
                 valueListenable: store.settings,
@@ -138,58 +275,11 @@ class PlayerBar extends StatelessWidget {
     ],
   );
 
-  /// Says what is playing, since there is no space for the title.
-  Widget _cover(BuildContext context, PlaybackState state) {
-    final book = store.library.find(state.isbn)?.value;
-    void open() => openPlayer(context, store);
-    final cover = ExcludeSemantics(
-      child: Tooltip(
-        message: state.title,
-        child: Stack(
-          children: [
-            if (book == null)
-              Cover.other(store.covers, null, size: 48)
-            else
-              Cover(store.covers, book, size: 48, heroTag: coverTag),
-            // On top, since the cover would hide it.
-            Positioned.fill(
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: open,
-                  borderRadius: BorderRadius.circular(coverRadius(48)),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    return PositionBuilder(
-      store.playback,
-      builder: (context, state, position) => Semantics(
-        container: true,
-        button: true,
-        label: [state.title, ?_describeTime(state, position)].join(', '),
-        hint: 'Opens the player',
-        onTap: open,
-        child: cover,
-      ),
-    );
-  }
-
   static double _part(PlaybackState state, Duration position) =>
       switch (state.duration) {
         final duration? when duration > Duration.zero =>
           (position.inMilliseconds / duration.inMilliseconds).clamp(0, 1),
         _ => 0,
-      };
-
-  static String? _describeTime(PlaybackState state, Duration position) =>
-      switch (state.duration) {
-        final duration? =>
-          '${formatLength(atSpeed(duration - position, state.speed))} left',
-        null => null,
       };
 }
 

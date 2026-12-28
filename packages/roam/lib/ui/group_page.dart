@@ -8,6 +8,7 @@ import 'package:roam/ui/book_grid.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/match_page.dart';
 import 'package:roam/ui/page_bar.dart';
+import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/search_page.dart';
 import 'package:roam/ui/stores/app_store.dart';
@@ -17,9 +18,7 @@ import 'package:roam/ui/theme.dart';
 import 'package:roam/ui/time.dart';
 
 void openGroup(BuildContext context, AppStore store, GroupId group) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (context) => GroupPage(store, group)),
-    );
+    openPage(context, (context) => GroupPage(store, group));
 
 /// The library with only the books of a group, such as an author. It has the archived
 /// ones too, since a series would look incomplete otherwise. Series and authors also have
