@@ -7,6 +7,11 @@ import 'package:roam/ui/stores/app_store.dart';
 class GroupChip extends StatelessWidget {
   const GroupChip(this.store, this.group, {this.label, super.key});
 
+  static const _iconSize = 18.0;
+
+  /// Around the icon and the label, at most.
+  static const _padding = 34.0;
+
   final AppStore store;
   final GroupId group;
 
@@ -23,17 +28,31 @@ class GroupChip extends StatelessWidget {
       GroupKind.publisher => (Icons.business_rounded, 'Publisher'),
     };
     final text = label ?? group.name;
-    return ActionChip(
-      avatar: Icon(icon),
-      // Large text can need more than one line.
-      label: Text(
-        text,
-        semanticsLabel: '$kind, $text',
-        softWrap: true,
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
+    // A chip gets its height before it knows how much of the width is left for the label,
+    // so the last line of a long one would be cut off. That needs an icon that doesn't
+    // grow with the lines too.
+    return LayoutBuilder(
+      builder: (context, constraints) => ActionChip(
+        avatar: Icon(icon),
+        avatarBoxConstraints: const BoxConstraints.tightFor(width: _iconSize),
+        // Large text can need more than one line.
+        label: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (constraints.maxWidth - _iconSize - _padding).clamp(
+              0,
+              double.infinity,
+            ),
+          ),
+          child: Text(
+            text,
+            semanticsLabel: '$kind, $text',
+            softWrap: true,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        onPressed: () => openGroup(context, store, group),
       ),
-      onPressed: () => openGroup(context, store, group),
     );
   }
 }

@@ -36,7 +36,9 @@ void openBook(
   ),
 );
 
-/// Everything about a book. The rest of it is there before its description.
+/// Everything about a book, by what it is for: which book it is, listening to it, what it
+/// is about, and what it has in common with others. The first two are there before the
+/// rest is loaded.
 class BookPage extends StatefulWidget {
   const BookPage(this.store, this.book, {this.heroTag, super.key});
 
@@ -77,7 +79,21 @@ class _BookPageState extends State<BookPage> {
           decoration: coverBackground(book.color),
           child: CustomScrollView(
             slivers: [
-              CoverAppBar(book.color),
+              CoverAppBar(
+                book.color,
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.more_vert_rounded),
+                    tooltip: 'More for this book',
+                    onPressed: () => openActions(
+                      context,
+                      widget.store,
+                      widget.book,
+                      hasMain: false,
+                    ),
+                  ),
+                ],
+              ),
               SliverToBoxAdapter(
                 child: SafeArea(
                   top: false,
@@ -106,112 +122,152 @@ class _BookPageState extends State<BookPage> {
     },
   );
 
-  Widget _content(BuildContext context, BookView book, BookDetails? details) {
+  Widget _content(BuildContext context, BookView book, BookDetails? details) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ..._header(context, book, details),
+          const SizedBox(height: 16),
+          ..._listening(context, book, details),
+          ..._loading(context),
+          if (details?.description case final description?) ...[
+            const _Heading('About'),
+            _Description(description),
+          ],
+          if (details != null) ..._common(details),
+        ],
+      );
+
+  /// A full cast would leave no space for the buttons.
+  static bool _isCast(List<String> narrators) => narrators.length > 3;
+
+  List<Widget> _header(
+    BuildContext context,
+    BookView book,
+    BookDetails? details,
+  ) {
     final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
-    final quiet = textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant);
-    final facts = [
-      ?details?.length,
-      if (details?.year case final year?) 'Published $year',
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: LayoutBuilder(
-            builder: (context, constraints) => Cover(
-              widget.store.covers,
-              book,
-              size: constraints.maxWidth.clamp(0, 280),
-              heroTag: widget.heroTag ?? coverTag(book.isbn),
-            ),
+    final quiet = textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final narrators = details?.narrators ?? const [];
+    final length = details?.length;
+    final year = details?.year;
+    return [
+      Center(
+        child: LayoutBuilder(
+          builder: (context, constraints) => Cover(
+            widget.store.covers,
+            book,
+            size: constraints.maxWidth.clamp(0, 224),
+            heroTag: widget.heroTag ?? coverTag(book.isbn),
           ),
         ),
-        const SizedBox(height: 24),
-        Semantics(
-          header: true,
+      ),
+      const SizedBox(height: 20),
+      Semantics(
+        header: true,
+        child: Text(
+          book.title,
+          style: textTheme.headlineSmallEmphasized,
+          textAlign: TextAlign.center,
+        ),
+      ),
+      if (details?.subtitle case final subtitle?)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(subtitle, style: quiet, textAlign: TextAlign.center),
+        ),
+      const SizedBox(height: 8),
+      Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final author in book.authorNames)
+            GroupChip(widget.store, GroupId.author(author)),
+          if (!_isCast(narrators))
+            for (final narrator in narrators)
+              GroupChip(widget.store, GroupId(GroupKind.narrator, narrator)),
+        ],
+      ),
+      if (length != null || year != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
           child: Text(
-            book.title,
-            style: textTheme.headlineSmallEmphasized,
+            [?length, ?year].join('  ·  '),
+            semanticsLabel: [
+              ?length,
+              if (year != null) 'Published $year',
+            ].join(', '),
+            style: quiet,
             textAlign: TextAlign.center,
           ),
         ),
-        if (details?.subtitle case final subtitle?)
-          Text(subtitle, style: quiet, textAlign: TextAlign.center),
-        const SizedBox(height: 8),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final author in book.authorNames)
-              GroupChip(widget.store, GroupId.author(author)),
-            if (details case BookDetails(:final series?, :final seriesName?))
-              GroupChip(
-                widget.store,
-                GroupId.series(seriesName),
-                label: series,
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        ..._actions(context, book, details),
-        if (facts.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          for (final fact in facts) Text(fact, style: quiet),
-        ],
-        for (final (title, kind, names) in [
-          ('Narrated by', GroupKind.narrator, details?.narrators ?? const []),
-          ('Genres', GroupKind.genre, details?.genres ?? const []),
-          ('Publisher', GroupKind.publisher, [?details?.publisher]),
-        ])
-          if (names.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(title, style: quiet),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final name in names)
-                  GroupChip(widget.store, GroupId(kind, name)),
-              ],
-            ),
-          ],
-        if (details?.description case final description?) ...[
-          const SizedBox(height: 16),
-          Text(description, style: textTheme.bodyLarge),
-        ],
-        ...switch (_details.value) {
-          Initial() || Pending() => [
-            SlowBuilder(
-              isPending: true,
-              builder: (context, isSlow) => isSlow
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 24),
-                      child: Text('Loading more about it…', style: quiet),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ],
-          Failure() => [
-            const SizedBox(height: 24),
-            Text("More about this book couldn't be loaded.", style: quiet),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: () => widget.store.retry(
-                  () => widget.store.library.details.askAgain(_isbn),
-                ),
-                child: const Text('Try again'),
-              ),
-            ),
-          ],
-          Success() => const <Widget>[],
-        },
-      ],
-    );
+    ];
   }
 
-  List<Widget> _actions(
+  /// Says how it is going with what isn't in the [BookView].
+  List<Widget> _loading(BuildContext context) {
+    final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
+    final quiet = textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant);
+    return switch (_details.value) {
+      Initial() || Pending() => [
+        SlowBuilder(
+          isPending: true,
+          builder: (context, isSlow) => isSlow
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 24),
+                  child: Text('Loading more about it…', style: quiet),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
+      Failure() => [
+        const SizedBox(height: 24),
+        Text("More about this book couldn't be loaded.", style: quiet),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: () => widget.store.retry(
+              () => widget.store.library.details.askAgain(_isbn),
+            ),
+            child: const Text('Try again'),
+          ),
+        ),
+      ],
+      Success() => const [],
+    };
+  }
+
+  /// What other books can have too, and isn't at the top.
+  List<Widget> _common(BookDetails details) {
+    final BookDetails(:series, :seriesName, :narrators) = details;
+    final rows = [
+      for (final (title, kind, names) in [
+        (
+          'Narrators',
+          GroupKind.narrator,
+          _isCast(narrators) ? narrators : const <String>[],
+        ),
+        ('Series', GroupKind.series, [?seriesName]),
+        ('Genres', GroupKind.genre, details.genres),
+        ('Publisher', GroupKind.publisher, [?details.publisher]),
+      ])
+        if (names.isNotEmpty)
+          _DetailRow(title, [
+            for (final name in names)
+              GroupChip(
+                widget.store,
+                GroupId(kind, name),
+                label: kind == GroupKind.series ? series : null,
+              ),
+          ]),
+    ];
+    return [if (rows.isNotEmpty) const _Heading('Details'), ...rows];
+  }
+
+  List<Widget> _listening(
     BuildContext context,
     BookView book,
     BookDetails? details,
@@ -230,6 +286,20 @@ class _BookPageState extends State<BookPage> {
     ].join(', ');
     final hasStarted = progress != null && !progress.isFinished;
     void startDownloading() => startDownload(context, widget.store, isbn);
+    final places = [
+      if (chapters.length > 1)
+        FilledButton.tonalIcon(
+          onPressed: () => _openChapters(context, book, chapters),
+          icon: const Icon(Icons.list_rounded),
+          label: Text('${chapters.length} chapters'),
+        ),
+      if (bookmarks != null)
+        FilledButton.tonalIcon(
+          onPressed: () => openBookmarks(context, widget.store, isbn),
+          icon: const Icon(Icons.bookmarks_outlined),
+          label: Text(bookmarks),
+        ),
+    ];
     return [
       switch (download) {
         NotDownloaded() => _MainButton(
@@ -284,43 +354,22 @@ class _BookPageState extends State<BookPage> {
           padding: const EdgeInsets.only(top: 8),
           child: Text(status, textAlign: TextAlign.center),
         ),
-      const SizedBox(height: 8),
-      if (chapters.length > 1)
-        TextButton.icon(
-          onPressed: () => _openChapters(context, book, chapters),
-          icon: const Icon(Icons.list_rounded),
-          label: Text('${chapters.length} chapters'),
-        ),
-      if (bookmarks != null)
-        TextButton.icon(
-          onPressed: () => openBookmarks(context, widget.store, isbn),
-          icon: const Icon(Icons.bookmarks_outlined),
-          label: Text(bookmarks),
-        ),
-      TextButton(
-        onPressed: () => widget.store.library.setFinished(
-          isbn,
-          isFinished: !(progress?.isFinished ?? false),
-        ),
-        child: Text(
-          progress?.isFinished ?? false
-              ? 'Mark as not finished'
-              : 'Mark as finished',
-        ),
-      ),
-      TextButton(
-        onPressed: () => setArchived(
-          context,
-          widget.store,
-          isbn,
-          isArchived: !book.isArchived,
-        ),
-        child: Text(book.isArchived ? 'Unarchive' : 'Archive'),
-      ),
-      if (download is Downloaded)
-        TextButton(
-          onPressed: () => confirmRemoveDownload(context, widget.store, isbn),
-          child: const Text('Remove download'),
+      if (places.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: LayoutBuilder(
+            builder: (context, constraints) => _isNarrow(context, constraints)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: places,
+                  )
+                : Row(
+                    spacing: 8,
+                    children: [
+                      for (final place in places) Expanded(child: place),
+                    ],
+                  ),
+          ),
         ),
     ];
   }
@@ -338,6 +387,134 @@ class _BookPageState extends State<BookPage> {
           ? chapterAt(chapters, state!.positionAt(clock.now()))
           : null,
       onChosen: (start) => widget.store.playFrom(book.isbn, start),
+    );
+  }
+}
+
+/// Whether there is no space for two things next to each other.
+bool _isNarrow(BuildContext context, BoxConstraints constraints) =>
+    constraints.maxWidth < 300 * textScaleOf(context);
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 28, bottom: 8),
+    child: Semantics(
+      header: true,
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.titleMediumEmphasized,
+      ),
+    ),
+  );
+}
+
+/// The start of a description, and the rest of it for those who want that.
+class _Description extends StatefulWidget {
+  const _Description(this.text);
+
+  final String text;
+
+  @override
+  State<_Description> createState() => _DescriptionState();
+}
+
+class _DescriptionState extends State<_Description> {
+  static const _lines = 5;
+
+  var _isOpen = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyLarge;
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.text,
+            style: style,
+            maxLines: _isOpen ? null : _lines,
+            overflow: _isOpen ? null : TextOverflow.ellipsis,
+          ),
+          if (_isLong(context, style, constraints.maxWidth))
+            TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () => setState(() => _isOpen = !_isOpen),
+              child: Text(_isOpen ? 'Read less' : 'Read more'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Measures it the way that [Text] draws it.
+  bool _isLong(BuildContext context, TextStyle? style, double width) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: widget.text,
+        style: DefaultTextStyle.of(context).style
+            .merge(style)
+            .merge(
+              MediaQuery.boldTextOf(context)
+                  ? const TextStyle(fontWeight: FontWeight.bold)
+                  : null,
+            ),
+      ),
+      maxLines: _lines,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    )..layout(maxWidth: width);
+    final isLong = painter.didExceedMaxLines;
+    painter.dispose();
+    return isLong;
+  }
+}
+
+/// Chips with what they are in front of them, or above with large text.
+class _DetailRow extends StatelessWidget {
+  const _DetailRow(this.title, this.chips);
+
+  final String title;
+  final List<Widget> chips;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
+    final title = Text(
+      this.title,
+      style: textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+    );
+    final chips = Wrap(spacing: 8, runSpacing: 4, children: this.chips);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) => _isNarrow(context, constraints)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [title, chips],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // As high as a chip, so it is in the middle of the first line.
+                  Container(
+                    width: 88 * textScaleOf(context),
+                    constraints: const BoxConstraints(
+                      minHeight: kMinInteractiveDimension,
+                    ),
+                    alignment: AlignmentDirectional.centerStart,
+                    child: title,
+                  ),
+                  Expanded(child: chips),
+                ],
+              ),
+      ),
     );
   }
 }

@@ -108,12 +108,14 @@ void setArchived(
   };
 }
 
-/// The same as on the page of a book, without opening it.
+/// What can be done with a book. [hasMain] is false where the most useful of it is a
+/// button already.
 void openActions(
   BuildContext context,
   AppStore store,
-  ValueListenable<BookView> book,
-) {
+  ValueListenable<BookView> book, {
+  bool hasMain = true,
+}) {
   // The book can be gone from where it was by the time that something is chosen.
   final page = Navigator.of(context).context;
   openSheet(
@@ -135,7 +137,7 @@ void openActions(
             );
         return Column(
           children: [
-            action(icon, label, run),
+            if (hasMain) action(icon, label, run),
             action(
               isFinished ? Icons.remove_done_rounded : Icons.done_rounded,
               isFinished ? 'Mark as not finished' : 'Mark as finished',

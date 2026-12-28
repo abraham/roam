@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -246,6 +246,14 @@ void main() {
     );
     await scrollTo(tester, book);
     await tester.tapAt(tester.getTopLeft(book) + const Offset(40, 40));
+    await tester.pumpAndSettle();
+  }
+
+  /// What the menu on the page of a book offers.
+  Future<void> chooseOnPage(WidgetTester tester, String action) async {
+    await tester.tap(find.byTooltip('More for this book'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, action));
     await tester.pumpAndSettle();
   }
 
@@ -545,11 +553,11 @@ void main() {
       await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(width(), greaterThan(small + (280 - small) / 4));
+      expect(width(), greaterThan(small + (224 - small) / 4));
       await tester.pump(const Duration(milliseconds: 251));
       final route = ModalRoute.of(tester.element(find.text('Download')))!;
       expect(route.animation!.isCompleted, isTrue);
-      expect(width(), 280);
+      expect(width(), 224);
 
       await tester.pageBack();
       await tester.pump();
@@ -1039,8 +1047,7 @@ void main() {
       expect(find.text('Archived'), findsOne);
       await tester.tap(find.text('Title 1'));
       await tester.pumpAndSettle();
-      await scrollTo(tester, find.text('Unarchive'));
-      await tester.tap(find.text('Unarchive'));
+      await chooseOnPage(tester, 'Unarchive');
       expect((sent.last as SetArchived).isArchived, isFalse);
       await tester.pumpAndSettle();
     });
@@ -1871,10 +1878,9 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('Narrated by'), findsOne);
       expect(find.text('A Narrator'), findsOne);
       expect(find.text('Genres'), findsNothing);
-      expect(find.text('Published 2015'), findsOne);
+      expect(find.bySemanticsLabel('Published 2015'), findsOne);
       // Libro.fm can say something else, such as the genres after an update of the app.
       final before = sent.whereType<OpenBook>().length;
       store.handle(const RefreshEnded(null));
@@ -1902,12 +1908,89 @@ void main() {
       expect((sent.last as PlayBook).from, const Duration(minutes: 10));
     });
 
+    testWidgets('has the start of a long description, and all of it', (
+      tester,
+    ) async {
+      showBooks();
+      await pumpApp(tester);
+      await openPage(tester);
+      Future<double> show(String description) async {
+        store.handle(
+          BookOpened(BookDetails(isbn: '1', description: description)),
+        );
+        await tester.pump();
+        return tester.getSize(find.text(description)).height;
+      }
+
+      await show('Good.');
+      expect(find.text('Read more'), findsNothing);
+
+      final long = 'It is about a lot of things. ' * 30;
+      final start = await show(long);
+      await tester.ensureVisible(find.text('Read more'));
+      await tester.pump();
+      await tester.tap(find.text('Read more'));
+      await tester.pump();
+      expect(tester.getSize(find.text(long)).height, greaterThan(2 * start));
+      await tester.ensureVisible(find.text('Read less'));
+      await tester.pump();
+      await tester.tap(find.text('Read less'));
+      await tester.pump();
+      expect(tester.getSize(find.text(long)).height, start);
+    });
+
+    testWidgets('has a full cast below the buttons', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      await openPage(tester);
+      Future<bool> isBelow(int narrators) async {
+        store.handle(
+          BookOpened(
+            BookDetails(
+              isbn: '1',
+              narrators: [for (var i = 1; i <= narrators; i++) 'Voice $i'],
+            ),
+          ),
+        );
+        await tester.pump();
+        return tester.getTopLeft(find.text('Voice 1')).dy >
+            tester.getTopLeft(find.text('Download')).dy;
+      }
+
+      expect(await isBelow(3), isFalse);
+      expect(await isBelow(4), isTrue);
+      expect(find.text('Narrators'), findsOne);
+    });
+
+    testWidgets('has all of a long name with large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      showBooks();
+      await pumpApp(tester);
+      await openPage(tester);
+      // Each of them wraps at another place.
+      for (var length = 5; length < 40; length++) {
+        final name = 'Long ${'x' * length} 11';
+        store.handle(
+          BookOpened(BookDetails(isbn: '1', series: name, seriesName: name)),
+        );
+        await tester.pump();
+        final text = tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.text(name), matching: find.byType(RichText)),
+        );
+        expect(
+          text.size.height,
+          text.getMaxIntrinsicHeight(text.size.width),
+          reason: name,
+        );
+      }
+    });
+
     testWidgets('marks a book as finished, and back', (tester) async {
       showBooks([book(const Downloaded(), progress: started)]);
       await pumpApp(tester);
       await openPage(tester);
-      await tester.ensureVisible(find.text('Mark as finished'));
-      await tester.tap(find.text('Mark as finished'));
+      await chooseOnPage(tester, 'Mark as finished');
       expect((sent.last as SetFinished).isFinished, isTrue);
 
       const finished = BookProgress(
@@ -1917,7 +2000,7 @@ void main() {
       );
       store.handle(BookChanged(book(const Downloaded(), progress: finished)));
       await tester.pump();
-      await tester.tap(find.text('Mark as not finished'));
+      await chooseOnPage(tester, 'Mark as not finished');
       expect((sent.last as SetFinished).isFinished, isFalse);
     });
 
@@ -1938,10 +2021,7 @@ void main() {
       expect(find.text('Resume'), findsOne);
       player.tell(playback(isPlaying: false));
 
-      await tester.ensureVisible(find.text('Remove download'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove download'));
-      await tester.pumpAndSettle();
+      await chooseOnPage(tester, 'Remove download');
       expect(sent.whereType<RemoveDownload>(), isEmpty);
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
@@ -2622,17 +2702,17 @@ void main() {
         await tester.pump();
         await openPage(tester);
         store.handle(
-          const BookOpened(
+          BookOpened(
             BookDetails(
               isbn: '1',
               subtitle: 'A Subtitle',
-              narrators: ['A Narrator', 'Another One with a Long Name'],
-              genres: ['Fiction', 'Mystery & Thriller'],
+              narrators: const ['A Narrator', 'Another One with a Long Name'],
+              genres: const ['Fiction', 'Mystery & Thriller'],
               publisher: 'A Publisher',
               year: 2015,
               series: 'A Series, book 1',
               seriesName: 'A Series',
-              description: 'Good.\n\nVery.',
+              description: 'Good.\n\nVery. ${'It goes on. ' * 40}',
               chapters: chapters,
             ),
           ),
