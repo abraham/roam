@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 import 'package:libroam/engine/accounts/accounts.dart';
 import 'package:libroam/engine/database/database.dart';
@@ -149,7 +150,7 @@ final class Downloads {
   }
 
   void add(String isbn) {
-    _database.queueDownload(isbn, DateTime.now());
+    _database.queueDownload(isbn, clock.now());
     if (!_accounts.isSignedIn) _database.pauseDownloads();
     _update(isbn);
     askForJob(isRequested: true);

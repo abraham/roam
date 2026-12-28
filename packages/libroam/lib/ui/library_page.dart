@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/load_problem.dart';
 import 'package:libroam/model/remote_data.dart';
@@ -186,7 +187,7 @@ class LibraryPage extends StatelessWidget {
         LoadProblem.failed => "The library couldn't be updated.",
       },
       if (updatedAt != null)
-        'Last updated ${formatAgo(DateTime.now().difference(updatedAt))}.',
+        'Last updated ${formatAgo(clock.now().difference(updatedAt))}.',
     ].join(' ');
   }
 

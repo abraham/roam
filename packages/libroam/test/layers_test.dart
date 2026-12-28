@@ -80,6 +80,18 @@ void main() {
     );
   });
 
+  test('the time comes from a clock that tests can set', () {
+    expect(
+      files.keys.where(
+        (file) =>
+            File(file)
+                .readAsStringSync()
+                .contains(RegExp(r'DateTime\.(now|timestamp)\b')),
+      ),
+      isEmpty,
+    );
+  });
+
   test('engine domains use each other only through their entry files', () {
     final wrong = <String>[];
     for (final MapEntry(key: file, value: imports) in files.entries) {

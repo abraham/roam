@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/chapter_view.dart';
@@ -169,7 +170,7 @@ class PlayerPage extends StatelessWidget {
 
   Widget _more(BuildContext context, PlaybackState state) {
     final hasTimer = state.timer != null;
-    final left = state.timerAt(DateTime.now());
+    final left = state.timerAt(clock.now());
     final timer = switch (left) {
       final left? => formatTime(left),
       null when hasTimer => 'Chapter',

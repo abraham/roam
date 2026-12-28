@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:libroam/engine/artwork/cover_color.dart';
@@ -159,7 +160,7 @@ final class Artwork {
   bool _use(String path) {
     final known = _sizes.remove(path);
     try {
-      final file = File(path)..setLastModifiedSync(DateTime.now());
+      final file = File(path)..setLastModifiedSync(clock.now());
       final size = known ?? file.lengthSync();
       _sizes[path] = size;
       if (known == null) _bytes += size;

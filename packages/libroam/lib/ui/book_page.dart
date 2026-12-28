@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/book_view.dart';
 import 'package:libroam/model/bookmark_view.dart';
@@ -334,7 +335,7 @@ class _BookPageState extends State<BookPage> {
       context,
       chapters,
       current: state?.isbn == book.isbn
-          ? chapterAt(chapters, state!.positionAt(DateTime.now()))
+          ? chapterAt(chapters, state!.positionAt(clock.now()))
           : null,
       onChosen: (start) => widget.store.playFrom(book.isbn, start),
     );

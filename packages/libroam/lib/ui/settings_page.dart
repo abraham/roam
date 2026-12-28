@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart' show appBuildName;
 import 'package:libroam/model/account_state.dart';
 import 'package:libroam/model/messages.dart';
@@ -178,7 +179,7 @@ class SettingsPage extends StatelessWidget {
             : updatedAt == null
             ? 'Not updated yet'
             : 'Last updated '
-                  '${formatAgo(DateTime.now().difference(updatedAt))}',
+                  '${formatAgo(clock.now().difference(updatedAt))}',
       ),
       enabled: !isUpdating,
       onTap: store.library.refresh,

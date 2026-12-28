@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libroam/engine/accounts/accounts.dart';
 import 'package:libroam/engine/database/database.dart';
@@ -33,18 +35,47 @@ final class _MemoryTokens implements TokenStore {
   Future<void> delete() async => token = null;
 }
 
+/// The time on a device, which stands still until [pass]. The timers of its engine
+/// follow it, but files, the database, and requests take as long as they really do.
+final class _Time {
+  final _fake = FakeAsync();
+  late final Clock clock = _fake.getClock(DateTime(2026, 7, 1, 12));
+
+  /// Runs the timers that are due by then.
+  void pass(Duration duration) => _fake.elapse(duration);
+
+  Timer _timer(Duration duration, void Function() run) =>
+      _fake.run((_) => Timer(duration, run));
+
+  Timer _periodicTimer(Duration duration, void Function(Timer) run) =>
+      _fake.run((_) => Timer.periodic(duration, run));
+}
+
 /// Runs an engine like `runEngine` does, until its process ends.
 final class _Process {
-  _Process(Engine Function() start, void Function() onEnd) : _onEnd = onEnd {
-    _zone = runZonedGuarded(
-      () {
-        _engine = start()..start();
-        return Zone.current;
-      },
-      _handle,
-      zoneSpecification: ZoneSpecification(
-        createTimer: (_, parent, zone, duration, run) =>
-            parent.createTimer(zone, duration, () => _hasEnded ? null : run()),
+  _Process(Engine Function() start, _Time time, void Function() onEnd)
+    : _onEnd = onEnd {
+    _zone = withClock(
+      time.clock,
+      () => runZonedGuarded(
+        () {
+          _engine = start()..start();
+          return Zone.current;
+        },
+        _handle,
+        zoneSpecification: ZoneSpecification(
+          createTimer: (_, parent, zone, duration, run) {
+            void unlessEnded() => _hasEnded ? null : run();
+            // Only waits for its turn, not for time to pass.
+            return duration == Duration.zero
+                ? parent.createTimer(zone, duration, unlessEnded)
+                : time._timer(duration, unlessEnded);
+          },
+          createPeriodicTimer: (_, _, _, duration, run) => time._periodicTimer(
+            duration,
+            (timer) => _hasEnded ? timer.cancel() : run(timer),
+          ),
+        ),
       ),
     )!;
   }
@@ -74,6 +105,7 @@ final class _Device {
   final Directory folder;
   final libroFm = FakeLibroFm();
   final tokens = _MemoryTokens();
+  final _time = _Time();
   final events = <EngineEvent>[];
   final _changes = StreamController<void>.broadcast();
 
@@ -101,6 +133,7 @@ final class _Device {
         coverCache: Directory('${folder.path}/cache'),
         freeSpace: () async => freeSpace,
       ),
+      _time,
       database.close,
     );
     engine.handle(const OpenLibrary(1));
@@ -110,6 +143,13 @@ final class _Device {
     engine.end();
     start();
   }
+
+  /// The time on this device.
+  DateTime get now => _time.clock.now();
+
+  DateTime ago(Duration duration) => now.subtract(duration);
+
+  void pass(Duration duration) => _time.pass(duration);
 
   /// Waits for an event from now on, or since [since].
   Future<T> next<T extends EngineEvent>({
@@ -196,7 +236,7 @@ final class _Device {
       isbn,
       position: position,
       fileDuration: fileDuration,
-      time: time ?? DateTime.now(),
+      time: time ?? now,
       isPlaying: isPlaying,
     ),
   );
@@ -216,6 +256,13 @@ final class _Device {
   (Object?, Object?) remote(String isbn) {
     final state = libroFm.states[isbn];
     return (state?['track_index'], state?['track_seconds']);
+  }
+
+  /// Lets Libro.fm hear about what the listener did, and waits until [condition] is
+  /// true.
+  Future<void> untilSent(bool Function() condition) {
+    pass(const Duration(seconds: 2));
+    return until(condition);
   }
 
   /// Waits until [condition] is true, since no event says so.
@@ -450,7 +497,7 @@ void main() {
         ..listen(
           isbn,
           const Duration(minutes: 5),
-          time: DateTime.now().subtract(const Duration(minutes: 1)),
+          time: device.ago(const Duration(minutes: 1)),
         )
         ..listen(otherIsbn, const Duration(minutes: 5));
       expect(device.book(isbn).progress?.text, '10 min left');
@@ -461,8 +508,9 @@ void main() {
       expect(loaded().lastPlayed, isbn);
 
       // Neither is one without audio, which the UI has to hear about.
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-      device.listen(isbn, const Duration(minutes: 6));
+      device
+        ..pass(const Duration(seconds: 1))
+        ..listen(isbn, const Duration(minutes: 6));
       expect(loaded().lastPlayed, isbn);
       device.engine.handle(RemoveDownload(isbn));
       expect(device.offered, isNull);
@@ -473,8 +521,7 @@ void main() {
       await device.download(isbn);
       await device.download(otherIsbn);
       device.engine.handle(const OpenLibrary(1));
-      DateTime ago(int minutes) =>
-          DateTime.now().subtract(Duration(minutes: minutes));
+      DateTime ago(int minutes) => device.ago(Duration(minutes: minutes));
       device
         ..listen(otherIsbn, const Duration(minutes: 5), time: ago(20))
         ..listen(isbn, const Duration(minutes: 5), time: ago(10));
@@ -623,11 +670,7 @@ void main() {
       await device.download(isbn);
       await device.download(otherIsbn);
       device
-        ..listen(
-          isbn,
-          minutes5,
-          time: DateTime.now().subtract(const Duration(minutes: 1)),
-        )
+        ..listen(isbn, minutes5, time: device.ago(const Duration(minutes: 1)))
         ..listen(otherIsbn, minutes5);
       // Everything, as when the app is opened.
       device.engine.handle(const OpenLibrary(1));
@@ -715,7 +758,7 @@ void main() {
       // Also one that isn't downloaded, but it can't be continued.
       device.libroFm.listenElsewhere(
         third,
-        at: DateTime.now().add(const Duration(minutes: 1)),
+        at: device.now.add(const Duration(minutes: 1)),
         track: 1,
       );
       final [elsewhere] = await changesOf(device.refresh);
@@ -727,7 +770,7 @@ void main() {
         () => device.listen(
           isbn,
           const Duration(minutes: 8),
-          time: DateTime.now().add(const Duration(minutes: 2)),
+          time: device.now.add(const Duration(minutes: 2)),
         ),
       );
       expect(again.inProgress, [isbn, third, otherIsbn]);
@@ -753,7 +796,7 @@ void main() {
       final third = FakeLibroFm.isbn(3);
       device.libroFm.listenElsewhere(
         third,
-        at: DateTime.now().add(const Duration(minutes: 1)),
+        at: device.now.add(const Duration(minutes: 1)),
         track: 1,
       );
       await device.refresh();
@@ -1117,7 +1160,8 @@ void main() {
       device.libroFm.isStateSlow = false;
       expect((await device.play(otherIsbn)).isbn, otherIsbn);
       // The first one gives up waiting.
-      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      device.pass(const Duration(seconds: 2));
+      await pumpEventQueue();
       expect(device.events.whereType<PlaybackReady>(), hasLength(1));
     });
 
@@ -1132,7 +1176,7 @@ void main() {
       device.listen(
         isbn,
         const Duration(minutes: 7),
-        time: DateTime.now().subtract(const Duration(hours: 1)),
+        time: device.ago(const Duration(hours: 1)),
       );
       device
         ..libroFm.isReachable = false
@@ -1146,7 +1190,7 @@ void main() {
         ..libroFm.isReachable = true
         ..libroFm.listenElsewhere(
           isbn,
-          at: DateTime.now().subtract(const Duration(minutes: 1)),
+          at: device.ago(const Duration(minutes: 1)),
           track: 2,
         )
         ..restart();
@@ -1156,6 +1200,7 @@ void main() {
 
   group('when a position cannot be saved,', () {
     const minutes7 = Duration(minutes: 7);
+    const untilRetry = Duration(seconds: 5);
     void onDatabase(String sql) =>
         sqlite3.open('${device.folder.path}/libroam.db')
           ..execute(sql)
@@ -1169,7 +1214,7 @@ void main() {
     ''');
     void repairDatabase() =>
         onDatabase('DROP TRIGGER full; DROP TRIGGER full_too');
-    DateTime ago(Duration duration) => DateTime.now().subtract(duration);
+    DateTime ago(Duration duration) => device.ago(duration);
     List<bool> saved() => [
       for (final event in device.events.whereType<ProgressSaveChanged>())
         event.isWorking,
@@ -1210,10 +1255,11 @@ void main() {
         ..listen(isbn, minutes7, isPlaying: true)
         ..listen(isbn, minutes7);
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       expect(device.database.readProgress(isbn)?.time, minutes7);
       // Libro.fm gets it as usual.
-      await device.until(() => device.remote(isbn) == (1, 120.0));
+      await device.untilSent(() => device.remote(isbn) == (1, 120.0));
     });
 
     test('saves it after its download was removed to get space', () async {
@@ -1222,7 +1268,8 @@ void main() {
         ..engine.handle(RemoveDownload(isbn));
       expect(device.database.readProgress(isbn)?.position.track, 0);
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       expect(device.database.readProgress(isbn)?.position, (
         track: 1,
         offset: const Duration(minutes: 2),
@@ -1235,7 +1282,8 @@ void main() {
         ..engine.handle(SetFinished(isbn, isFinished: true));
       expect(saved(), [false]);
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       final progress = device.database.readProgress(isbn);
       expect(progress?.time, minutes7);
       expect(progress?.isFinished, isTrue);
@@ -1269,12 +1317,13 @@ void main() {
       expect((await found).item, isNull);
 
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       expect(device.book(isbn).isArchived, isTrue);
       final progress = device.database.readProgress(isbn);
       expect(progress?.time, minutes7);
       expect(progress?.isFinished, isFalse);
-      await device.until(() => device.remote(isbn) == (1, 120.0));
+      await device.untilSent(() => device.remote(isbn) == (1, 120.0));
       expect(device.libroFm.states[isbn]?['hidden'], isTrue);
     });
 
@@ -1336,7 +1385,8 @@ void main() {
       // Not over again.
       expect(await device.startOf(isbn), minutes7);
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       expect(device.book(isbn).progress?.text, '8 min left');
     });
 
@@ -1409,7 +1459,8 @@ void main() {
       device.listen(isbn, minutes7);
       expect(count(), 1);
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       await device.refresh();
       expect(count(), 0);
       breakDatabase();
@@ -1430,7 +1481,8 @@ void main() {
       device.listen(isbn, const Duration(minutes: 10));
       device.libroFm.requests.clear();
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       expect(
         device.database.readProgress(isbn)?.time,
         const Duration(minutes: 10),
@@ -1442,7 +1494,7 @@ void main() {
       // The clock of this device is behind.
       device.libroFm.listenElsewhere(
         isbn,
-        at: DateTime.now().add(const Duration(hours: 1)),
+        at: device.now.add(const Duration(hours: 1)),
         track: 2,
       );
       device.restart();
@@ -1453,8 +1505,9 @@ void main() {
       await ended;
       expect(await device.startOf(isbn), const Duration(minutes: 12));
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
-      await device.until(() => device.remote(isbn) == (2, 120.0));
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
+      await device.untilSent(() => device.remote(isbn) == (2, 120.0));
     });
 
     test('goes on from where another device was', () async {
@@ -1470,8 +1523,9 @@ void main() {
       expect(await device.startOf(isbn), const Duration(minutes: 10));
       device.listen(isbn, const Duration(minutes: 12));
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
-      await device.until(() => device.remote(isbn) == (2, 120.0));
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
+      await device.untilSent(() => device.remote(isbn) == (2, 120.0));
     });
 
     test('does not take a book that is only open for listening', () async {
@@ -1484,7 +1538,8 @@ void main() {
       // Such as before another book is played.
       device.listen(isbn, minutes7);
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       await device.refresh();
       expect(
         device.database.readProgress(isbn)?.time,
@@ -1539,34 +1594,38 @@ void main() {
           movedAt: ago(const Duration(minutes: 5)),
         ),
       });
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       final progress = device.database.readProgress(isbn);
       expect(progress?.time, const Duration(minutes: 10));
       expect(progress?.isFinished, isTrue);
     });
 
     test('does not tell Libro.fm the same again and again', () async {
-      device.listen(isbn, minutes7);
-      // Trying again would have sent it a second time by now.
-      await Future<void>.delayed(const Duration(seconds: 8));
-      expect(
-        device.libroFm.requestsTo('/api/v12/library/sync_library'),
-        hasLength(1),
-      );
+      device
+        ..listen(isbn, minutes7)
+        ..pass(const Duration(seconds: 4));
+      final sent = device.libroFm.requestsTo('/api/v12/library/sync_library');
+      await device.until(() => sent.isNotEmpty);
+      // Tries to save it again and again.
+      device.pass(const Duration(minutes: 1));
+      await pumpEventQueue();
+      expect(sent, hasLength(1));
     });
 
     test('saves it although the clock is behind', () async {
       repairDatabase();
       device.libroFm.listenElsewhere(
         isbn,
-        at: DateTime.now().add(const Duration(hours: 1)),
+        at: device.now.add(const Duration(hours: 1)),
         track: 0,
       );
       await device.refresh();
       breakDatabase();
       device.listen(isbn, minutes7);
       repairDatabase();
-      await device.next<ProgressSaveChanged>(where: (e) => e.isWorking);
+      device.pass(untilRetry);
+      expect(saved().last, isTrue);
       expect(device.database.readProgress(isbn)?.time, minutes7);
     });
 
@@ -1574,10 +1633,10 @@ void main() {
       device.listen(
         isbn,
         minutes7,
-        time: DateTime.now().subtract(const Duration(minutes: 1)),
+        time: device.ago(const Duration(minutes: 1)),
       );
       repairDatabase();
-      device.libroFm.listenElsewhere(isbn, at: DateTime.now(), track: 2);
+      device.libroFm.listenElsewhere(isbn, at: device.now, track: 2);
       await device.refresh();
       expect(saved(), [false, true]);
       expect(
@@ -1637,7 +1696,7 @@ void main() {
 
   group('bookmarks:', () {
     const minutes7 = Duration(minutes: 7);
-    DateTime ago(Duration duration) => DateTime.now().subtract(duration);
+    DateTime ago(Duration duration) => device.ago(duration);
 
     setUp(() async {
       await device.signIn();
@@ -1779,7 +1838,7 @@ void main() {
         isbn,
         'edited',
         track: 2,
-        at: DateTime.now(),
+        at: device.now,
         note: 'Theirs',
       );
       await device.refresh();
@@ -1802,7 +1861,7 @@ void main() {
   group('syncing:', () {
     const minutes5 = Duration(minutes: 5);
     const minutes7 = Duration(minutes: 7);
-    DateTime ago(Duration duration) => DateTime.now().subtract(duration);
+    DateTime ago(Duration duration) => device.ago(duration);
 
     setUp(() async {
       await device.signIn();
@@ -1816,8 +1875,10 @@ void main() {
 
     test('Libro.fm hears about it after pausing', () async {
       device.listen(isbn, minutes7);
+      device.pass(const Duration(seconds: 1));
+      await pumpEventQueue();
       expect(device.libroFm.states, isEmpty);
-      await device.until(() => device.remote(isbn) == (1, 120.0));
+      await device.untilSent(() => device.remote(isbn) == (1, 120.0));
       expect(device.libroFm.states[isbn]?['finished'], isFalse);
     });
 
@@ -1825,7 +1886,9 @@ void main() {
       device.libroFm.isReachable = false;
       device.listen(isbn, minutes7);
       // Android has to call again.
-      await device.next<PositionsNotSaved>();
+      final notSaved = device.next<PositionsNotSaved>();
+      device.pass(const Duration(seconds: 2));
+      await notSaved;
       device.engine.handle(const CountUnsynced());
       expect((device.events.last as UnsyncedCounted).positions, 1);
 
@@ -1975,7 +2038,7 @@ void main() {
         ..handle(SetFinished(isbn, isFinished: true))
         // This was never played here.
         ..handle(SetFinished(otherIsbn, isFinished: true));
-      await device.until(
+      await device.untilSent(
         () =>
             device.libroFm.states[isbn]?['finished'] == true &&
             device.libroFm.states[otherIsbn]?['finished'] == true,
@@ -1996,7 +2059,7 @@ void main() {
         track: 2,
       );
       device.engine.handle(SetFinished(isbn, isFinished: true));
-      await device.until(
+      await device.untilSent(
         () => device.libroFm.states[isbn]?['finished'] == true,
       );
       expect(device.remote(isbn), (2, 0.0));
@@ -2110,7 +2173,7 @@ void main() {
             .isNotEmpty,
       );
       device.listen(isbn, minutes7);
-      await device.until(() => device.remote(isbn) == (1, 120.0));
+      await device.untilSent(() => device.remote(isbn) == (1, 120.0));
     });
 
     test('a book that does not start is not taken for playing', () async {
@@ -2120,7 +2183,7 @@ void main() {
         ..listen(otherIsbn, Duration.zero);
       device.libroFm.listenElsewhere(
         isbn,
-        at: DateTime.now().add(const Duration(minutes: 1)),
+        at: device.now.add(const Duration(minutes: 1)),
         track: 2,
       );
       await device.refresh();
@@ -2154,7 +2217,7 @@ void main() {
       );
       await device.play(isbn);
       device.listen(isbn, minutes7);
-      await device.until(() => device.remote(isbn) == (1, 120.0));
+      await device.untilSent(() => device.remote(isbn) == (1, 120.0));
       expect(device.libroFm.states[isbn]?['hidden'], isTrue);
     });
 
@@ -2172,7 +2235,7 @@ void main() {
     test('a rejected position is replaced by the newer one', () async {
       device.listen(isbn, minutes5, time: ago(const Duration(hours: 1)));
       // Libro.fm gets this between the refresh and the update.
-      await device.until(() {
+      await device.untilSent(() {
         device.libroFm.listenElsewhere(
           isbn,
           at: ago(const Duration(minutes: 1)),
@@ -2190,7 +2253,7 @@ void main() {
     test('works although the clock is behind', () async {
       device.libroFm.listenElsewhere(
         isbn,
-        at: DateTime.now().add(const Duration(hours: 1)),
+        at: device.now.add(const Duration(hours: 1)),
         track: 0,
       );
       await device.refresh();
@@ -2235,13 +2298,13 @@ void main() {
         makeOld();
         device.libroFm.listenElsewhere(
           isbn,
-          at: DateTime.now().add(const Duration(minutes: 1)),
+          at: device.now.add(const Duration(minutes: 1)),
           track: 1,
           seconds: 3,
         );
         device.restart();
         await device.refresh();
-        await device.until(() => device.remote(isbn) == (1, 120.0));
+        await device.untilSent(() => device.remote(isbn) == (1, 120.0));
         expect(await device.startOf(isbn), minutes7);
       },
     );
@@ -2266,13 +2329,12 @@ void main() {
       device.listen(isbn, minutes5);
       device.restart();
       device.libroFm.isStateSlow = true;
-      final watch = Stopwatch()..start();
-      expect(await device.startOf(isbn), minutes5);
-      expect(watch.elapsed, lessThan(const Duration(seconds: 4)));
+      final start = device.startOf(isbn);
+      await pumpEventQueue();
+      device.pass(const Duration(seconds: 2));
+      expect(await start, minutes5);
       // And not again for each tap.
-      watch.reset();
       expect(await device.startOf(isbn), minutes5);
-      expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
     });
 
     test('asks what to do if the audio does not have the position', () async {
@@ -2385,7 +2447,7 @@ void main() {
 
         archive(isbn, isArchived: false);
         expect(device.offered, isbn);
-        await device.until(() => isHidden(isbn) == false);
+        await device.untilSent(() => isHidden(isbn) == false);
         await device.refresh();
         expect(device.book(isbn).isArchived, isFalse);
       });
@@ -2418,7 +2480,7 @@ void main() {
         device.libroFm.listenElsewhere(isbn, at: playedAt, track: 2);
         final touchedAt = device.libroFm.states[isbn]?['last_touched_at'];
         archive(isbn);
-        await device.until(() => isHidden(isbn) == true);
+        await device.untilSent(() => isHidden(isbn) == true);
         expect(device.remote(isbn), (2, 0));
         expect(device.libroFm.states[isbn]?['last_touched_at'], touchedAt);
       });
@@ -2436,7 +2498,7 @@ void main() {
         await device.refresh();
         expect(device.book(isbn).isArchived, isTrue);
         device.listen(isbn, minutes7);
-        await device.until(() => device.remote(isbn) == (1, 120.0));
+        await device.untilSent(() => device.remote(isbn) == (1, 120.0));
         expect(isHidden(isbn), isTrue);
       });
 
@@ -2444,10 +2506,10 @@ void main() {
         device.libroFm.books.clear();
         await device.refresh();
         archive(isbn);
-        await device.until(() => device.database.countUnsynced() == 0);
+        await device.untilSent(() => device.database.countUnsynced() == 0);
         expect(device.book(isbn).isArchived, isTrue);
         archive(isbn, isArchived: false);
-        await device.until(() => device.database.countUnsynced() == 0);
+        await device.untilSent(() => device.database.countUnsynced() == 0);
         expect(device.book(isbn).isArchived, isFalse);
       });
 
@@ -2472,7 +2534,8 @@ void main() {
       device.listen(isbn, minutes7);
       device.engine.handle(const SignOut());
       await device.next<AccountChanged>();
-      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      device.pass(const Duration(minutes: 1));
+      await pumpEventQueue();
       expect(device.libroFm.states, isEmpty);
       // The next login catches up.
       await device.signIn();

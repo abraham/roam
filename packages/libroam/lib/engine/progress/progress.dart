@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/library/library.dart';
 import 'package:libroam/engine/report.dart';
@@ -333,7 +334,7 @@ final class Progress {
     _replayed.remove(isbn);
     _change(
       isbn,
-      mark: (isFinished: isFinished, isArchived: null, at: DateTime.now()),
+      mark: (isFinished: isFinished, isArchived: null, at: clock.now()),
     );
     _sync.pushSoon();
   }
@@ -341,7 +342,7 @@ final class Progress {
   void setArchived(String isbn, {required bool isArchived}) {
     _change(
       isbn,
-      mark: (isFinished: null, isArchived: isArchived, at: DateTime.now()),
+      mark: (isFinished: null, isArchived: isArchived, at: clock.now()),
     );
     _sync.pushSoon();
   }
