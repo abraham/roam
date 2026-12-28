@@ -16,6 +16,10 @@ String groupKey(GroupKind kind, String name) {
   return key.isEmpty ? name.trim().toLowerCase() : key;
 }
 
+/// Such as `Mistborn, book 1`.
+String inSeries(String series, num? number) =>
+    number == null ? series : '$series, book ${formatNumber(number)}';
+
 /// The place in a series, such as 2 or 2.5. The database has every number as a real one.
 String formatNumber(num number) =>
     number == number.roundToDouble() ? '${number.round()}' : '$number';

@@ -28,6 +28,7 @@ class HardcoverClient {
 
   /// So a query doesn't get too slow for Hardcover.
   static const _isbnsAtOnce = 100;
+  static const _idsAtOnce = 100;
 
   /// There are several books with most titles, and this takes about 3 seconds.
   static const _titlesAtOnce = 50;
@@ -71,6 +72,29 @@ class HardcoverClient {
           // It can have been merged into another.
           () =>
               HardcoverBook.fromJson(book.optionalObject('canonical') ?? book),
+        );
+      }
+    }
+    return books;
+  }
+
+  /// The books with these IDs, by ID, without those that don't exist anymore. One that was
+  /// merged into another is that one now, which has an ID of its own.
+  ///
+  /// One request for every 100 IDs.
+  Future<Map<int, HardcoverBook>> booksById(
+    Iterable<int> ids, {
+    CancelToken? cancelToken,
+  }) async {
+    final all = ids.toSet().toList();
+    final books = <int, HardcoverBook>{};
+    for (var i = 0; i < all.length; i += _idsAtOnce) {
+      final data = await _query(queries.booksNow, {
+        'ids': all.skip(i).take(_idsAtOnce).toList(),
+      }, cancelToken);
+      for (final book in data.objects('books')) {
+        books[book.integer('id')] = HardcoverBook.fromJson(
+          book.optionalObject('canonical') ?? book,
         );
       }
     }

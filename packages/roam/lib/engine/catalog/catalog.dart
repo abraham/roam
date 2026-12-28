@@ -9,6 +9,8 @@ import 'package:roam/engine/catalog/match.dart';
 import 'package:roam/engine/catalog/series.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/engine/report.dart';
+import 'package:roam/model/catalog_book.dart';
+import 'package:roam/model/group_names.dart';
 import 'package:roam/model/group_view.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/messages.dart';
@@ -55,6 +57,15 @@ final class Catalog {
   /// Of what is running, if anything.
   CancelToken? _running;
 
+  /// Whether there can be more to find since that started.
+  var _isAskedAgain = false;
+
+  /// Of the latest search for a book to choose.
+  var _searchToken = CancelToken();
+
+  /// What that found, by ID.
+  var _found = const <int, HardcoverBook>{};
+
   /// The series that are asked for now, by ID.
   final _asking = <int, Future<LoadProblem?>>{};
   var _seriesToken = CancelToken();
@@ -65,10 +76,11 @@ final class Catalog {
 
   Future<void> finish(String redirect) => _connection.finish(redirect);
 
-  /// Also forgets what came from there.
+  /// Also forgets what came from there, but not what the listener chose.
   Future<void> disconnect() async {
     _running?.cancel();
     _running = null;
+    _searchToken.cancel();
     _seriesToken.cancel();
     _seriesToken = CancelToken();
     _asking.clear();
@@ -77,9 +89,14 @@ final class Catalog {
   }
 
   /// Finds the books that are new, or were looked up long ago. Does nothing without an
-  /// account, or while this runs already.
+  /// account. While this runs already, it starts again after that.
   Future<void> lookUp() async {
-    if (!await _connection.isConnected || _running != null) return;
+    if (!await _connection.isConnected) return;
+    if (_running != null) {
+      _isAskedAgain = true;
+      return;
+    }
+    _isAskedAgain = false;
     final cancelToken = _running = CancelToken();
     try {
       final books = _outdated();
@@ -104,6 +121,7 @@ final class Catalog {
     if (_running != cancelToken) return;
     _running = null;
     _emitCount(isRunning: false);
+    if (_isAskedAgain) await lookUp();
   }
 
   List<StoredBook> _outdated() {
@@ -120,7 +138,9 @@ final class Catalog {
   static bool _isOld(DateTime time) =>
       clock.now().difference(time).abs() > _fresh;
 
-  Future<void> _lookUp(List<StoredBook> books, CancelToken cancelToken) async {
+  Future<void> _lookUp(List<StoredBook> all, CancelToken cancelToken) async {
+    final books = await _lookUpChosen(all, cancelToken);
+    if (books.isEmpty) return;
     final byIsbn = await _connection.ask(
       (client) => client.booksByIsbn([
         for (final book in books) book.isbn,
@@ -151,6 +171,125 @@ final class Catalog {
       );
       _save({book.isbn: _match(book, found)}, cancelToken);
     }
+  }
+
+  /// Finds out more about the books that the listener chose. Returns the others.
+  Future<List<StoredBook>> _lookUpChosen(
+    List<StoredBook> books,
+    CancelToken cancelToken,
+  ) async {
+    final choices = _database.readChoices();
+    final ids = [for (final book in books) ?choices[book.isbn]];
+    final found = ids.isEmpty
+        ? const <int, HardcoverBook>{}
+        : await _connection.ask(
+            (client) => client.booksById(ids, cancelToken: cancelToken),
+          );
+    final others = <StoredBook>[];
+    for (final book in books) {
+      final StoredBook(:isbn) = book;
+      final id = choices[isbn];
+      final chosen = found[id];
+      if (!choices.containsKey(isbn)) {
+        others.add(book);
+      } else if (_database.readChoices()[isbn] != id) {
+        // The listener changed it in the meantime, which is looked up after this.
+      } else if (id != null && chosen == null) {
+        // It was deleted there, so they can't mean that anymore.
+        _database.deleteChoice(isbn);
+        others.add(book);
+      } else {
+        // It can have been merged into another.
+        if (chosen?.id != id) {
+          _database.writeChoice(isbn, chosen?.id, clock.now());
+        }
+        _save({isbn: chosen}, cancelToken);
+      }
+    }
+    return others;
+  }
+
+  /// Finds what the book could be, for the listener to choose.
+  Future<void> search(String isbn, String text) async {
+    _searchToken.cancel();
+    final cancelToken = _searchToken = CancelToken();
+    final match = _database.readMatches()[isbn];
+    final current = match?.bookId;
+    HardcoverBook? now;
+    var books = const <HardcoverBook>[];
+    final problem = await _try(() async {
+      if (!await _connection.isConnected) {
+        throw const HardcoverCancelledException();
+      }
+      final found = await _connection.ask(
+        (client) => client.search(text, limit: 20, cancelToken: cancelToken),
+      );
+      now =
+          found.where((book) => book.id == current).firstOrNull ??
+          (current == null
+              ? null
+              : (await _connection.ask(
+                  (client) =>
+                      client.booksById([current], cancelToken: cancelToken),
+                ))[current]);
+      books = [
+        ?now,
+        for (final book in found)
+          if (book.id != now?.id) book,
+      ];
+    });
+    // Only the latest is still on the screen.
+    if (_searchToken != cancelToken) return;
+    _found = {for (final book in books) book.id: book};
+    _emit(
+      CatalogSearched(
+        isbn,
+        text,
+        problem != null
+            ? Failure(problem)
+            : Success(
+                MatchChoices(
+                  [...books.map(_view)],
+                  // It can have been merged into another.
+                  current: now?.id,
+                  isChosen: match?.isChosen ?? false,
+                ),
+              ),
+      ),
+    );
+  }
+
+  static CatalogBook _view(HardcoverBook book) => CatalogBook(
+    id: book.id,
+    title: book.title.isEmpty ? 'Untitled' : book.title,
+    authors: book.authors.map((author) => author.name).join(', '),
+    about: [
+      if (book.releaseYear ?? book.releaseDate?.year case final year?) '$year',
+      if (book.series.where((s) => !s.isCompilation).firstOrNull
+          case final place?)
+        inSeries(place.name, place.position),
+      '${book.readerCount} reader${book.readerCount == 1 ? '' : 's'}',
+    ].join(', '),
+    coverUrl: (book.audioCoverUrl ?? book.coverUrl)?.toString(),
+    page: '${book.page}',
+  );
+
+  /// The listener knows which book it is, or that it is none if [bookId] is null. This
+  /// also works without a network.
+  void choose(String isbn, int? bookId) {
+    _database.writeChoice(isbn, bookId, clock.now());
+    if (_found[bookId] case final book?) {
+      _database.writeMatches({isbn: book}, clock.now());
+    }
+    _emitCount(isRunning: _running != null);
+    unawaited(lookUp());
+  }
+
+  /// Forgets what the listener chose.
+  void forget(String isbn) {
+    _database.deleteChoice(isbn);
+    _emitCount(isRunning: _running != null);
+    unawaited(lookUp());
   }
 
   /// Calls [show] with all books of the series [name], or without if they aren't known.
@@ -209,15 +348,22 @@ final class Catalog {
     });
   }
 
-  Future<LoadProblem?> _askForSeries(int id) async {
+  Future<LoadProblem?> _askForSeries(int id) {
     final cancelToken = _seriesToken;
-    try {
+    return _try(() async {
       final series = await _connection.ask(
         (client) => client.series(id, cancelToken: cancelToken),
       );
       // It was disconnected, and the rest is deleted already.
-      if (cancelToken.isCancelled) return LoadProblem.signedOut;
+      if (cancelToken.isCancelled) throw const HardcoverCancelledException();
       _database.writeSeries(id, series, clock.now());
+    });
+  }
+
+  /// Why something that a page waits for didn't work, or null if it did.
+  static Future<LoadProblem?> _try(Future<void> Function() ask) async {
+    try {
+      await ask();
       return null;
     } on HardcoverException catch (error, stack) {
       switch (error) {
@@ -257,10 +403,15 @@ final class Catalog {
   void _emitCount({required bool isRunning}) {
     final matches = _database.readMatches();
     final books = _database.readBooks();
+    final missing = [
+      for (final book in books)
+        if (matches[book.isbn]?.bookId == null) book.isbn,
+    ];
     _emit(
       CatalogCounted(
-        found: books.where((b) => matches[b.isbn]?.bookId != null).length,
+        found: books.length - missing.length,
         total: books.length,
+        missing: missing,
         isRunning: isRunning,
       ),
     );

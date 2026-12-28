@@ -191,6 +191,23 @@ void main() {
     ]);
   });
 
+  test('books by ID can be another one by now', () async {
+    hardcover.data({
+      'books': [
+        {...book(1), 'canonical': null},
+        {...book(2), 'canonical': book(5)},
+      ],
+    });
+    final books = await client.booksById([1, 2, 3, 1]);
+    expect(
+      {for (final MapEntry(:key, :value) in books.entries) key: value.id},
+      {1: 1, 2: 5},
+    );
+    expect(hardcover.variables.single, {
+      'ids': [1, 2, 3],
+    });
+  });
+
   group('search', () {
     test('keeps the order of the matches', () async {
       hardcover

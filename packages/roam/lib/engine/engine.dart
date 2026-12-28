@@ -185,6 +185,12 @@ final class Engine {
         return _catalog.finish(redirect);
       case DisconnectCatalog():
         return _catalog.disconnect();
+      case SearchCatalog(:final isbn, :final text):
+        return _catalog.search(isbn, text);
+      case ChooseMatch(:final isbn, :final bookId):
+        _catalog.choose(isbn, bookId);
+      case ForgetMatch(:final isbn):
+        _catalog.forget(isbn);
       case DownloadBook(:final isbn):
         _downloads.add(isbn);
       case RemoveDownload(:final isbn):

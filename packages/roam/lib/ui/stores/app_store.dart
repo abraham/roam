@@ -203,6 +203,7 @@ final class AppStore {
     SetFinished(:final isbn) => ('finished', isbn),
     SetArchived(:final isbn) => ('archived', isbn),
     SetSpeed(:final isbn) => ('speed', isbn),
+    ChooseMatch(:final isbn) || ForgetMatch(:final isbn) => ('match', isbn),
     EditBookmark(:final id) || DeleteBookmark(:final id) => ('bookmark', id),
     ChangeSettings() => 'settings',
     SignOut() || RemoveAccount() => 'account',
@@ -388,6 +389,8 @@ final class AppStore {
         library
           ..groups.askAllAgain()
           ..details.askAllAgain();
+      case CatalogSearched():
+        catalog.showSearch(event);
       case CatalogSignInReady(:final url):
         unawaited(_openCatalog(url));
       case CatalogConnectFailed(:final problem):
@@ -469,7 +472,9 @@ final class AppStore {
       case EngineFailed():
         library.fail(event);
         account.reset();
-        catalog.fail(ConnectProblem.failed);
+        catalog
+          ..fail(ConnectProblem.failed)
+          ..failSearch();
         _jobs.abandon();
         bookmarks.fail(EngineProblem(event.reason));
         if (playback.starting case final isbn?) {
@@ -508,6 +513,8 @@ final class AppStore {
         account.failSignIn(const SignInFailed(SignInProblem.failed));
       case ConnectCatalog() || FinishCatalogSignIn():
         catalog.fail(ConnectProblem.failed);
+      case SearchCatalog():
+        catalog.failSearch();
       case FindLastPlayed():
         _answer(_waitingForLastPlayed, null);
       case CountUnsynced():
@@ -522,6 +529,8 @@ final class AppStore {
           SetFinished() ||
           SetArchived() ||
           SetSpeed() ||
+          ChooseMatch() ||
+          ForgetMatch() ||
           ChangeSettings() ||
           EditBookmark() ||
           DeleteBookmark() ||

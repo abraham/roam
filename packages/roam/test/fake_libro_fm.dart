@@ -89,6 +89,7 @@ final class FakeLibroFm implements HttpClientAdapter {
 
   final _spent = <String>{};
   final _catalog = <({String? isbn, Map<String, Object?> json})>[];
+  final _merged = <int, int>{};
   var _expired = 0;
 
   /// Refreshing doesn't work, but everything else does.
@@ -298,6 +299,19 @@ final class FakeLibroFm implements HttpClientAdapter {
     },
   ));
 
+  /// Someone removes a book there, or merges it into the one with the ID [into].
+  void removeFromCatalog(int id, {int? into}) {
+    _catalog.removeWhere((book) => book.json['id'] == id);
+    if (into != null) _merged[id] = into;
+  }
+
+  Map<String, Object?>? _now(int id) {
+    Map<String, Object?>? find(int? id) =>
+        _catalog.where((book) => book.json['id'] == id).firstOrNull?.json;
+    final other = find(_merged[id]);
+    return other == null ? find(id) : {...other, 'id': id, 'canonical': other};
+  }
+
   /// Makes the access tokens of Hardcover unusable, but not the refresh tokens.
   void expireHardcover() => _expired = requests.length;
 
@@ -391,6 +405,9 @@ final class FakeLibroFm implements HttpClientAdapter {
             for (final (isbn: _, :json) in _catalog)
               if (list('ids').contains(json['id'])) json,
           ],
+        },
+        'BooksNow' => {
+          'books': [for (final id in list('ids')) ?_now(id! as int)],
         },
         'Series' => {'series_by_pk': _series(variables['id']! as int)},
         final name => throw StateError('No answer for $name'),

@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/group_view.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/book_tile.dart';
 import 'package:roam/ui/cover.dart';
+import 'package:roam/ui/match_page.dart';
 import 'package:roam/ui/sheet.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
@@ -97,7 +96,7 @@ void _open(BuildContext context, AppStore store, MissingBook book) => openSheet(
   title: book.title,
   builder: (context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 24,
+    spacing: 8,
     children: [
       Text(
         [
@@ -119,22 +118,18 @@ void _open(BuildContext context, AppStore store, MissingBook book) => openSheet(
         ].join('\n'),
         textAlign: TextAlign.center,
       ),
+      const SizedBox(height: 8),
       FilledButton.tonal(
         onPressed: () => openOnHardcover(context, store, book.page),
         child: const Text('See it on Hardcover'),
       ),
+      TextButton(
+        onPressed: () {
+          final navigator = Navigator.of(context)..pop();
+          openOwnBooks(navigator.context, store, book);
+        },
+        child: const Text('I have this book'),
+      ),
     ],
   ),
 );
-
-void openOnHardcover(BuildContext context, AppStore store, String page) {
-  final messenger = ScaffoldMessenger.of(context);
-  unawaited(
-    store.openPage(page).then((isOpen) {
-      if (isOpen || !messenger.mounted) return;
-      messenger
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('This needs a browser.')));
-    }),
-  );
-}

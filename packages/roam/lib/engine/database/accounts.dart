@@ -25,6 +25,7 @@ extension AccountTables on AppDatabase {
   void deleteAccount() => _transaction(() {
     _deleteCatalog();
     for (final table in const [
+      'catalog_choices',
       'bookmarks',
       'positions',
       'tracks',

@@ -9,6 +9,7 @@ import 'package:roam/model/settings.dart';
 import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/confirm.dart';
 import 'package:roam/ui/downloads_page.dart';
+import 'package:roam/ui/match_page.dart';
 import 'package:roam/ui/speed_sheet.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/time.dart';
@@ -120,6 +121,11 @@ class SettingsPage extends StatelessWidget {
                 'Connected. It knows $found of ${formatCount(total, 'book')}.',
               _ => 'Connected',
             }),
+            // To see which ones it doesn't know.
+            trailing: _hasMissing
+                ? const Icon(Icons.chevron_right_rounded)
+                : null,
+            onTap: _hasMissing ? () => openNotFound(context, store) : null,
           ),
           ListTile(
             leading: const Icon(Icons.link_off_rounded),
@@ -129,6 +135,11 @@ class SettingsPage extends StatelessWidget {
           ),
         ],
       };
+
+  bool get _hasMissing => switch (store.catalog.count.value) {
+    CatalogCounted(:final missing, isRunning: false) => missing.isNotEmpty,
+    _ => false,
+  };
 
   Widget _connect(BuildContext context) {
     final isConnecting = store.catalog.connectState.value is Pending;
