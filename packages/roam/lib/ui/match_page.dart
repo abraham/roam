@@ -12,6 +12,7 @@ import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/message.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 
@@ -107,7 +108,8 @@ class _MatchPageState extends State<MatchPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Book on Hardcover')),
+    extendBodyBehindAppBar: true,
+    appBar: const PageBar(title: Text('Book on Hardcover')),
     body: SafeArea(
       top: false,
       bottom: false,
@@ -116,6 +118,7 @@ class _MatchPageState extends State<MatchPage> {
         builder: (context, state, _) => CustomScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
+            const PageStart(),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 8),
               sliver: SliverList.list(
@@ -325,24 +328,28 @@ class _OwnBooks extends StatelessWidget {
   final ValueChanged<BookView> onChosen;
 
   @override
-  Widget build(BuildContext context) => ListView.builder(
-    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-    itemCount: isbns.length,
-    itemBuilder: (context, index) {
-      // One can have been removed from the library a moment ago.
-      final book = store.library.find(isbns[index]);
-      if (book == null) return const SizedBox.shrink();
-      return ValueListenableBuilder(
-        key: ValueKey(isbns[index]),
-        valueListenable: book,
-        builder: (context, book, _) => _BookButton(
-          cover: Cover(store.covers, book, size: 72),
-          text: BookText(title: book.title, authors: book.authors, status: ''),
-          onTap: () => onChosen(book),
-        ),
-      );
-    },
+  Widget build(BuildContext context) => PageList(
+    SliverList.builder(
+      itemCount: isbns.length,
+      itemBuilder: (context, index) {
+        // One can have been removed from the library a moment ago.
+        final book = store.library.find(isbns[index]);
+        if (book == null) return const SizedBox.shrink();
+        return ValueListenableBuilder(
+          key: ValueKey(isbns[index]),
+          valueListenable: book,
+          builder: (context, book, _) => _BookButton(
+            cover: Cover(store.covers, book, size: 72),
+            text: BookText(
+              title: book.title,
+              authors: book.authors,
+              status: '',
+            ),
+            onTap: () => onChosen(book),
+          ),
+        );
+      },
+    ),
   );
 }
 
@@ -354,7 +361,8 @@ class NotFoundPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Not found on Hardcover')),
+    extendBodyBehindAppBar: true,
+    appBar: const PageBar(title: Text('Not found on Hardcover')),
     body: SafeArea(
       top: false,
       bottom: false,
@@ -365,8 +373,8 @@ class NotFoundPage extends StatelessWidget {
         ]),
         builder: (context, _) =>
             switch (store.catalog.count.value?.missing ?? const []) {
-              [] => const SingleChildScrollView(
-                child: Message(
+              [] => const PageOfOne(
+                Message(
                   Icons.done_all_rounded,
                   'No books left',
                   'Hardcover knows all of them.',
@@ -429,7 +437,7 @@ class _OwnBooksPageState extends State<OwnBooksPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Which one is it?')),
+    appBar: const PageBar(title: Text('Which one is it?')),
     body: SafeArea(
       top: false,
       bottom: false,

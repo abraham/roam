@@ -7,6 +7,7 @@ import 'package:roam/model/remote_data.dart';
 import 'package:roam/ui/book_grid.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/match_page.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/search_page.dart';
 import 'package:roam/ui/stores/app_store.dart';
@@ -55,6 +56,8 @@ class _GroupPageState extends State<GroupPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    extendBodyBehindAppBar: true,
+    appBar: PageBar(title: Text(widget.group.name), isTitleInPage: true),
     body: SafeArea(
       top: false,
       bottom: false,
@@ -74,7 +77,8 @@ class _GroupPageState extends State<GroupPage> {
             listenable: Listenable.merge(books.values),
             builder: (context, _) => CustomScrollView(
               slivers: [
-                SliverAppBar.medium(title: Text(widget.group.name)),
+                const PageStart(),
+                PageTitle(widget.group.name),
                 ...switch (state) {
                   Initial() ||
                   Pending() => const [WholePage(Loading('Loading books'))],

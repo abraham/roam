@@ -465,6 +465,13 @@ time with up to 60 waiting.
   with [PositionBuilder](../packages/roam/lib/ui/position_builder.dart).
 - The library is the home page, and other pages open on top of it. There is no
   navigation bar, which leaves the bottom of the screen for the player.
+- [PageBar](../packages/roam/lib/ui/page_bar.dart) is the bar at the top of every page. It
+  is transparent, and pages set `extendBodyBehindAppBar` to scroll under it. A shade fades
+  in then, in the color of the cover if the page has one. It is as strong as the title
+  needs to be readable over other text.
+- Start every page that scrolls with `PageStart`, or use `PageList`. That pins the space of
+  the bar, so a keyboard or a screen reader never scrolls to something behind it. A large
+  title is a `PageTitle` in the page, and the bar shows it once that is gone.
 - [PlayerBar](../packages/roam/lib/ui/player_bar.dart) floats over the bottom of the pages:
   the cover, which opens the player, the most used controls, and the chapters. There is no
   space for the title, so the cover has it as a tooltip and for screen readers. The bar

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/message.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
@@ -31,7 +32,8 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    extendBodyBehindAppBar: true,
+    appBar: PageBar(
       title: TextField(
         controller: _text,
         autofocus: true,
@@ -71,8 +73,8 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _results(BuildContext context) {
     if (_text.text.trim().isEmpty) {
-      return const SingleChildScrollView(
-        child: Message(
+      return const PageOfOne(
+        Message(
           Icons.search_rounded,
           'Find a book',
           'By its title, author, narrator, or series.',
@@ -81,33 +83,33 @@ class _SearchPageState extends State<SearchPage> {
     }
     final isbns = widget.store.library.search(_text.text);
     if (isbns.isEmpty) {
-      return const SingleChildScrollView(
-        child: Message(
+      return const PageOfOne(
+        Message(
           Icons.search_off_rounded,
           'No books found',
           'This only looks in your library.',
         ),
       );
     }
-    return ListView.builder(
+    return PageList(
       // Starts at the top again for other results.
       key: ValueKey(_text.text),
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-      itemCount: isbns.length + 1,
-      itemBuilder: (context, index) => index == 0
-          ? Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: pageMargin,
-                vertical: 4,
+      SliverList.builder(
+        itemCount: isbns.length + 1,
+        itemBuilder: (context, index) => index == 0
+            ? Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: pageMargin,
+                  vertical: 4,
+                ),
+                child: BookCount(isbns.length),
+              )
+            : BookRow(
+                widget.store,
+                widget.store.library.book(isbns[index - 1]),
+                key: ValueKey(isbns[index - 1]),
               ),
-              child: BookCount(isbns.length),
-            )
-          : BookRow(
-              widget.store,
-              widget.store.library.book(isbns[index - 1]),
-              key: ValueKey(isbns[index - 1]),
-            ),
+      ),
     );
   }
 }
