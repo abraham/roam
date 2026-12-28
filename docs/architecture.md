@@ -310,8 +310,11 @@ time with up to 60 waiting.
   window doesn't flash while the app starts.
 - The logo is a sound wave as a mountain range, with the sun. It is drawn in
   `res/drawable/ic_launcher_foreground.xml`, also for themed icons and the splash screen,
-  in `res/drawable/ic_notification.xml`, and in [logo.svg](logo.svg). Change all three
-  together.
+  in `res/drawable/ic_notification.xml`, in [logo.svg](logo.svg), and in
+  [social.svg](social.svg). Change all of them together.
+- [social.png](social.png) is what links to the repository show, once it is uploaded in
+  the settings on GitHub. It is [social.svg](social.svg) in 1280 by 640 pixels. The text
+  there is Roboto as shapes, so it looks the same without the font.
 - The library is a grid of covers, with the state of each book drawn on it. Text is what
   matters in search, so that has rows. So does the library with large text, since there is
   no space for it below a cover.
