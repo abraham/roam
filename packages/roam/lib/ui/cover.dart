@@ -24,7 +24,7 @@ class Cover extends StatefulWidget {
     BookView book, {
     required this.size,
     this.heroTag,
-    this.isInPlayer = false,
+    this.movesWithPage = false,
     this.overlay,
     super.key,
   }) : url = book.coverUrl,
@@ -40,7 +40,7 @@ class Cover extends StatefulWidget {
     super.key,
   }) : color = null,
        heroTag = null,
-       isInPlayer = false,
+       movesWithPage = false,
        isWhole = true;
 
   final CoverStore store;
@@ -58,9 +58,9 @@ class Cover extends StatefulWidget {
   /// Moves the cover to the one with the same tag on another page.
   final String? heroTag;
 
-  /// Whether it is in the player or its bar. Those change into each other, also while the
-  /// listener swipes back, and it moves exactly as they do.
-  final bool isInPlayer;
+  /// Whether it moves exactly as its page or the player bar does, also while the listener
+  /// swipes back. Others move on their own, once a page opens or closes.
+  final bool movesWithPage;
 
   /// Drawn on top of it, inside of its corners.
   final Widget? overlay;
@@ -110,17 +110,20 @@ class _CoverState extends State<Cover> {
     if (heroTag != null) {
       return HeroMode(
         enabled: !MediaQuery.disableAnimationsOf(context),
-        child: Hero(
-          tag: heroTag,
-          transitionOnUserGestures: widget.isInPlayer,
-          // Moves right away. The default starts slowly, which looks like a delay.
-          curve: widget.isInPlayer ? Curves.linear : Curves.easeOutCubic,
-          // The usual one moves the corners apart, so it wouldn't stay square.
-          createRectTween: widget.isInPlayer
-              ? (from, to) => RectTween(begin: from, end: to)
-              : null,
-          flightShuttleBuilder: _inFlight,
-          child: cover,
+        child: Builder(
+          builder: (context) => Hero(
+            tag: heroTag,
+            // A page above can shrink into it, but its own page doesn't.
+            transitionOnUserGestures:
+                widget.movesWithPage ||
+                ModalRoute.isCurrentOf(context) == false,
+            // Moves right away. The default starts slowly, which looks like a delay.
+            curve: widget.movesWithPage ? Curves.linear : Curves.easeOutCubic,
+            // The usual one moves the corners apart, so it wouldn't stay square.
+            createRectTween: (from, to) => RectTween(begin: from, end: to),
+            flightShuttleBuilder: _inFlight,
+            child: cover,
+          ),
         ),
       );
     }

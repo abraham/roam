@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/book_view.dart';
-import 'package:roam/ui/book_page.dart';
+import 'package:roam/ui/book_route.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/start_builder.dart';

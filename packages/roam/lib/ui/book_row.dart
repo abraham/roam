@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/ui/book_actions.dart';
-import 'package:roam/ui/book_page.dart';
+import 'package:roam/ui/book_route.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
@@ -34,7 +34,12 @@ class BookRow extends StatelessWidget {
         Expanded(
           child: MergeSemantics(
             child: InkWell(
-              onTap: () => openBook(context, store, this.book),
+              onTap: () => openBook(
+                context,
+                store,
+                this.book,
+                heroTag: coverTag(book.isbn),
+              ),
               borderRadius: const BorderRadius.horizontal(
                 right: Radius.circular(20),
               ),

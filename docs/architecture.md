@@ -484,12 +484,15 @@ time with up to 60 waiting.
   where it is while pages change, also while someone swipes back. Its cover is another one
   on top of it, since it moves to the player, and a hero can't be in another. They are
   above the pages then, and ignore taps until the change is over, 0.3 seconds later.
-- The bar grows into the player, in
-  [player_route.dart](../packages/roam/lib/ui/player_route.dart). That is the whole page,
-  cut to a shape between the bar and the screen, under a picture of the bar that fades. The
-  page below stays where it is. The shape starts at `PlayerBar.placeOn`, which has to
-  match where the bar is. The animation itself slows down, and neither the shape nor the
-  cover has a curve, so they stay together, also when someone lets go of a swipe.
+- The bar grows into the player, and the cover of a book into its page, with
+  [GrowingRoute](../packages/roam/lib/ui/growing_route.dart). That is the whole page, scaled
+  and cut to a shape between the start and the screen, under the color of the start, which
+  fades. The page below stays where it is. The animation itself slows down, and neither the
+  shape nor the cover has a curve, so they stay together, also when someone lets go of a
+  swipe. For that, set `movesWithPage` for the cover of such a page.
+- What the page came out of is looked for again when it closes, since the page below can
+  change in the meantime. If it is gone, the page fades. The bar isn't looked for:
+  `PlayerBar.placeOn` has to match where it is.
 - Flutter remembers the size of a hero from when its page was covered. Playback can start
   after that, so the bar only relies on the size of the one that is shown.
 - Open pages with `openPage` from
@@ -533,7 +536,8 @@ time with up to 60 waiting.
 - A long press on a cover has the main button and the menu of its page. Screen readers
   get the main one as an action, and a label with everything that the cover shows.
 - A page can have the same book twice, such as in the grid and in the books in progress.
-  Then each cover needs its own `heroTag`, also for the page that it opens.
+  Then each cover needs its own `heroTag`, also for the page that it opens, or that would
+  shrink into the wrong one.
 - Android makes large text less larger than small text. Use `textScaleOf` to decide about
   the layout, and never `scale` with the size of something else.
 - Controls are Material 3 Expressive wherever Flutter has it. Set that in the theme, not

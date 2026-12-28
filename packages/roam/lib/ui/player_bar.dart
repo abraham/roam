@@ -154,7 +154,7 @@ class PlayerBar extends StatelessWidget {
                 book,
                 size: _coverSize,
                 heroTag: coverTag,
-                isInPlayer: true,
+                movesWithPage: true,
               ),
             // On top, since the cover would hide it.
             Positioned.fill(

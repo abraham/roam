@@ -28,6 +28,7 @@ import 'package:roam/model/settings.dart';
 import 'package:roam/model/store_link.dart';
 import 'package:roam/playback/player.dart';
 import 'package:roam/ui/app.dart';
+import 'package:roam/ui/book_page.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/book_tile.dart';
 import 'package:roam/ui/chapters_sheet.dart';
@@ -282,6 +283,26 @@ void main() {
     await tester.tapAt(tester.getTopLeft(book) + const Offset(40, 40));
     await tester.pumpAndSettle();
   }
+
+  /// What Android sends while the listener swipes back.
+  Future<void> swipeBack(
+    WidgetTester tester,
+    String event, [
+    double? progress,
+  ]) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    'flutter/backgesture',
+    const StandardMethodCodec().encodeMethodCall(
+      MethodCall(event, switch (progress) {
+        null => null,
+        _ => {
+          'touchOffset': [progress * 300, 300.0],
+          'progress': progress,
+          'swipeEdge': 0,
+        },
+      }),
+    ),
+    (_) {},
+  );
 
   /// What the menu on the page of a book offers.
   Future<void> chooseOnPage(WidgetTester tester, String action) async {
@@ -2053,6 +2074,218 @@ void main() {
   });
 
   group('the page of a book', () {
+    BookView one(String isbn, {String authors = 'An Author'}) => BookView(
+      isbn: isbn,
+      title: 'Title $isbn',
+      authors: authors,
+      authorNames: [authors],
+      download: const Downloaded(),
+    );
+    Rect coverOn(WidgetTester tester, String title) => tester.getRect(
+      find.descendant(of: tile(title), matching: find.byType(Cover)),
+    );
+    Rect page(WidgetTester tester) => tester.getRect(find.byType(BookPage));
+
+    /// Where the cover that moves is, by its icon.
+    Offset movingCover(WidgetTester tester) =>
+        tester.getCenter(find.byIcon(Icons.menu_book_rounded).last);
+
+    /// The page always goes on in the same direction, and ends around the cover.
+    Future<void> checkClosing(WidgetTester tester, Rect cover) async {
+      await tester.pump();
+      var last = page(tester);
+      for (var i = 0; i < 14; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        final now = page(tester);
+        expect(now.width, lessThan(last.width));
+        last = now;
+      }
+      expect(last.width, closeTo(cover.width, 3));
+      expect(last.top, closeTo(cover.top, 3));
+      expect(last.center.dx, closeTo(cover.center.dx, 3));
+      expect((movingCover(tester) - cover.center).distance, lessThan(3));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookPage), findsNothing);
+    }
+
+    testWidgets('grows out of the cover, and shrinks back into it', (
+      tester,
+    ) async {
+      showBooks([for (var i = 1; i <= 6; i++) one('$i')]);
+      await pumpApp(tester);
+      final cover = coverOn(tester, 'Title 5');
+      await tester.tap(tile('Title 5'));
+      await tester.pump();
+      await tester.pump();
+      expect(page(tester).topCenter, cover.topCenter);
+      expect(page(tester).width, cover.width);
+      expect((movingCover(tester) - cover.center).distance, lessThan(0.1));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(coverOn(tester, 'Title 1').left, 16);
+      final Size(:width, :height) = tester.getSize(
+        find
+            .ancestor(
+              of: find.byIcon(Icons.menu_book_rounded).last,
+              matching: find.byType(ClipRRect),
+            )
+            .first,
+      );
+      expect(width, closeTo(height, 0.1));
+      await tester.pumpAndSettle();
+      expect(page(tester), Offset.zero & const Size(412, 915));
+
+      await tester.pageBack();
+      await checkClosing(tester, cover);
+    });
+
+    testWidgets('shrinks into the cover where it is by then', (tester) async {
+      showBooks([for (var i = 1; i <= 6; i++) one('$i')]);
+      await pumpApp(tester);
+      final first = coverOn(tester, 'Title 1');
+      for (final swipes in [false, true]) {
+        final isbn = swipes ? '4' : '5';
+        await tester.tap(tile('Title $isbn'));
+        await tester.pumpAndSettle();
+        store.handle(
+          LibraryChanged(
+            viewId(),
+            isbns: [
+              isbn,
+              for (var i = 1; i <= 6; i++)
+                if ('$i' != isbn) '$i',
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (swipes) {
+          await swipeBack(tester, 'startBackGesture', 0);
+          await tester.pump();
+          await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+          await tester.pump();
+          await tester.pump();
+          expect(page(tester).width, inExclusiveRange(200, 400));
+          await swipeBack(tester, 'commitBackGesture');
+        } else {
+          await tester.pageBack();
+        }
+        await checkClosing(tester, first);
+      }
+    });
+
+    for (final swipes in [false, true]) {
+      Future<void> close(WidgetTester tester) async {
+        if (swipes) {
+          await swipeBack(tester, 'startBackGesture', 0);
+          await tester.pump();
+          await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+          await tester.pump();
+          await swipeBack(tester, 'commitBackGesture');
+        } else {
+          await tester.pageBack();
+        }
+      }
+
+      testWidgets('fades if its cover is gone, '
+          '${swipes ? 'after a swipe' : 'with the button'}', (tester) async {
+        showBooks([one('1'), one('2')]);
+        await pumpApp(tester);
+        await tester.tap(tile('Title 2'));
+        await tester.pumpAndSettle();
+        store.handle(LibraryChanged(viewId(), isbns: const ['1']));
+        await tester.pumpAndSettle();
+        await close(tester);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(page(tester).width, inExclusiveRange(412 * 0.89, 412));
+        expect(page(tester).center.dx, closeTo(206, 0.1));
+        await tester.pumpAndSettle();
+        expect(find.byType(BookPage), findsNothing);
+      });
+
+      testWidgets('shrinks into a cover that is only just back, '
+          '${swipes ? 'after a swipe' : 'with the button'}', (tester) async {
+        showBooks([book(const Downloaded(), progress: started)], '1');
+        await pumpApp(tester);
+        await tester.tap(find.text('A Book').first);
+        await tester.pumpAndSettle();
+        // The card to continue isn't there while something plays.
+        player.tell(playback(isPlaying: false));
+        await tester.pumpAndSettle();
+        player.tell(null);
+        await tester.pumpAndSettle();
+        await close(tester);
+        await tester.pumpAndSettle();
+        expect(find.byType(BookPage), findsNothing);
+        await tester.tap(find.text('Continue'));
+        expect((sent.last as PlayBook).isbn, '1');
+      });
+    }
+
+    testWidgets('stays where it is while another page closes over it', (
+      tester,
+    ) async {
+      showBooks([one('1'), one('2')]);
+      await pumpApp(tester);
+      await tester.tap(tile('Title 1'));
+      await tester.pumpAndSettle();
+      Future<void> openAuthor() async {
+        await tester.tap(find.text('An Author'));
+        await tester.pump();
+        const author = GroupId.author('An Author');
+        store.handle(
+          const GroupOpened(
+            author,
+            GroupView([
+              GroupSection([GroupEntry('1'), GroupEntry('2')]),
+            ]),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(GroupPage), findsOne);
+      }
+
+      await openAuthor();
+      await swipeBack(tester, 'startBackGesture', 0);
+      await tester.pump();
+      await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+      await tester.pump();
+      await tester.pump();
+      expect(page(tester), Offset.zero & const Size(412, 915));
+      // The author's page has the same cover, which doesn't leave that yet.
+      expect(
+        find.descendant(
+          of: find.byType(BookPage),
+          matching: find.byIcon(Icons.menu_book_rounded),
+        ),
+        findsOne,
+      );
+      await swipeBack(tester, 'commitBackGesture');
+      await tester.pumpAndSettle();
+      expect(find.byType(GroupPage), findsNothing);
+
+      // The same book can be opened from there, on top of its own page.
+      await openAuthor();
+      final cover = coverOn(tester, 'Title 1');
+      await tester.tap(tile('Title 1'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+      expect(
+        tester.getRect(find.byType(BookPage).last).top,
+        closeTo(cover.top, 3),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GroupPage), findsOne);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(page(tester), Offset.zero & const Size(412, 915));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(BookPage), findsNothing);
+    });
+
     testWidgets('is there before its details', (tester) async {
       showBooks();
       await pumpApp(tester);
@@ -2736,26 +2969,6 @@ void main() {
 
     /// The icon of the topmost one, which can be on its way to another page.
     Finder drawnCover() => find.byIcon(Icons.menu_book_rounded).last;
-
-    /// What Android sends while the listener swipes back.
-    Future<void> swipeBack(
-      WidgetTester tester,
-      String event, [
-      double? progress,
-    ]) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-      'flutter/backgesture',
-      const StandardMethodCodec().encodeMethodCall(
-        MethodCall(event, switch (progress) {
-          null => null,
-          _ => {
-            'touchOffset': [progress * 300, 300.0],
-            'progress': progress,
-            'swipeEdge': 0,
-          },
-        }),
-      ),
-      (_) {},
-    );
 
     for (final reducesMotion in [false, true]) {
       testWidgets('has a whole bar on a page that was covered when it started, '

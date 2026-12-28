@@ -74,7 +74,7 @@ class PlayerPage extends StatelessWidget {
                                 book,
                                 size: _coverSize(context),
                                 heroTag: PlayerBar.coverTag,
-                                isInPlayer: true,
+                                movesWithPage: true,
                               ),
                             ),
                           const SizedBox(height: 32),
