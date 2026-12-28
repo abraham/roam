@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/messages.dart';
-import 'package:roam/ui/chapters_page.dart';
+import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/stores/app_store.dart';
 
 enum _Choice { start, chapter }

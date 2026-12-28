@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show AppBar, ChoiceChip, FilterChip, ListTile, ListView, TextField;
+    show ChoiceChip, FilterChip, ListTile, ListView, TextField;
 import 'package:roam/jobs/download_jobs.dart';
 import 'package:roam/jobs/refresh_jobs.dart';
 import 'package:roam/model/account_state.dart';
@@ -25,7 +25,7 @@ import 'package:roam/playback/player.dart';
 import 'package:roam/ui/app.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/book_tile.dart';
-import 'package:roam/ui/chapters_page.dart';
+import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/continue_card.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/downloads_page.dart';
@@ -2171,11 +2171,40 @@ void main() {
         Rect row(int number) =>
             tester.getRect(find.widgetWithText(ListTile, 'Track $number'));
         if (first != null) {
-          expect(row(first).top, tester.getRect(find.byType(AppBar)).bottom);
+          expect(row(first).top, tester.getRect(find.byType(ChapterList)).top);
         }
         if (last != null) expect(row(last).bottom, 915);
-        await tester.pageBack();
+        await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('has the chapters next to the page, until they are closed', (
+      tester,
+    ) async {
+      showBooks();
+      await pumpApp(tester);
+      final list = find.byType(ChapterList);
+      final close = <String, Future<void> Function()>{
+        'button': () => tester.tap(find.byTooltip('Close')),
+        'swipe': () => tester.fling(list, const Offset(200, 0), 1000),
+        'tap next to it': () => tester.tapAt(const Offset(20, 400)),
+        'back': () => tester.binding.handlePopRoute(),
+      };
+      for (final MapEntry(key: how, value: close) in close.entries) {
+        openChapters(
+          tester.element(find.byType(LibraryPage)),
+          chapters,
+          current: null,
+          onChosen: (_) => fail('Nothing was chosen'),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getTopRight(list).dx, 412);
+        expect(tester.getTopLeft(list).dx, greaterThanOrEqualTo(48));
+        await close();
+        await tester.pumpAndSettle();
+        expect(list, findsNothing, reason: how);
+        expect(find.byType(LibraryPage).hitTestable(), findsOne, reason: how);
       }
     });
 
