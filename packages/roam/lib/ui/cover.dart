@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,7 @@ class Cover extends StatefulWidget {
     BookView book, {
     required this.size,
     this.heroTag,
+    this.followsBackGesture = false,
     this.overlay,
     super.key,
   }) : url = book.coverUrl,
@@ -38,6 +40,7 @@ class Cover extends StatefulWidget {
     super.key,
   }) : color = null,
        heroTag = null,
+       followsBackGesture = false,
        isWhole = true;
 
   final CoverStore store;
@@ -54,6 +57,9 @@ class Cover extends StatefulWidget {
 
   /// Moves the cover to the one with the same tag on another page.
   final String? heroTag;
+
+  /// Whether it already moves while the listener swipes back, and not only after that.
+  final bool followsBackGesture;
 
   /// Drawn on top of it, inside of its corners.
   final Widget? overlay;
@@ -105,11 +111,9 @@ class _CoverState extends State<Cover> {
         enabled: !MediaQuery.disableAnimationsOf(context),
         child: Hero(
           tag: heroTag,
+          transitionOnUserGestures: widget.followsBackGesture,
           // Moves right away. The default starts slowly, which looks like a delay.
           curve: Curves.easeOutCubic,
-          // The page that closes is a picture with the cover still on it. Leaving that
-          // as fast would show both.
-          reverseCurve: const FlippedCurve(Curves.fastOutSlowIn),
           flightShuttleBuilder: _inFlight,
           child: cover,
         ),
@@ -126,19 +130,34 @@ class _CoverState extends State<Cover> {
     HeroFlightDirection direction,
     BuildContext from,
     BuildContext to,
-  ) => ClipRRect(
-    // The corners of the one below would stick out.
-    borderRadius: BorderRadius.circular(
-      coverRadius(to.findAncestorWidgetOfExactType<Cover>()!.size),
-    ),
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        (from.widget as Hero).child,
-        _AboveOther(child: (to.widget as Hero).child),
-      ],
-    ),
-  );
+  ) {
+    final before = from.findAncestorWidgetOfExactType<Cover>()!.size;
+    final after = to.findAncestorWidgetOfExactType<Cover>()!.size;
+    return LayoutBuilder(
+      builder: (context, constraints) => ClipRRect(
+        // They change with the size. Those of each cover alone would stay the same.
+        borderRadius: BorderRadius.circular(
+          lerpDouble(
+            coverRadius(before),
+            coverRadius(after),
+            before == after
+                ? 1
+                : ((constraints.maxWidth - before) / (after - before)).clamp(
+                    0,
+                    1,
+                  ),
+          )!,
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            (from.widget as Hero).child,
+            _AboveOther(child: (to.widget as Hero).child),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _image(BuildContext context) {
     final placeholder = _Placeholder(widget.color);

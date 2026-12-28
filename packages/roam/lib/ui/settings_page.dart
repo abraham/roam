@@ -11,12 +11,13 @@ import 'package:roam/ui/confirm.dart';
 import 'package:roam/ui/downloads_page.dart';
 import 'package:roam/ui/match_page.dart';
 import 'package:roam/ui/page_bar.dart';
+import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/speed_sheet.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/time.dart';
 
-void openSettings(BuildContext context, AppStore store) => Navigator.of(context)
-    .push(MaterialPageRoute<void>(builder: (context) => SettingsPage(store)));
+void openSettings(BuildContext context, AppStore store) =>
+    openPage(context, (context) => SettingsPage(store));
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage(this.store, {super.key});

@@ -5,6 +5,7 @@ import 'package:roam/ui/confirm.dart';
 import 'package:roam/ui/failures.dart';
 import 'package:roam/ui/library_page.dart';
 import 'package:roam/ui/lost_position.dart';
+import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 
@@ -69,6 +70,9 @@ class _RoamAppState extends State<RoamApp> {
     theme: roamTheme,
     navigatorObservers: widget.observers,
     builder: (context, child) => Failures(widget.store, child: child!),
-    home: LibraryPage(widget.store),
+    onGenerateRoute: (settings) => AppPageRoute<void>(
+      settings: settings,
+      builder: (context) => LibraryPage(widget.store),
+    ),
   );
 }

@@ -20,10 +20,14 @@ class PlayerBar extends StatelessWidget {
   const PlayerBar(this.store, {super.key});
 
   static const coverTag = 'player';
+  static const _barTag = 'player bar';
 
   /// Wider, the buttons would be far apart.
   static const _maxWidth = 480.0;
   static const _radius = BorderRadius.all(Radius.circular(28));
+  static const _coverSize = 48.0;
+  static const _padding = 8.0;
+  static const _below = 8.0;
 
   final AppStore store;
 
@@ -34,42 +38,77 @@ class PlayerBar extends StatelessWidget {
       heightFactor: 1,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SaveProblem(store, builder: (context, text) => _Problem(text)),
-            ValueListenableBuilder(
-              valueListenable: store.playback.state,
-              builder: (context, state, _) => state == null
-                  ? const SizedBox.shrink()
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (state.hasFailed) const _Problem(PlaybackFailed()),
-                        _floating(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHigh,
-                          edge: Theme.of(context).colorScheme.outlineVariant,
-                          child: _player(context, state),
-                        ),
-                      ],
+        child: HeroMode(
+          // As for the cover. Only one of them would leave the page otherwise.
+          enabled: !MediaQuery.disableAnimationsOf(context),
+          child: Stack(
+            children: [
+              // Every page has a bar of its own. This shows only one of them while pages
+              // change, above both, so it seems to stay where it is.
+              Hero(
+                tag: _barTag,
+                transitionOnUserGestures: true,
+                // The page below can still have it at the size from when it was covered,
+                // such as empty if nothing was playing then.
+                createRectTween: (shown, _) =>
+                    RectTween(begin: shown, end: shown),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SaveProblem(
+                      store,
+                      builder: (context, text) => _Problem(text),
                     ),
-            ),
-          ],
+                    ValueListenableBuilder(
+                      valueListenable: store.playback.state,
+                      builder: (context, state, _) => state == null
+                          ? const SizedBox.shrink()
+                          : _bar(context, state),
+                    ),
+                  ],
+                ),
+              ),
+              // On its own, since it moves to the player, and a hero can't be in another.
+              PositionedDirectional(
+                start: pageMargin + _padding,
+                bottom: _below + _padding,
+                child: ValueListenableBuilder(
+                  valueListenable: store.playback.state,
+                  builder: (context, state, _) => state == null
+                      ? const SizedBox.shrink()
+                      : _cover(context, state),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ),
   );
+
+  Widget _bar(BuildContext context, PlaybackState state) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (state.hasFailed) const _Problem(PlaybackFailed()),
+        _floating(
+          color: colors.surfaceContainerHigh,
+          edge: colors.outlineVariant,
+          child: _player(context, state),
+        ),
+      ],
+    );
+  }
 
   static Widget _floating({
     required Color color,
     required Color edge,
     required Widget child,
   }) => Padding(
-    padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 8),
+    padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, _below),
     child: Material(
       color: color,
       clipBehavior: Clip.antiAlias,
@@ -98,10 +137,11 @@ class PlayerBar extends StatelessWidget {
         ),
       ),
       Padding(
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.all(_padding),
         child: Row(
           children: [
-            _cover(context, state),
+            // For the cover.
+            const SizedBox.square(dimension: _coverSize),
             Expanded(
               child: ValueListenableBuilder(
                 valueListenable: store.settings,
@@ -148,16 +188,22 @@ class PlayerBar extends StatelessWidget {
         child: Stack(
           children: [
             if (book == null)
-              Cover.other(store.covers, null, size: 48)
+              Cover.other(store.covers, null, size: _coverSize)
             else
-              Cover(store.covers, book, size: 48, heroTag: coverTag),
+              Cover(
+                store.covers,
+                book,
+                size: _coverSize,
+                heroTag: coverTag,
+                followsBackGesture: true,
+              ),
             // On top, since the cover would hide it.
             Positioned.fill(
               child: Material(
                 type: MaterialType.transparency,
                 child: InkWell(
                   onTap: open,
-                  borderRadius: BorderRadius.circular(coverRadius(48)),
+                  borderRadius: BorderRadius.circular(coverRadius(_coverSize)),
                 ),
               ),
             ),

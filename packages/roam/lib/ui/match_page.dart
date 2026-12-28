@@ -13,6 +13,7 @@ import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/message.dart';
 import 'package:roam/ui/page_bar.dart';
+import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 
@@ -37,21 +38,17 @@ void _sayIfClosed(BuildContext context, Future<bool> isOpen) {
 /// Lets the listener say which book of Hardcover one of theirs is.
 void openMatch(BuildContext context, AppStore store, String isbn) {
   final book = store.library.find(isbn);
-  if (book != null) _push(context, MatchPage(store, book.value));
+  if (book == null) return;
+  openPage(context, (context) => MatchPage(store, book.value));
 }
 
 /// Shows the books that Hardcover doesn't seem to have.
 void openNotFound(BuildContext context, AppStore store) =>
-    _push(context, NotFoundPage(store));
+    openPage(context, (context) => NotFoundPage(store));
 
 /// Lets the listener say which of their books [missing] is.
 void openOwnBooks(BuildContext context, AppStore store, MissingBook missing) =>
-    _push(context, OwnBooksPage(store, missing));
-
-void _push(BuildContext context, Widget page) => unawaited(
-  Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (context) => page)),
-);
+    openPage(context, (context) => OwnBooksPage(store, missing));
 
 /// Closes the page. The one below shows the change by itself.
 void _close(BuildContext context, String text) {

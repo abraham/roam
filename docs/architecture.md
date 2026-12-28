@@ -480,6 +480,16 @@ time with up to 60 waiting.
   the padding at the bottom is as high as the bar. End every page with that, or something
   can't be reached. The bar never hides while scrolling, and isn't see-through, which would
   cost time in every frame.
+- Every page has a bar of its own, and the player none. The bar is a hero, so it stays
+  where it is while pages change, also while someone swipes back. Its cover is another one
+  on top of it, since it moves to the player, and a hero can't be in another. They are
+  above the pages then, and ignore taps until the change is over, 0.3 seconds later.
+- Flutter remembers the size of a hero from when its page was covered. Playback can start
+  after that, so the bar only relies on the size of the one that is shown.
+- Open pages with `openPage` from
+  [page_route.dart](../packages/roam/lib/ui/page_route.dart). Flutter moves pictures of
+  the pages, and the usual route takes them while the heroes are still on the page. The bar
+  would be there twice, and one of them would move away.
 - While a book plays, only what depends on the position is built every second.
 - The design is in [theme.dart](../packages/roam/lib/ui/theme.dart). It is always
   dark and nearly neutral, so covers have the strongest colors. There is one accent

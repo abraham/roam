@@ -15,6 +15,7 @@ import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/group_chip.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/page_bar.dart';
+import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/start_builder.dart';
 import 'package:roam/ui/stores/app_store.dart';
@@ -31,11 +32,7 @@ void openBook(
   AppStore store,
   ValueListenable<BookView> book, {
   String? heroTag,
-}) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (context) => BookPage(store, book, heroTag: heroTag),
-  ),
-);
+}) => openPage(context, (context) => BookPage(store, book, heroTag: heroTag));
 
 /// Everything about a book, by what it is for: which book it is, listening to it, what it
 /// is about, and what it has in common with others. The first two are there before the

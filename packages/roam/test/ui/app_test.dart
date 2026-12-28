@@ -2695,6 +2695,175 @@ void main() {
       },
     );
 
+    testWidgets('has a bar that stays where it is while pages change', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      Rect bar() => tester.getRect(find.byTooltip('Resume'));
+      final before = bar();
+
+      /// One bar on the screen, at every moment.
+      Future<void> checkWhilePagesChange() async {
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          expect(find.byTooltip('Resume'), findsOne);
+          expect(bar(), before);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tapAt(
+        tester.getTopLeft(tile('A Book')) + const Offset(40, 40),
+      );
+      await checkWhilePagesChange();
+      expect(find.byTooltip('More for this book'), findsOne);
+      await tester.pageBack();
+      await checkWhilePagesChange();
+
+      // The cover still moves to the player.
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final moving = tester.getSize(find.byType(Cover).last);
+      expect(moving.width, greaterThan(48));
+      await tester.pumpAndSettle();
+    });
+
+    /// The icon of the topmost one, which can be on its way to another page.
+    Finder drawnCover() => find.byIcon(Icons.menu_book_rounded).last;
+
+    /// What Android sends while the listener swipes back.
+    Future<void> swipeBack(
+      WidgetTester tester,
+      String event, [
+      double? progress,
+    ]) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/backgesture',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall(event, switch (progress) {
+          null => null,
+          _ => {
+            'touchOffset': [progress * 300, 300.0],
+            'progress': progress,
+            'swipeEdge': 0,
+          },
+        }),
+      ),
+      (_) {},
+    );
+
+    for (final reducesMotion in [false, true]) {
+      testWidgets('has a whole bar on a page that was covered when it started, '
+          '${reducesMotion ? 'without' : 'with'} animations', (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reducesMotion);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        showBooks([book(const Downloaded())]);
+        await pumpApp(tester);
+        Rect button() => tester.getRect(find.byTooltip('Resume').last);
+
+        /// The cover is in the bar, not left behind.
+        void checkCover() => expect(
+          button().center.dy - tester.getCenter(drawnCover()).dy,
+          closeTo(0, 1),
+        );
+
+        for (final swipes in [false, true]) {
+          await openPage(tester);
+          player.tell(playback(isPlaying: false));
+          await tester.pumpAndSettle();
+          final before = button();
+          if (swipes) {
+            await swipeBack(tester, 'startBackGesture', 0);
+            await tester.pump();
+            await swipeBack(tester, 'updateBackGestureProgress', 0.4);
+            await tester.pump();
+            await tester.pump();
+            if (!reducesMotion) expect(button(), before);
+            checkCover();
+            await swipeBack(tester, 'commitBackGesture');
+          } else {
+            await tester.pageBack();
+          }
+          for (var i = 0; i < 20; i++) {
+            await tester.pump(const Duration(milliseconds: 20));
+            if (!reducesMotion) expect(button(), before);
+            checkCover();
+          }
+          await tester.pumpAndSettle();
+          expect(find.byTooltip('More for this book'), findsNothing);
+          expect(button(), before);
+          player.tell(null);
+          await tester.pumpAndSettle();
+        }
+      });
+    }
+
+    testWidgets('moves its cover back while the listener swipes', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      double place() => tester.getCenter(drawnCover()).dy;
+      final before = place();
+
+      await swipeBack(tester, 'startBackGesture', 0);
+      await tester.pump();
+      await swipeBack(tester, 'updateBackGestureProgress', 0.4);
+      await tester.pump();
+      await tester.pump();
+      expect(place(), greaterThan(before + 20));
+      await swipeBack(tester, 'cancelBackGesture');
+      await tester.pumpAndSettle();
+      expect(place(), before);
+    });
+
+    testWidgets('has only one bar while a page closes', (tester) async {
+      showBooks([book(const Downloaded())]);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(412, 915);
+      addTearDown(tester.view.reset);
+      const all = ValueKey('all');
+      await tester.pumpWidget(RepaintBoundary(key: all, child: RoamApp(store)));
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byTooltip('Resume'));
+      await openPage(tester);
+
+      /// Next to the bar, where one that moves away with its page would be.
+      Future<int> brightness() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(all),
+        );
+        return (await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final bytes = (await image.toByteData())!;
+          final at = (bar.center.dy.round() * image.width + 406) * 4;
+          image.dispose();
+          return bytes.getUint8(at) + bytes.getUint8(at + 1);
+        }))!;
+      }
+
+      final before = await brightness();
+      await tester.pageBack();
+      await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(await brightness(), closeTo(before, 3), reason: 'frame $i');
+      }
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('covers no book at the end of a page', (tester) async {
       showBooks([
         for (var i = 1; i <= 40; i++)
