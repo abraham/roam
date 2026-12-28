@@ -318,13 +318,16 @@ time with up to 60 waiting.
 - The library is a grid of covers, with the state of each book drawn on it. Text is what
   matters in search, so that has rows. So does the library with large text, since there is
   no space for it below a cover.
+- The page of a book is in the order of what it is for: which book it is, listening to it,
+  what it is about, and what it has in common with others. What is done once per book, such
+  as archiving it, is in the menu at the top.
 - What a book has in common with others is a chip on its page: authors, series, narrators,
   genres, and the publisher. [GroupPage](../packages/roam/lib/ui/group_page.dart) is
   the library with only those books. It opens on top, so going back leads to the book, and
   has filters of its own. It shares the grid in
   [book_grid.dart](../packages/roam/lib/ui/book_grid.dart) with the library.
-- A long press on a cover has what the page of the book has too. Screen readers get the
-  main one as an action, and a label with everything that the cover shows.
+- A long press on a cover has the main button and the menu of its page. Screen readers
+  get the main one as an action, and a label with everything that the cover shows.
 - A page can have the same book twice, such as in the grid and in the books in progress.
   Then each cover needs its own `heroTag`, also for the page that it opens.
 - Android makes large text less larger than small text. Use `textScaleOf` to decide about

@@ -84,13 +84,15 @@ BoxDecoration coverBackground(int? color) => BoxDecoration(
 
 /// The bar on top of [coverBackground]. Hides what scrolls under it.
 class CoverAppBar extends StatelessWidget {
-  const CoverAppBar(this.color, {super.key});
+  const CoverAppBar(this.color, {this.actions = const [], super.key});
 
   final int? color;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) => SliverAppBar(
     pinned: true,
+    actions: actions,
     scrolledUnderElevation: 0,
     backgroundColor: WidgetStateColor.resolveWith(
       (states) => switch (color) {
