@@ -79,7 +79,7 @@ class _SideSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
+    final color = Theme.of(context).colorScheme.surfaceContainerLow;
     final width = min(
       360 * textScaleOf(context),
       MediaQuery.sizeOf(context).width - _beside,
@@ -94,36 +94,29 @@ class _SideSheet extends StatelessWidget {
         child: SizedBox(
           width: width,
           height: double.infinity,
-          child: Material(
-            color: colors.surfaceContainerLow,
-            clipBehavior: Clip.antiAlias,
+          child: ClipRRect(
             borderRadius: const BorderRadius.horizontal(
               left: Radius.circular(28),
             ),
             child: MediaQuery.removePadding(
               context: context,
               removeLeft: true,
-              child: SafeArea(
-                bottom: false,
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 12, 12, 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Semantics(
-                              header: true,
-                              namesRoute: true,
-                              child: Text(title, style: textTheme.titleLarge),
-                            ),
-                          ),
-                          const CloseButton(),
-                        ],
-                      ),
-                    ),
-                    Expanded(child: Builder(builder: builder)),
-                  ],
+              // Also shows what the page would say, such as that a change isn't saved.
+              child: Scaffold(
+                backgroundColor: color,
+                appBar: AppBar(
+                  title: Text(title),
+                  titleSpacing: 24,
+                  automaticallyImplyLeading: false,
+                  backgroundColor: color,
+                  scrolledUnderElevation: 0,
+                  actions: const [CloseButton()],
+                  actionsPadding: const EdgeInsets.only(right: 8),
+                ),
+                body: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: Builder(builder: builder),
                 ),
               ),
             ),

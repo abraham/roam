@@ -68,6 +68,8 @@ ThemeData _theme(ColorScheme colors) {
         borderSide: BorderSide.none,
       ),
     ),
+    // The usual one is almost the color of a sheet.
+    popupMenuTheme: PopupMenuThemeData(color: colors.surfaceContainerHighest),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );
 }

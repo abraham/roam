@@ -10,12 +10,15 @@ import 'package:roam/ui/ask_for_text.dart';
 import 'package:roam/ui/confirm.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/message.dart';
+import 'package:roam/ui/sheet.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/time.dart';
 
 void openBookmarks(BuildContext context, AppStore store, String isbn) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (context) => BookmarksPage(store, isbn)),
+    openSideSheet(
+      context,
+      title: 'Bookmarks',
+      builder: (context) => BookmarkList(store, isbn),
     );
 
 /// Saves where the player is, and lets the listener write a note about it after
@@ -66,17 +69,17 @@ String _describePlace(BookmarkView bookmark) => switch (bookmark.time) {
 };
 
 /// The places of a book to return to. Closes when one is chosen.
-class BookmarksPage extends StatefulWidget {
-  const BookmarksPage(this.store, this.isbn, {super.key});
+class BookmarkList extends StatefulWidget {
+  const BookmarkList(this.store, this.isbn, {super.key});
 
   final AppStore store;
   final String isbn;
 
   @override
-  State<BookmarksPage> createState() => _BookmarksPageState();
+  State<BookmarkList> createState() => _BookmarkListState();
 }
 
-class _BookmarksPageState extends State<BookmarksPage> {
+class _BookmarkListState extends State<BookmarkList> {
   late final ValueListenable<Loaded<List<BookmarkView>>> _bookmarks;
   late final _book = widget.store.library.find(widget.isbn);
 
@@ -93,38 +96,35 @@ class _BookmarksPageState extends State<BookmarksPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Bookmarks')),
-    body: ListenableBuilder(
-      listenable: Listenable.merge([_bookmarks, _book]),
-      builder: (context, _) => switch (_bookmarks.value) {
-        Initial() || Pending() => const Loading('Loading bookmarks'),
-        Failure() => SingleChildScrollView(
-          child: LoadingFailed(
-            "The bookmarks couldn't be loaded",
-            onRetry: () => widget.store.retry(
-              () => widget.store.bookmarks.books.askAgain(widget.isbn),
-            ),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([_bookmarks, _book]),
+    builder: (context, _) => switch (_bookmarks.value) {
+      Initial() || Pending() => const Loading('Loading bookmarks'),
+      Failure() => SingleChildScrollView(
+        child: LoadingFailed(
+          "The bookmarks couldn't be loaded",
+          onRetry: () => widget.store.retry(
+            () => widget.store.bookmarks.books.askAgain(widget.isbn),
           ),
         ),
-        Success(data: []) => const SingleChildScrollView(
-          child: Message(
-            Icons.bookmark_border_rounded,
-            'No bookmarks',
-            'Save one while the book plays.',
-          ),
+      ),
+      Success(data: []) => const SingleChildScrollView(
+        child: Message(
+          Icons.bookmark_border_rounded,
+          'No bookmarks',
+          'Save one while the book plays.',
         ),
-        Success(data: final bookmarks) => ListView.builder(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom + 16,
-          ),
-          itemCount: bookmarks.length + 1,
-          itemBuilder: (context, index) => index < bookmarks.length
-              ? _row(context, bookmarks[index])
-              : _hint(context),
+      ),
+      Success(data: final bookmarks) => ListView.builder(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.paddingOf(context).bottom + 16,
         ),
-      },
-    ),
+        itemCount: bookmarks.length + 1,
+        itemBuilder: (context, index) => index < bookmarks.length
+            ? _row(context, bookmarks[index])
+            : _hint(context),
+      ),
+    },
   );
 
   bool get _isDownloaded => _book?.value.download is Downloaded;

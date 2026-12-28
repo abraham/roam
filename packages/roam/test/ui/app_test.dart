@@ -1521,6 +1521,22 @@ void main() {
       expect(find.text('No bookmarks'), findsOne);
     });
 
+    testWidgets('say on top of the page that a note is not saved', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await openList(tester);
+      const edit = EditBookmark('a', 'A long note');
+      store.handle(const CommandFailed(edit, 'Full'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining("Your note couldn't be saved.").hitTestable(),
+        findsOne,
+      );
+      await tester.tap(find.text('Retry').hitTestable());
+      expect(sent.last, same(edit));
+    });
+
     testWidgets('need a download to listen', (tester) async {
       showBooks();
       await openList(tester);
