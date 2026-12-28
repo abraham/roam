@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Asks before something that can't be undone. Returns whether to do it.
+/// Asks before something that the listener could regret. Returns whether to do it.
 Future<bool> confirm(
   BuildContext context, {
   required String title,
   required String text,
   required String action,
+  String refusal = 'Cancel',
 }) async {
   final isSure = await showDialog<bool>(
     context: context,
@@ -16,7 +17,7 @@ Future<bool> confirm(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+          child: Text(refusal),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(true),

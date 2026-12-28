@@ -90,6 +90,7 @@ final class _FakePlayer implements Player {
 
 final class _FakeJobs implements DownloadJobs {
   final calls = <String>[];
+  var shouldExplain = false;
   late void Function(Command) tell;
 
   @override
@@ -99,8 +100,15 @@ final class _FakeJobs implements DownloadJobs {
   }
 
   @override
-  void schedule({required bool askForNotifications}) =>
-      calls.add(askForNotifications ? 'ask and schedule' : 'schedule');
+  void schedule() => calls.add('schedule');
+  @override
+  Future<bool> shouldExplainNotifications() async {
+    calls.add('should explain');
+    return shouldExplain;
+  }
+
+  @override
+  void askForNotifications() => calls.add('ask');
   @override
   void showProgress(DownloadJobProgress progress) => calls.add('progress');
   @override
@@ -1400,6 +1408,51 @@ void main() {
     });
   });
 
+  group('notifications', () {
+    const needed = DownloadJobNeeded(isRequested: true);
+    final question = find.text('Show download progress?');
+
+    testWidgets('are explained while the download starts', (tester) async {
+      jobs.shouldExplain = true;
+      showBooks();
+      await pumpApp(tester);
+      for (final (answer, asks) in [('Allow', true), ('Not now', false)]) {
+        jobs.calls.clear();
+        store.handle(needed);
+        await tester.pumpAndSettle();
+        expect(question, findsOne);
+        expect(jobs.calls, ['schedule', 'should explain']);
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+        expect(question, findsNothing);
+        expect(jobs.calls.contains('ask'), asks, reason: answer);
+      }
+
+      // Closing it is a no, and doesn't get in the way of the next time.
+      jobs.calls.clear();
+      store.handle(needed);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(jobs.calls, isNot(contains('ask')));
+      expect(store.explainsNotifications.value, isFalse);
+    });
+
+    testWidgets('are not mentioned again, nor when a download goes on by '
+        'itself', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      store.handle(needed);
+      await tester.pumpAndSettle();
+      expect(question, findsNothing);
+      jobs.shouldExplain = true;
+      store.handle(const DownloadJobNeeded(isRequested: false));
+      await tester.pumpAndSettle();
+      expect(question, findsNothing);
+      expect(jobs.calls, isNot(contains('ask')));
+    });
+  });
+
   testWidgets('downloads a book, and then plays it', (tester) async {
     showBooks();
     await pumpApp(tester);
@@ -1410,7 +1463,7 @@ void main() {
       ..handle(const DownloadJobNeeded(isRequested: true))
       ..handle(BookChanged(book(const DownloadWaiting())));
     await tester.pump();
-    expect(jobs.calls.last, 'ask and schedule');
+    expect(jobs.calls, contains('schedule'));
     store.handle(const DownloadJobNeeded(isRequested: false));
     expect(jobs.calls.last, 'schedule');
     expect(find.bySemanticsLabel(RegExp('Waiting to download')), findsOne);
@@ -2849,6 +2902,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(find.text('Skip back'), 100);
         await tester.tap(find.text('Skip back'));
+      },
+      'why notifications are useful': (tester) async {
+        jobs.shouldExplain = true;
+        showBooks();
+        store.handle(const DownloadJobNeeded(isRequested: true));
       },
       'choosing where to continue': (tester) async {
         showBooks([book(const Downloaded())]);
