@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/ui/ask_for_text.dart';
 import 'package:libroam/ui/position_builder.dart';
@@ -27,7 +28,7 @@ class _Timer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final left = state.timerAt(DateTime.now());
+    final left = state.timerAt(clock.now());
     return Column(
       spacing: 16,
       children: [

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:libroam/model/playback.dart';
 import 'package:libroam/ui/stores/playback_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -74,7 +75,7 @@ class _PositionBuilderState extends State<PositionBuilder>
     final state => widget.builder(
       context,
       state,
-      state.positionAt(DateTime.now()),
+      state.positionAt(clock.now()),
     ),
   };
 }

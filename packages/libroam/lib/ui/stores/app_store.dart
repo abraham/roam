@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:libroam/jobs/download_jobs.dart';
 import 'package:libroam/jobs/refresh_jobs.dart';
@@ -206,7 +207,7 @@ final class AppStore {
   void play(String isbn) {
     final state = _loaded(isbn);
     if (state != null) {
-      final pause = DateTime.now().difference(state.time);
+      final pause = clock.now().difference(state.time);
       if (pause < _shortPause || library.state.value is Failure) {
         playback.cancelStart();
         return player.resume();
@@ -249,7 +250,7 @@ final class AppStore {
   }
 
   void _moveTo(PlaybackState state, Duration position) {
-    if ((state.positionAt(DateTime.now()) - position).abs() > _almostSame) {
+    if ((state.positionAt(clock.now()) - position).abs() > _almostSame) {
       player.seekTo(position);
     }
   }
@@ -274,7 +275,7 @@ final class AppStore {
 
   ({int? index, Duration position}) _chapter() {
     final position =
-        playback.state.value?.positionAt(DateTime.now()) ?? Duration.zero;
+        playback.state.value?.positionAt(clock.now()) ?? Duration.zero;
     return (index: chapterAt(playback.chapters, position), position: position);
   }
 
@@ -303,7 +304,7 @@ final class AppStore {
   Future<BookmarkView?> addBookmark() {
     final state = playback.state.value;
     if (state == null || library.state.value is Failure) return Future.value();
-    return bookmarks.add(state.isbn, state.positionAt(DateTime.now()));
+    return bookmarks.add(state.isbn, state.positionAt(clock.now()));
   }
 
   void skipBack() => _skip(-_settings.value.skipBack);
@@ -312,7 +313,7 @@ final class AppStore {
   void _skip(Duration by) {
     final state = playback.state.value;
     if (state == null) return;
-    final position = state.positionAt(DateTime.now()) + by;
+    final position = state.positionAt(clock.now()) + by;
     player.seekTo(position.isNegative ? Duration.zero : position);
   }
 

@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:libroam/engine/accounts/accounts.dart';
@@ -191,7 +192,7 @@ final class Library {
     }
     try {
       if (problem != null) {
-        _database.writeFailedRefresh(problem, DateTime.now());
+        _database.writeFailedRefresh(problem, clock.now());
       }
       updatedAt = _database.readRefresh().updatedAt;
     } catch (error, stack) {
@@ -210,7 +211,7 @@ final class Library {
     final (:updatedAt, :failedAt, problem: _) = _database.readRefresh();
     if (failedAt != null || updatedAt == null) return true;
     // Also if the clock was changed.
-    return DateTime.now().difference(updatedAt).abs() > _fresh;
+    return clock.now().difference(updatedAt).abs() > _fresh;
   }
 
   Future<LoadProblem?> _refresh() async {
@@ -219,7 +220,7 @@ final class Library {
       final books = await client.library(cancelToken: cancelToken);
       // The listener can have signed out in the meantime.
       if (!_accounts.isCurrent(client)) throw const LibroFmCancelledException();
-      _database.writeLibrary(books, DateTime.now());
+      _database.writeLibrary(books, clock.now());
       _sync.reconcile({for (final Book(:isbn, :state) in books) isbn: ?state});
       _bookmarks.import({
         for (final Book(:isbn, :state) in books) isbn: ?state?.bookmarks,

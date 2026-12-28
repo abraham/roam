@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:libroam/engine/database/database.dart';
 import 'package:libroam/engine/report.dart';
 import 'package:libroam/engine/track_timeline.dart';
@@ -64,7 +65,7 @@ final class Bookmarks {
     final tracks = _database.readTracks(isbn);
     final position = TrackTimeline([for (final track in tracks) track.duration])
         .toTrack(time);
-    final now = DateTime.now();
+    final now = clock.now();
     _database.writeBookmarks([
       StoredBookmark(
         id: id,

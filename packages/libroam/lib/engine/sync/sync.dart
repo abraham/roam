@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:libroam/engine/accounts/accounts.dart';
 import 'package:libroam/engine/database/database.dart';
@@ -66,7 +67,7 @@ final class PositionSync {
   void reconcile(Map<String, BookState> states, {bool evenIfPlaying = false}) {
     _saveUnsaved();
     final replaced = <String, StoredProgress>{};
-    final now = DateTime.now();
+    final now = clock.now();
     for (final MapEntry(key: isbn, value: state) in states.entries) {
       if (isbn == playing && !evenIfPlaying) continue;
       _checked[isbn] = now;
@@ -225,7 +226,7 @@ final class PositionSync {
   /// soon, since what is here is good enough without a network.
   Future<void> check(String isbn) async {
     if (!_accounts.isSignedIn || isFresh(isbn)) return;
-    _checked[isbn] = DateTime.now();
+    _checked[isbn] = clock.now();
     final cancelToken = CancelToken();
     final timer = Timer(_patience, cancelToken.cancel);
     try {
@@ -272,20 +273,20 @@ final class PositionSync {
   }
 
   /// The listener chose a place, which counts more than where they were.
-  void trust(String isbn) => _checked[isbn] = DateTime.now();
+  void trust(String isbn) => _checked[isbn] = clock.now();
 
   /// Whether Libro.fm was asked about a book a moment ago.
   bool isFresh(String isbn) {
     final checked = _checked[isbn];
-    return checked != null && DateTime.now().difference(checked).abs() < _fresh;
+    return checked != null && clock.now().difference(checked).abs() < _fresh;
   }
 
   /// Tells Libro.fm about a change soon, or in a while if the book still plays.
   void pushSoon() {
     if (playing != null) {
-      final pushedAt = _pushedAt ??= DateTime.now();
-      if (DateTime.now().difference(pushedAt).abs() < _whilePlaying) return;
-      _pushedAt = DateTime.now();
+      final pushedAt = _pushedAt ??= clock.now();
+      if (clock.now().difference(pushedAt).abs() < _whilePlaying) return;
+      _pushedAt = clock.now();
       return unawaited(_pushOrRetry());
     }
     _timer?.cancel();
@@ -361,12 +362,12 @@ final class PositionSync {
         ),
     ]);
     _stopIfSignedOut(client);
-    _pushedAt = DateTime.now();
+    _pushedAt = clock.now();
     for (final change in changes) {
       final (isbn, changedAt) = (change.isbn, change.changedAt);
       final isAccepted = accepted.contains(isbn);
       if (isAccepted) {
-        _checked[isbn] = DateTime.now();
+        _checked[isbn] = clock.now();
       } else {
         // Libro.fm has something newer, or doesn't have the book anymore.
         await _ask(client, isbn);

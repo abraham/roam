@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:libroam/model/playback.dart';
 
@@ -130,7 +131,7 @@ final class AndroidPlayer implements Player {
         final int duration => Duration(milliseconds: duration),
         _ => null,
       },
-      time: DateTime.now(),
+      time: clock.now(),
       speed: ((state['speed']! as double) * 100).round(),
       timer: state['hasTimer']! as bool
           ? SleepTimer(switch (state['timerLeftMs']) {

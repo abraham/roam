@@ -352,6 +352,12 @@ time with up to 60 waiting.
 - The entry file of an engine domain has the name of its folder, such as
   `engine/library/library.dart`. Everything else in the folder is private to it.
 
+It also checks that nothing calls `DateTime.now()`. Use `clock.now()` of `package:clock`,
+so that tests decide what time it is. In widget tests, `pump` moves that clock along. In
+[engine_test.dart](../packages/libroam/test/engine/engine_test.dart), the time stands
+still until `device.pass`, which also runs the timers of the engine that are due. Never
+wait there for real time to pass.
+
 Imports within `libroam` are written as `package:libroam/…`, which the analyzer
 enforces, so that the test recognizes them.
 

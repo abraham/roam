@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:libroam/model/bookmark_view.dart';
 import 'package:libroam/model/download_state.dart';
@@ -136,7 +137,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
         : note.isEmpty
         ? place
         : note;
-    final ago = formatAgo(DateTime.now().difference(bookmark.createdAt));
+    final ago = formatAgo(clock.now().difference(bookmark.createdAt));
     return ListTile(
       key: ValueKey(bookmark.id),
       leading: Icon(

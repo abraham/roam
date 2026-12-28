@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -211,7 +212,7 @@ void main() {
     isPlaying: isPlaying,
     position: position,
     duration: const Duration(hours: 2),
-    time: DateTime.now().subtract(ago),
+    time: clock.now().subtract(ago),
     speed: speed,
     timer: timer,
     hasFailed: hasFailed,
@@ -290,7 +291,7 @@ void main() {
       store.handle(
         RefreshEnded(
           LoadProblem.unreachable,
-          updatedAt: DateTime.now().subtract(const Duration(hours: 2)),
+          updatedAt: clock.now().subtract(const Duration(hours: 2)),
         ),
       );
       await pumpApp(tester);
@@ -1447,7 +1448,7 @@ void main() {
         chapter: 'Track 3',
         offset: const Duration(minutes: 2),
         time: const Duration(minutes: 12),
-        createdAt: DateTime.now().subtract(const Duration(hours: 8)),
+        createdAt: clock.now().subtract(const Duration(hours: 8)),
         isSleepStop: true,
       ),
       BookmarkView(
@@ -1455,14 +1456,14 @@ void main() {
         chapter: 'Prologue',
         offset: const Duration(minutes: 1),
         time: const Duration(minutes: 1),
-        createdAt: DateTime.now(),
+        createdAt: clock.now(),
         note: 'Good',
       ),
       BookmarkView(
         id: 'b',
         chapter: 'Track 129',
         offset: const Duration(seconds: 7),
-        createdAt: DateTime.now(),
+        createdAt: clock.now(),
       ),
     ];
 
@@ -2453,7 +2454,7 @@ void main() {
             chapter: 'Prologue',
             offset: const Duration(minutes: 1),
             time: const Duration(minutes: 1),
-            createdAt: DateTime.now(),
+            createdAt: clock.now(),
           ),
         ]),
       );
@@ -2705,7 +2706,7 @@ void main() {
                 chapter: 'Track 3',
                 offset: Duration.zero,
                 time: const Duration(minutes: 10),
-                createdAt: DateTime.now(),
+                createdAt: clock.now(),
                 note: 'A note that is long enough for another line',
                 isSleepStop: isSleepStop,
               ),
