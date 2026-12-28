@@ -86,6 +86,7 @@ final class MissingBook extends GroupEntry {
     required this.id,
     required this.title,
     required this.page,
+    required this.storeSearch,
     this.authors = '',
     this.status = MissingStatus.notOwned,
     this.release,
@@ -108,6 +109,9 @@ final class MissingBook extends GroupEntry {
 
   /// Its address on Hardcover.
   final String page;
+
+  /// The address of the page that looks for it on Libro.fm.
+  final String storeSearch;
 }
 
 enum MissingStatus {

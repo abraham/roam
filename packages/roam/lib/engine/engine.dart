@@ -187,6 +187,8 @@ final class Engine {
         return _catalog.disconnect();
       case SearchCatalog(:final isbn, :final text):
         return _catalog.search(isbn, text);
+      case FindInStore(:final bookId):
+        return _catalog.findInStore(bookId);
       case ChooseMatch(:final isbn, :final bookId):
         _catalog.choose(isbn, bookId);
       case ForgetMatch(:final isbn):

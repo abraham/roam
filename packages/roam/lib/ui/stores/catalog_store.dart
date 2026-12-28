@@ -4,6 +4,8 @@ import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/messages.dart';
 import 'package:roam/model/remote_data.dart';
+import 'package:roam/model/store_link.dart';
+import 'package:roam/ui/stores/questions.dart';
 
 typedef ConnectState = RemoteData<void, ConnectProblem>;
 
@@ -18,6 +20,12 @@ final class CatalogStore {
 
   final _count = ValueNotifier<CatalogCounted?>(null);
   final _search = ValueNotifier<MatchSearch>(const Initial());
+
+  /// Where to get the books that the listener looks at, by their ID on Hardcover. Null for
+  /// those that weren't found.
+  late final links = Questions<int, StoreLink?>(
+    (bookId) => _send(FindInStore(bookId)),
+  );
 
   /// What the page that is open looks for.
   SearchCatalog? _searched;
@@ -48,6 +56,13 @@ final class CatalogStore {
     if (event.isbn == _searched?.isbn && event.text == _searched?.text) {
       _search.value = event.result;
     }
+  }
+
+  /// The engine failed, and won't answer anymore.
+  void stop(EngineProblem problem) {
+    fail(ConnectProblem.failed);
+    failSearch();
+    links.failAll(problem);
   }
 
   void failSearch() {

@@ -22,6 +22,7 @@ import 'package:roam/model/messages.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/model/settings.dart';
+import 'package:roam/model/store_link.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../fake_libro_fm.dart';
@@ -907,6 +908,115 @@ void main() {
           reason: 'after $steps',
         );
       }
+    });
+
+    test('leads to the books that Libro.fm sells', () async {
+      final libroFm = device.libroFm;
+      addSeries();
+      String number(int id, int index) => '979${id}00000000$index';
+      for (final (id, title, count) in const [
+        (30, 'Sold', 7),
+        (31, 'Translated', 2),
+        (32, 'Announced', 1),
+        (33, 'Elsewhere', 3),
+        (34, 'Popular', 20),
+      ]) {
+        libroFm.addToCatalog(
+          id,
+          title,
+          author: 'Author 2',
+          otherIsbns: [for (var i = 0; i < count; i++) number(id, i)],
+          series: [(4, 'The Tales Series', id.toDouble())],
+        );
+      }
+      libroFm
+        // A translation comes first, but isn't the best one.
+        ..addToStore(number(30, 1), 'Verkauft', author: 'Author 2')
+        ..addToStore(number(30, 5), 'Sold: A Novel', author: 'Author 2')
+        ..addToStore(number(31, 1), 'Traducido', author: 'Author 2')
+        ..addToStore(
+          number(32, 0),
+          'Announced',
+          author: 'Author 2',
+          canBuy: false,
+          canPreorder: true,
+        )
+        // It has the wrong ISBN, or isn't sold here.
+        ..addToStore(number(33, 0), 'Elsewhere', author: 'Someone Else')
+        ..addToStore(
+          number(33, 1),
+          'Elsewhere',
+          author: 'Author 2',
+          canBuy: false,
+        );
+      await device.signIn();
+      await connect();
+      await device.until(() => matches().length == 1);
+      final view = await openSeries('Tales');
+      final missing = [
+        for (final section in view.sections)
+          ...section.entries.whereType<MissingBook>(),
+      ];
+      expect(
+        missing.firstWhere((book) => book.id == 21).storeSearch,
+        'https://libro.fm/search?q=Tale+1+Author+2',
+      );
+
+      Future<StoreLink?> find(int id) async {
+        final found = device.next<StoreSearched>();
+        device.engine.handle(FindInStore(id));
+        return (await found).link;
+      }
+
+      const page = 'https://libro.fm/audiobooks/';
+      final sold = (await find(30))!;
+      expect(sold.page, '$page${number(30, 5)}');
+      expect((sold.isPreorder, sold.otherTitle), (false, null));
+      final translated = (await find(31))!;
+      expect(translated.page, '$page${number(31, 1)}');
+      expect(translated.otherTitle, 'Traducido');
+      expect((await find(32))!.isPreorder, isTrue);
+      expect(await find(33), isNull);
+
+      // Not all of them, and only once.
+      final before = libroFm.storeQueries.length;
+      expect(await find(34), isNull);
+      expect(await find(34), isNull);
+      expect(libroFm.storeQueries.skip(before), hasLength(12));
+      // Libro.fm doesn't have to know who looks at which books.
+      expect(
+        libroFm.requests.where(
+          (request) =>
+              request.uri.path.contains('explore') &&
+              request.headers.containsKey('Authorization'),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('looks for a book in the store again after that failed', () async {
+      addSeries();
+      device.libroFm
+        ..addToCatalog(
+          30,
+          'Sold',
+          author: 'Author 2',
+          isbn: '9790000000030',
+          series: const [(4, 'The Tales Series', 30)],
+        )
+        ..addToStore('9790000000030', 'Sold', author: 'Author 2');
+      await device.signIn();
+      await connect();
+      await device.until(() => matches().length == 1);
+      await openSeries('Tales');
+      device.libroFm.isReachable = false;
+      final failed = device.next<CommandFailed>();
+      device.engine.handle(const FindInStore(30));
+      expect((await failed).command, isA<FindInStore>());
+      device.libroFm.isReachable = true;
+      final found = device.next<StoreSearched>();
+      device.engine.handle(const FindInStore(30));
+      expect((await found).link, isNotNull);
     });
 
     group('corrected by the listener,', () {

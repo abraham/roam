@@ -176,6 +176,15 @@ extension CatalogTables on AppDatabase {
         }
       });
 
+  /// A book of Hardcover in any of the series that were opened.
+  HardcoverBook? readSeriesBook(int bookId) => _db
+      .select('SELECT * FROM catalog_series_books WHERE book_id = ? LIMIT 1', [
+        bookId,
+      ])
+      .map(_seriesEntry)
+      .firstOrNull
+      ?.book;
+
   static SeriesEntry _seriesEntry(Row row) => SeriesEntry(
     position: row['position'] as double?,
     label: row['label'] as String?,

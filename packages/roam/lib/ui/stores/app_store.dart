@@ -70,6 +70,9 @@ final class AppStore {
   final _canSaveProgress = ValueNotifier(true);
   final _failed = ValueNotifier<List<Command>>(const []);
 
+  /// Whether the library can have another book when they are back.
+  var _wasInStore = false;
+
   ValueListenable<Settings> get settings => _settings;
 
   /// False while the engine can't save where the listener is.
@@ -141,7 +144,8 @@ final class AppStore {
 
   /// Someone looks at the app again.
   void resume() {
-    library.refresh(onlyIfStale: true);
+    library.refresh(onlyIfStale: !_wasInStore);
+    _wasInStore = false;
     _send(const ResumeDownloads());
   }
 
@@ -163,6 +167,7 @@ final class AppStore {
       ..open()
       ..askAllAgain();
     bookmarks.books.askAllAgain();
+    catalog.links.askAllAgain();
     covers.retry();
     // The new engine doesn't know what is playing, or about a job that is running.
     _attach();
@@ -389,6 +394,8 @@ final class AppStore {
         library
           ..groups.askAllAgain()
           ..details.askAllAgain();
+      case StoreSearched(:final bookId, :final link):
+        catalog.links.answer(bookId, link);
       case CatalogSearched():
         catalog.showSearch(event);
       case CatalogSignInReady(:final url):
@@ -472,9 +479,7 @@ final class AppStore {
       case EngineFailed():
         library.fail(event);
         account.reset();
-        catalog
-          ..fail(ConnectProblem.failed)
-          ..failSearch();
+        catalog.stop(EngineProblem(event.reason));
         _jobs.abandon();
         bookmarks.fail(EngineProblem(event.reason));
         if (playback.starting case final isbn?) {
@@ -488,6 +493,12 @@ final class AppStore {
 
   /// Opens a page on top of the app. Returns false if there is no browser.
   Future<bool> openPage(String url) => _browser.open(url);
+
+  /// The same for one of Libro.fm, where the listener can buy a book.
+  Future<bool> openStore(String url) {
+    _wasInStore = true;
+    return openPage(url);
+  }
 
   Future<void> _openCatalog(String url) async =>
       catalog.leave(isOpen: await _browser.open(url));
@@ -513,6 +524,8 @@ final class AppStore {
         account.failSignIn(const SignInFailed(SignInProblem.failed));
       case ConnectCatalog() || FinishCatalogSignIn():
         catalog.fail(ConnectProblem.failed);
+      case FindInStore(:final bookId):
+        catalog.links.fail(bookId, problem);
       case SearchCatalog():
         catalog.failSearch();
       case FindLastPlayed():

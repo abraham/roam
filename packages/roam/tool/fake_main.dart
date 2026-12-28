@@ -109,7 +109,7 @@ void _addSeries(FakeLibroFm libroFm) {
         number,
         position == 2.5 ? 'A Short Story' : 'The Missing Book $number',
         author: 'Author ${series % 7}',
-        isbn: position < 5 ? FakeLibroFm.isbn(number) : null,
+        isbn: position < 6 ? FakeLibroFm.isbn(number) : null,
         released: switch (position) {
           5 => '2031-03-02',
           6 => null,
@@ -121,6 +121,16 @@ void _addSeries(FakeLibroFm libroFm) {
             : 'https://covers.test/${position == 3 ? 'paperback/' : ''}$number.jpg',
         series: [(series, 'Series $series', position)],
       );
+      // The store doesn't have the others.
+      if (position == 1 || position == 5) {
+        libroFm.addToStore(
+          FakeLibroFm.isbn(number),
+          'The Missing Book $number',
+          author: 'Author ${series % 7}',
+          canBuy: position == 1,
+          canPreorder: position == 5,
+        );
+      }
     }
   }
 }

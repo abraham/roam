@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:hardcover/hardcover.dart';
+import 'package:librofm/librofm.dart' show LibroFmStore;
 import 'package:roam/engine/catalog/match.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/model/fold.dart';
@@ -190,6 +191,8 @@ List<GroupSection> seriesSections(
         release: release,
         coverUrl: book.coverUrl?.toString(),
         page: '${book.page}',
+        storeSearch:
+            '${LibroFmStore.searchPage([book.title, ?book.authors.firstOrNull?.name].join(' '))}',
       ),
     ));
   }

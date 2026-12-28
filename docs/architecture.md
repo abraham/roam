@@ -189,6 +189,20 @@ it. [series.dart](../packages/roam/lib/engine/catalog/series.dart) decides what 
 - What isn't out yet is in a section of its own, and doesn't count as missing.
 - If Libro.fm doesn't say which series a book is in, its page has the one from Hardcover.
 
+### Getting a missing book
+
+[Store](../packages/roam/lib/engine/catalog/store.dart) finds the books that the listener
+doesn't have on Libro.fm, when they open one.
+
+- It asks for the ISBNs of the audiobooks that Hardcover knows, 4 at a time and up to 12.
+  The best one has the same title and author. If only the author is the same, such as for a
+  translation, the sheet says what it is called. Any other is a mistake.
+- Hardcover doesn't know all ISBNs, so not finding one says nothing. The button then leads
+  to a search on Libro.fm. It does that while Roam is still looking too, so nobody waits.
+- The requests don't have the login, so Libro.fm doesn't learn who looks at which books.
+- The answers aren't saved, since what is for sale changes.
+- The library is updated as soon as the listener is back from the store.
+
 ### Refreshing
 
 `RefreshWorker` asks Dart to refresh the library, and starts it if it isn't running.

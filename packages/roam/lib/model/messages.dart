@@ -9,6 +9,7 @@ import 'package:roam/model/group_view.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/settings.dart';
+import 'package:roam/model/store_link.dart';
 
 /// Sent from the UI isolate to the engine isolate.
 sealed class Command {
@@ -98,6 +99,13 @@ final class SearchCatalog extends Command {
 
   final String isbn;
   final String text;
+}
+
+/// Asks whether Libro.fm sells a book of Hardcover that is in a series.
+final class FindInStore extends Command {
+  const FindInStore(this.bookId);
+
+  final int bookId;
 }
 
 /// The listener knows which book of Hardcover one in the library is.
@@ -316,6 +324,16 @@ final class CatalogCounted extends EngineEvent {
 
   /// Whether some are still looked up.
   final bool isRunning;
+}
+
+/// Answers [FindInStore].
+final class StoreSearched extends EngineEvent {
+  const StoreSearched(this.bookId, this.link);
+
+  final int bookId;
+
+  /// Null if it wasn't found.
+  final StoreLink? link;
 }
 
 /// Answers [SearchCatalog].

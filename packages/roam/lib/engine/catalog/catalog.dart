@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 import 'package:hardcover/hardcover.dart';
+import 'package:librofm/librofm.dart' show LibroFmNetworkException;
 import 'package:roam/engine/accounts/accounts.dart' show TokenStore;
 import 'package:roam/engine/catalog/connection.dart';
 import 'package:roam/engine/catalog/match.dart';
 import 'package:roam/engine/catalog/series.dart';
+import 'package:roam/engine/catalog/store.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/engine/report.dart';
 import 'package:roam/model/catalog_book.dart';
@@ -30,7 +32,7 @@ final class Catalog {
     required TokenStore tokens,
     required TokenStore signIn,
     required Dio dio,
-  }) {
+  }) : _store = Store(dio, database: _database) {
     _connection = Connection(
       _emit,
       clientId: clientId,
@@ -53,6 +55,7 @@ final class Catalog {
   final void Function(EngineEvent) _emit;
   final AppDatabase _database;
   late final Connection _connection;
+  final Store _store;
 
   /// Of what is running, if anything.
   CancelToken? _running;
@@ -290,6 +293,15 @@ final class Catalog {
     _database.deleteChoice(isbn);
     _emitCount(isRunning: _running != null);
     unawaited(lookUp());
+  }
+
+  /// Finds the page on Libro.fm of a book that the listener doesn't have.
+  Future<void> findInStore(int bookId) async {
+    try {
+      _emit(StoreSearched(bookId, await _store.find(bookId)));
+    } on LibroFmNetworkException catch (error) {
+      _emit(CommandFailed(FindInStore(bookId), describe(error)));
+    }
   }
 
   /// Calls [show] with all books of the series [name], or without if they aren't known.

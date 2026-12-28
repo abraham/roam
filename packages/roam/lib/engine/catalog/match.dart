@@ -17,15 +17,10 @@ HardcoverBook? matchBook({
   required Iterable<HardcoverBook> candidates,
 }) {
   final own = _Title.of(title, subtitle);
-  final people = {...authors.map(_lastName)}..remove('');
   final close = <HardcoverBook>[];
   final loose = <HardcoverBook>[];
   for (final book in candidates) {
-    if (!book.authors.any(
-      (author) => people.contains(_lastName(author.name)),
-    )) {
-      continue;
-    }
+    if (!hasSameAuthor(authors, book)) continue;
     switch (own.compare(_Title.of(book.title, book.subtitle))) {
       case _Likeness.close:
         close.add(book);
@@ -40,6 +35,12 @@ HardcoverBook? matchBook({
       own.compare(_Title.of(byIsbn.title, byIsbn.subtitle)) == _Likeness.none;
   // The title can be another one, such as in another country, if nothing fits better.
   return _mostRead([if (!isOther || close.isEmpty) byIsbn, ...close]);
+}
+
+/// Whether one of [authors] wrote [book].
+bool hasSameAuthor(List<String> authors, HardcoverBook book) {
+  final people = {...authors.map(_lastName)}..remove('');
+  return book.authors.any((author) => people.contains(_lastName(author.name)));
 }
 
 /// What the title can be at Hardcover, to ask for exactly that.

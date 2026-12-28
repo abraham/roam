@@ -15,10 +15,16 @@ import 'package:roam/ui/message.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 
-void openOnHardcover(BuildContext context, AppStore store, String page) {
+void openOnHardcover(BuildContext context, AppStore store, String page) =>
+    _sayIfClosed(context, store.openPage(page));
+
+void openOnLibroFm(BuildContext context, AppStore store, String page) =>
+    _sayIfClosed(context, store.openStore(page));
+
+void _sayIfClosed(BuildContext context, Future<bool> isOpen) {
   final messenger = ScaffoldMessenger.of(context);
   unawaited(
-    store.openPage(page).then((isOpen) {
+    isOpen.then((isOpen) {
       if (isOpen || !messenger.mounted) return;
       messenger
         ..clearSnackBars()
