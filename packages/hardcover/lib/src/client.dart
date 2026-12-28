@@ -74,7 +74,10 @@ class HardcoverClient {
     return books;
   }
 
-  /// Books that match [text], such as a title and an author, with the best first.
+  /// Books that match [text], such as a title and an author, in Hardcover's order.
+  ///
+  /// The first one is often not the right one, but a summary or a study guide. Compare
+  /// the title and the authors, and then prefer the one with the most readers.
   ///
   /// Two requests, or one if nothing matches.
   Future<List<HardcoverBook>> search(

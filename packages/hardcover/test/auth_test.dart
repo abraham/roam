@@ -138,6 +138,23 @@ void main() {
     },
   );
 
+  test('does not take a problem with the app for something else', () {
+    expect(
+      auth.finish(
+        redirect({'error': 'invalid_scope', 'state': 's', 'iss': issuer}),
+        state: 's',
+        codeVerifier: 'v',
+      ),
+      throwsA(
+        isA<HardcoverServerException>().having(
+          (e) => e.error,
+          'error',
+          'invalid_scope',
+        ),
+      ),
+    );
+  });
+
   test('disconnects, although there is nothing in the answer', () async {
     hardcover.answerText('');
     await auth.revoke('hc_rt_1');

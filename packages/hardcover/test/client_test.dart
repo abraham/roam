@@ -18,6 +18,7 @@ void main() {
   Map<String, Object?> book(int id, {String? title}) => {
     'id': id,
     'title': title ?? 'Book $id',
+    'audiobooks': <Object?>[],
     'contributions': <Object?>[],
     'book_series': <Object?>[],
   };
@@ -38,7 +39,11 @@ void main() {
               'release_year': 2031,
               'users_count': 12,
               'image': {'url': 'https://assets.test/7.jpg'},
-              'default_audio_edition': {'isbn_13': '9780000000002'},
+              'audiobooks': [
+                {'isbn_13': '9780000000002'},
+                {'isbn_13': '9780000000001'},
+                {'isbn_13': '9780000000002'},
+              ],
               'contributions': [
                 {
                   'author': {'id': 3, 'name': 'An Author'},
@@ -74,7 +79,7 @@ void main() {
       expect(book.releaseDate, DateTime.utc(2031, 1, 31));
       expect((book.releaseYear, book.readerCount), (2031, 12));
       expect('${book.coverUrl}', 'https://assets.test/7.jpg');
-      expect(book.audioIsbn, '9780000000002');
+      expect(book.audioIsbns, ['9780000000002', '9780000000001']);
       expect(
         [for (final author in book.authors) (author.id, author.name)],
         [(3, 'An Author')],
@@ -105,7 +110,6 @@ void main() {
               'book_category_id': 99,
               'release_date': null,
               'image': {'url': null},
-              'default_audio_edition': null,
             },
           },
         ],
@@ -113,10 +117,8 @@ void main() {
       final found = (await client.booksByIsbn(['1']))['1']!;
       expect(found.title, isEmpty);
       expect(found.kind, BookKind.other);
-      expect(
-        (found.releaseDate, found.coverUrl, found.audioIsbn),
-        (null, null, null),
-      );
+      expect((found.releaseDate, found.coverUrl), (null, null));
+      expect(found.audioIsbns, isEmpty);
     });
 
     test('takes the most popular edition, and follows merged books', () async {

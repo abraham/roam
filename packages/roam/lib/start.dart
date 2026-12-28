@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:roam/browser/browser.dart';
 import 'package:roam/engine_client.dart';
 import 'package:roam/frame_recorder.dart';
 import 'package:roam/jobs/download_jobs.dart';
@@ -33,6 +34,7 @@ AppStore start({EngineClient Function(EventHandler)? startEngine}) {
     player: AndroidPlayer(),
     jobs: AndroidDownloadJobs(),
     refreshJobs: AndroidRefreshJobs(),
+    browser: AndroidBrowser(),
     restartEngine: engine.restart,
   )..start();
   recorder?.watch(store);

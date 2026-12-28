@@ -8,11 +8,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
     show ChoiceChip, FilterChip, ListTile, ListView, TextField;
+import 'package:roam/browser/browser.dart';
 import 'package:roam/jobs/download_jobs.dart';
 import 'package:roam/jobs/refresh_jobs.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/bookmark_view.dart';
+import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/download_state.dart';
 import 'package:roam/model/download_view.dart';
@@ -131,6 +133,22 @@ final class _FakeRefreshJobs implements RefreshJobs {
   void cancel() => calls.add('cancel');
 }
 
+final class _FakeBrowser implements Browser {
+  final opened = <String>[];
+  var canOpen = true;
+  late void Function(String redirect) comeBack;
+
+  @override
+  void attach(void Function(String redirect) onRedirect) =>
+      comeBack = onRedirect;
+
+  @override
+  Future<bool> open(String url) async {
+    opened.add(url);
+    return canOpen;
+  }
+}
+
 void main() {
   /// What the UI asked of the engine.
   late List<Command> sent;
@@ -138,6 +156,7 @@ void main() {
   late _FakePlayer player;
   late _FakeJobs jobs;
   late _FakeRefreshJobs refreshJobs;
+  late _FakeBrowser browser;
   late AppStore store;
 
   setUp(() {
@@ -146,11 +165,13 @@ void main() {
     player = _FakePlayer();
     jobs = _FakeJobs();
     refreshJobs = _FakeRefreshJobs();
+    browser = _FakeBrowser();
     store = AppStore(
       sent.add,
       player: player,
       jobs: jobs,
       refreshJobs: refreshJobs,
+      browser: browser,
       restartEngine: () => restarts++,
     )..start();
   });
@@ -1597,6 +1618,91 @@ void main() {
       await tester.tap(find.text('Good'));
       await tester.pumpAndSettle();
       expect(sent.whereType<PlayBook>(), isEmpty);
+    });
+  });
+
+  group('Hardcover', () {
+    Future<void> openSettings(WidgetTester tester) async {
+      showBooks();
+      await pumpApp(tester);
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> connect(WidgetTester tester) async {
+      await scrollTo(tester, find.text('Connect Hardcover'));
+      await tester.tap(find.text('Connect Hardcover'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Roam sends their ISBNs'), findsOne);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is connected in the browser after saying what it gets', (
+      tester,
+    ) async {
+      await openSettings(tester);
+      // Not every build can do that.
+      expect(find.text('Connect Hardcover'), findsNothing);
+      store.handle(const CatalogChanged(CatalogState.disconnected));
+      await tester.pump();
+      await connect(tester);
+      expect(sent.last, isA<ConnectCatalog>());
+      expect(find.text('Connecting…'), findsOne);
+      store.handle(const CatalogSignInReady('https://hardcover.test'));
+      await tester.pumpAndSettle();
+      expect(browser.opened, ['https://hardcover.test']);
+      // They can close the page, and try again.
+      expect(find.text('Connecting…'), findsNothing);
+
+      browser.comeBack('roam:/hardcover?code=a');
+      await tester.pump();
+      expect((sent.last as FinishCatalogSignIn).redirect, contains('code=a'));
+      expect(find.text('Connecting…'), findsOne);
+      store.handle(const CatalogChanged(CatalogState.connected));
+      await tester.pumpAndSettle();
+      expect(find.text('Hardcover is connected.'), findsOne);
+      expect(find.text('Connected'), findsOne);
+
+      await scrollTo(tester, find.text('Disconnect Hardcover'));
+      await tester.tap(find.text('Disconnect Hardcover'));
+      expect(sent.last, isA<DisconnectCatalog>());
+      store.handle(CommandFailed(sent.last, 'Full'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining("Hardcover couldn't be disconnected."),
+        findsOne,
+      );
+    });
+
+    testWidgets('says why it is not connected, unless they said no', (
+      tester,
+    ) async {
+      await openSettings(tester);
+      store.handle(const CatalogChanged(CatalogState.disconnected));
+      await tester.pump();
+      browser.canOpen = false;
+      await connect(tester);
+      store.handle(const CatalogSignInReady('https://hardcover.test'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('needs a browser'), findsOne);
+
+      for (final (problem, text) in [
+        (ConnectProblem.unreachable, "can't be reached"),
+        (ConnectProblem.failed, "couldn't be connected"),
+      ]) {
+        browser.comeBack('');
+        store.handle(CatalogConnectFailed(problem));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(text), findsOne);
+        expect(find.text('Connecting…'), findsNothing);
+      }
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      browser.comeBack('');
+      store.handle(const CatalogConnectFailed(ConnectProblem.cancelled));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("couldn't be connected"), findsNothing);
+      expect(find.text('Connecting…'), findsNothing);
     });
   });
 
@@ -3054,6 +3160,23 @@ void main() {
         showBooks([]);
         await tester.pump();
         await tester.tap(find.byTooltip('Settings'));
+      },
+      'connecting Hardcover': (tester) async {
+        showBooks([]);
+        store.handle(const CatalogChanged(CatalogState.disconnected));
+        await tester.pump();
+        await tester.tap(find.byTooltip('Settings'));
+        await tester.pumpAndSettle();
+        await scrollTo(tester, find.text('Connect Hardcover'));
+        await tester.tap(find.text('Connect Hardcover'));
+      },
+      'the settings with Hardcover': (tester) async {
+        showBooks([]);
+        store.handle(const CatalogChanged(CatalogState.connected));
+        await tester.pump();
+        await tester.tap(find.byTooltip('Settings'));
+        await tester.pumpAndSettle();
+        await scrollTo(tester, find.text('Disconnect Hardcover'));
       },
       'removing the account': (tester) async {
         showBooks([]);

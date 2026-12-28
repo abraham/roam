@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/messages.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/stores/playback_store.dart';
 
 /// Says on every page that something the listener did failed, and lets them try again.
+/// Also how connecting Hardcover went, since that can end on any of them.
 class Failures extends StatefulWidget {
   const Failures(this.store, {required this.child, super.key});
 
@@ -26,12 +28,14 @@ class _FailuresState extends State<Failures> {
     super.initState();
     _store.failed.addListener(_showFailed);
     _store.playback.startState.addListener(_showNotStarted);
+    _store.catalog.connectState.addListener(_showConnected);
   }
 
   @override
   void dispose() {
     _store.failed.removeListener(_showFailed);
     _store.playback.startState.removeListener(_showNotStarted);
+    _store.catalog.connectState.removeListener(_showConnected);
     super.dispose();
   }
 
@@ -95,6 +99,25 @@ class _FailuresState extends State<Failures> {
     });
   }
 
+  void _showConnected() {
+    final text = switch (_store.catalog.connectState.value) {
+      Initial() || Pending() => null,
+      Success() => 'Hardcover is connected.',
+      Failure(:final error) => switch (error) {
+        ConnectProblem.unreachable =>
+          "Hardcover can't be reached. Check your connection, and connect it "
+              'again.',
+        ConnectProblem.noBrowser => 'Connecting Hardcover needs a browser.',
+        ConnectProblem.cancelled || ConnectProblem.failed =>
+          "Hardcover couldn't be connected. Try again later.",
+      },
+    };
+    if (text == null) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
   static String _describe(Command command) => switch (command) {
     DownloadBook() => "The book couldn't be downloaded.",
     RemoveDownload() => "The download couldn't be removed completely.",
@@ -104,6 +127,7 @@ class _FailuresState extends State<Failures> {
     ChangeSettings() => "The settings couldn't be saved.",
     SignOut() => "Signing out didn't work.",
     RemoveAccount() => "The account couldn't be removed.",
+    DisconnectCatalog() => "Hardcover couldn't be disconnected.",
     _ => "The change couldn't be saved.",
   };
 

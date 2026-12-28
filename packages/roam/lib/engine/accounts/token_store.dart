@@ -1,6 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Keeps the access token.
+/// Keeps what lets someone into an account.
 abstract interface class TokenStore {
   Future<String?> read();
   Future<void> write(String token);
@@ -9,9 +9,9 @@ abstract interface class TokenStore {
 
 /// Encrypts it with a key in Android Keystore.
 final class SecureTokenStore implements TokenStore {
-  const SecureTokenStore();
+  const SecureTokenStore(this._key);
 
-  static const _key = 'access_token';
+  final String _key;
   static const _storage = FlutterSecureStorage();
 
   @override

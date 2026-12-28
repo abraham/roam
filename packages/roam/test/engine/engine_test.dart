@@ -11,6 +11,7 @@ import 'package:roam/engine/engine.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/bookmark_view.dart';
+import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/download_state.dart';
 import 'package:roam/model/group_view.dart';
 import 'package:roam/model/load_problem.dart';
@@ -105,6 +106,9 @@ final class _Device {
   final Directory folder;
   final libroFm = FakeLibroFm();
   final tokens = _MemoryTokens();
+  final hardcoverTokens = _MemoryTokens();
+  final hardcoverSignIn = _MemoryTokens();
+  var hardcoverId = 'roam';
   final _time = _Time();
   final events = <EngineEvent>[];
   final _changes = StreamController<void>.broadcast();
@@ -127,6 +131,9 @@ final class _Device {
         },
         database: database,
         tokens: tokens,
+        hardcoverId: hardcoverId,
+        hardcoverTokens: hardcoverTokens,
+        hardcoverSignIn: hardcoverSignIn,
         dio: dio(),
         fileDio: dio(),
         folder: Directory('${folder.path}/books'),
@@ -352,6 +359,144 @@ void main() {
       device.libroFm.accountId = 1;
       await device.signIn();
       expect((device.account as HasAccount).isSignedIn, isTrue);
+    });
+  });
+
+  group('Hardcover', () {
+    /// Starts a sign-in, and returns what the browser comes back with if [answer] is
+    /// what the listener chose there.
+    Future<String> open([
+      Map<String, String> answer = const {'code': 'good'},
+    ]) async {
+      final ready = device.next<CatalogSignInReady>();
+      device.engine.handle(const ConnectCatalog());
+      final page = Uri.parse((await ready).url);
+      return '${Uri.parse(page.queryParameters['redirect_uri']!).replace(queryParameters: {...answer, 'state': page.queryParameters['state'], 'iss': 'https://api.hardcover.app'})}';
+    }
+
+    Future<ConnectProblem> failure(String redirect) async {
+      final failed = device.next<CatalogConnectFailed>();
+      device.engine.handle(FinishCatalogSignIn(redirect));
+      return (await failed).problem;
+    }
+
+    Future<void> connect() async {
+      final redirect = await open();
+      final changed = device.next<CatalogChanged>();
+      device.engine.handle(FinishCatalogSignIn(redirect));
+      expect((await changed).state, CatalogState.connected);
+    }
+
+    Future<CatalogState> stateAtStart() async {
+      device.restart();
+      return (await device.next<CatalogChanged>(since: 0)).state;
+    }
+
+    test('is connected in the browser, also if the app is stopped then, and '
+        'stays connected', () async {
+      expect(await stateAtStart(), CatalogState.disconnected);
+      final redirect = await open();
+      expect(redirect, startsWith('dev.abraham.roam:/hardcover?'));
+      device
+        ..restart()
+        ..engine.handle(FinishCatalogSignIn(redirect));
+      await device.next<CatalogChanged>(
+        since: 0,
+        where: (event) => event.state == CatalogState.connected,
+      );
+      expect(device.libroFm.connected, hasLength(1));
+      // It can't be used again.
+      expect(device.hardcoverSignIn.token, isNull);
+      expect(await stateAtStart(), CatalogState.connected);
+    });
+
+    test('ignores what other apps open, and still waits', () async {
+      const other = 'dev.abraham.roam:/hardcover?code=evil&state=guess';
+      expect(await failure(other), ConnectProblem.cancelled);
+      final redirect = await open();
+      for (final other in [other, 'dev.abraham.roam:/hardcover', '::']) {
+        expect(await failure(other), ConnectProblem.cancelled);
+      }
+      expect(device.libroFm.requests, isEmpty);
+      device.engine.handle(FinishCatalogSignIn(redirect));
+      expect(
+        (await device.next<CatalogChanged>()).state,
+        CatalogState.connected,
+      );
+    });
+
+    test('says why it is not connected', () async {
+      expect(
+        await failure(await open({'error': 'access_denied'})),
+        ConnectProblem.cancelled,
+      );
+      expect(
+        await failure(await open({'error': 'invalid_scope'})),
+        ConnectProblem.failed,
+      );
+      device.libroFm.hardcoverError = 'invalid_client';
+      expect(await failure(await open()), ConnectProblem.failed);
+      device.libroFm.isReachable = false;
+      expect(await failure(await open()), ConnectProblem.unreachable);
+      expect(device.hardcoverTokens.token, isNull);
+      expect(device.hardcoverSignIn.token, isNull);
+    });
+
+    test('is disconnected without a network too', () async {
+      await connect();
+      device.libroFm.isReachable = false;
+      device.engine.handle(const DisconnectCatalog());
+      expect(
+        (await device.next<CatalogChanged>()).state,
+        CatalogState.disconnected,
+      );
+      expect(device.hardcoverTokens.token, isNull);
+
+      await pumpEventQueue();
+      device.libroFm.isReachable = true;
+      await connect();
+      expect(device.libroFm.connected, hasLength(2));
+      device.engine.handle(const DisconnectCatalog());
+      // Hardcover hears about this one.
+      await device.until(() => device.libroFm.connected.length == 1);
+      expect(await stateAtStart(), CatalogState.disconnected);
+    });
+
+    test('stays disconnected when a sign-in ends after that', () async {
+      for (var steps = 0; steps < 30; steps++) {
+        final redirect = await open();
+        device.engine.handle(FinishCatalogSignIn(redirect));
+        await pumpEventQueue(times: steps);
+        device.engine.handle(const DisconnectCatalog());
+        await pumpEventQueue(times: 200);
+        expect(device.hardcoverTokens.token, isNull, reason: 'after $steps');
+        expect(
+          device.events.whereType<CatalogChanged>().last.state,
+          CatalogState.disconnected,
+          reason: 'after $steps',
+        );
+        expect(device.libroFm.connected, isEmpty, reason: 'after $steps');
+      }
+    });
+
+    test('goes away with the account of Libro.fm, but not its login', () async {
+      await device.signIn();
+      await connect();
+      device.engine.handle(const SignOut());
+      await device.next<AccountChanged>();
+      expect(device.hardcoverTokens.token, isNotNull);
+      device.engine.handle(const RemoveAccount());
+      await device.next<CatalogChanged>();
+      expect(device.hardcoverTokens.token, isNull);
+    });
+
+    test('is not there in a build without its ID', () async {
+      device
+        ..hardcoverId = ''
+        ..restart();
+      device.engine.handle(const ConnectCatalog());
+      await device.next<CatalogConnectFailed>(since: 0);
+      expect(device.events.whereType<CatalogChanged>(), isEmpty);
     });
   });
 

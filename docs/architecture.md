@@ -9,7 +9,7 @@ they are implemented.
 | Package | Owns | Must not use |
 |---|---|---|
 | `librofm` | Libro.fm authentication, requests, models, pagination, and errors | Flutter, app storage |
-| `hardcover` | Read-only access to the book catalog of Hardcover, and connecting an account to it. The app doesn't use it yet | Flutter, app storage |
+| `hardcover` | Read-only access to the book catalog of Hardcover, and connecting an account to it | Flutter, app storage |
 | `roam` | Everything else: UI, state, playback, persistence, downloads, and Android | |
 
 `roam` depends on `librofm` through the Dart workspace, never the other way
@@ -23,9 +23,18 @@ which books changed. See [libro-fm-api.md](libro-fm-api.md) for what it relies o
 `hardcover` relies on the [documentation of its API](https://docs.hardcover.app/api/getting-started/),
 which is in beta:
 
-- Its queries are in [queries.dart](../packages/hardcover/lib/src/queries.dart), and were
-  valid for the published schema in December 2026. `tool/check_catalog.dart` tries them
-  with a token of your own.
+- Its queries are in [queries.dart](../packages/hardcover/lib/src/queries.dart), and worked
+  with the real catalog in December 2026. `tool/check_catalog.dart` tries them with a
+  token of your own.
+- Of 197 audiobooks from Libro.fm's store, it knew 112 by their ISBN, and 84 more by title
+  and author. So matching needs both.
+- The first search result was wrong for 15 of 60 books, such as a study guide. Compare the
+  title and the authors, and then take the one with the most readers.
+- Some books are there twice. An ISBN can lead to the one that hardly anyone has, which
+  can be missing from its series. Compare titles too before a book counts as not owned.
+- All 15 series that were tried had each of their main books, once and in order.
+- About half of 39 other books in them could be found in Libro.fm's store with an ISBN from
+  Hardcover. A third had no ISBN of an audiobook.
 - Hardcover plans to limit how deep queries go. These go deeper than the 3 levels it has
   mentioned, as do the examples in its documentation, so they can need to be split.
 - People connect their own account with OAuth, which needs an app that is registered with
@@ -46,7 +55,9 @@ packages/roam/lib/
     run_engine.dart    # entry point of the isolate
     engine.dart        # passes each command to its domain
     track_timeline.dart  # converts between tracks and time in the file
-    accounts/  artwork/  bookmarks/  database/  downloads/  library/  progress/  sync/
+    accounts/  artwork/  bookmarks/  catalog/  database/  downloads/  library/
+    progress/  sync/
+  browser/             # opens pages, and hears when one leads back
   frame_recorder.dart  # logs how fast the app is, for the scripts in tool/
   jobs/                # asks Android for time to download and refresh
   playback/            # controls the audio player
@@ -99,6 +110,23 @@ The Kotlin code is in
   [DownloadJobs](../packages/roam/lib/jobs/download_jobs.dart). Each has a channel
   in Kotlin. Dart calls `attach` first, so nothing is sent before it listens.
 - Backups are off, since they would have the login.
+
+### Connecting Hardcover
+
+[Catalog](../packages/roam/lib/engine/catalog/catalog.dart) connects an account of
+Hardcover, which is separate from the one of Libro.fm. Nothing uses it yet.
+
+- Only builds with `HARDCOVER_CLIENT_ID` have it in the settings, so releases don't until
+  there is something to use it for. The ID is the GitHub variable of that name.
+- Hardcover only accepts the redirect URI `dev.abraham.roam:/hardcover`. `RedirectActivity`
+  gets it, starts Dart if Android stopped the app in the meantime, and goes back to the app.
+  That also closes the page.
+- Every app and website can open that URI, so an answer that doesn't belong to the sign-in
+  is ignored, and the sign-in still waits for the right one.
+- What the sign-in needs, and the tokens after that, are in Android's secure storage.
+  Removing the account deletes them too, and signing out doesn't.
+- Someone can disconnect while Hardcover answers. The answer is still waited for, to revoke
+  its tokens. The account would stay connected there otherwise.
 
 ### Refreshing
 
@@ -377,10 +405,10 @@ time with up to 60 waiting.
 - `ui/` does not import the engine, or packages for requests or storage. Add new
   packages of that kind to the list in the test.
 - `model/` does no I/O and does not import other layers.
-- `engine/` does not import `ui/`, `jobs/`, or `playback/`.
+- `engine/` does not import `ui/`, `browser/`, `jobs/`, or `playback/`.
 - Outside of `engine/`, only `engine_client.dart` imports it, and only
   `run_engine.dart`.
-- Only `engine/` uses `librofm`.
+- Only `engine/` uses `librofm` and `hardcover`.
 - The entry file of an engine domain has the name of its folder, such as
   `engine/library/library.dart`. Everything else in the folder is private to it.
 

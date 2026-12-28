@@ -17,7 +17,7 @@ same as in Libro.fm's own apps. [PLAN.md](PLAN.md) describes what is planned, an
 - [packages/librofm](packages/librofm): Dart client for Libro.fm, based on
   [what is known about its API](docs/libro-fm-api.md)
 - [packages/hardcover](packages/hardcover): Dart client for the book catalog of
-  [Hardcover](https://hardcover.app), which the app doesn't use yet
+  [Hardcover](https://hardcover.app)
 - [packages/roam](packages/roam): Flutter application, for Android only
 
 ## Development
@@ -41,6 +41,14 @@ To try the app without an account, run it with a made-up Libro.fm. It installs a
 
 ```sh
 (cd packages/roam && flutter run -t tool/fake_main.dart)
+```
+
+Connecting an account of Hardcover isn't in releases yet. To try it, build the app with
+its ID there:
+
+```sh
+(cd packages/roam && flutter run \
+  --dart-define=HARDCOVER_CLIENT_ID=$(gh variable get HARDCOVER_CLIENT_ID))
 ```
 
 To measure how fast it is, connect a phone and run `tool/fling.sh` and
