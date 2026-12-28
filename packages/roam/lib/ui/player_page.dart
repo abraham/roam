@@ -7,7 +7,7 @@ import 'package:roam/model/book_view.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/settings.dart';
-import 'package:roam/ui/bookmarks_page.dart';
+import 'package:roam/ui/bookmarks_sheet.dart';
 import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/player_bar.dart';

@@ -9,7 +9,7 @@ import 'package:roam/model/group_view.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/book_row.dart';
-import 'package:roam/ui/bookmarks_page.dart';
+import 'package:roam/ui/bookmarks_sheet.dart';
 import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/group_chip.dart';
