@@ -150,9 +150,9 @@ packages/roam/lib/
 ### Targets
 
 Measure on a Pixel 11 Pro XL at 120 Hz with a generated library of 1,000 books, in
-profile mode, or release mode for cold starts. Also check an older mid-range phone.
-Nothing has been measured yet, so treat these as starting points. The scripts are in
-`packages/roam/tool/`.
+profile mode, or release mode for cold starts. Also check an older mid-range phone. The scripts
+are in `packages/roam/tool/`, and
+[architecture.md](docs/architecture.md#measurements) has what was measured.
 
 | Measure | Target |
 |---|---|
