@@ -79,7 +79,9 @@ class _SideSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.surfaceContainerLow;
+    final colors = Theme.of(context).colorScheme;
+    final color = colors.surfaceContainerHigh;
+    const corners = BorderRadius.horizontal(left: sheetRadius);
     final width = min(
       360 * textScaleOf(context),
       MediaQuery.sizeOf(context).width - _beside,
@@ -91,13 +93,15 @@ class _SideSheet extends StatelessWidget {
         direction: DismissDirection.startToEnd,
         resizeDuration: null,
         onDismissed: (_) => Navigator.of(context).pop(),
-        child: SizedBox(
+        child: Container(
           width: width,
           height: double.infinity,
+          foregroundDecoration: BoxDecoration(
+            border: Border.all(color: colors.outlineVariant),
+            borderRadius: corners,
+          ),
           child: ClipRRect(
-            borderRadius: const BorderRadius.horizontal(
-              left: Radius.circular(28),
-            ),
+            borderRadius: corners,
             child: MediaQuery.removePadding(
               context: context,
               removeLeft: true,
