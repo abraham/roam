@@ -18,6 +18,7 @@ typedef StartState = RemoteData<void, StartProblem>;
 final class PlaybackStore {
   final _state = ValueNotifier<PlaybackState?>(null);
   final _start = ValueNotifier<StartState>(const Initial());
+  final _continuing = ValueNotifier<String?>(null);
   String? _starting;
   Duration? _startingFrom;
   String? _prepared;
@@ -33,6 +34,10 @@ final class PlaybackStore {
   /// The ISBN of the book that [startState] is about.
   String? get starting => _starting;
 
+  /// The ISBN of the book whose card in the library is turning into the player. The card
+  /// stays until it has, although the book can be in [state] sooner.
+  ValueListenable<String?> get continuing => _continuing;
+
   /// The chapters of the book in [state].
   List<ChapterView> get chapters =>
       _state.value?.isbn == _prepared ? _chapters : const [];
@@ -44,6 +49,9 @@ final class PlaybackStore {
   }
 
   void show(PlaybackState? state) => _state.value = state;
+
+  void startContinuing(String isbn) => _continuing.value = isbn;
+  void endContinuing() => _continuing.value = null;
 
   /// Where the listener chose to start [starting], or null for where they were.
   Duration? get startingFrom => _startingFrom;

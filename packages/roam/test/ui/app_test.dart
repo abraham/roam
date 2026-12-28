@@ -7,7 +7,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show AppBar, ChoiceChip, FilterChip, IconButton, Icons, ListTile, TextField;
+    show
+        AppBar,
+        BottomSheet,
+        ChoiceChip,
+        FilterChip,
+        IconButton,
+        Icons,
+        ListTile,
+        Slider,
+        SnackBar,
+        TextField;
 import 'package:roam/browser/browser.dart';
 import 'package:roam/jobs/download_jobs.dart';
 import 'package:roam/jobs/refresh_jobs.dart';
@@ -393,19 +403,6 @@ void main() {
       expect(sent.whereType<RefreshLibrary>().single.onlyIfStale, isTrue);
       // Android only allows a download job while the app is visible.
       expect(sent.whereType<ResumeDownloads>(), hasLength(1));
-    });
-
-    testWidgets('offers to continue the last book until something plays', (
-      tester,
-    ) async {
-      showBooks([book(const Downloaded(), progress: started)], '1');
-      await pumpApp(tester);
-      await tester.tap(find.text('Continue'));
-      expect((sent.last as PlayBook).isbn, '1');
-
-      player.tell(playback(isPlaying: false));
-      await tester.pump();
-      expect(find.text('Continue'), findsNothing);
     });
 
     testWidgets(
@@ -2134,6 +2131,181 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('Not enough space')), findsOne);
     await choose(tester, 'Download again');
     expect(sent.last, isA<DownloadBook>());
+  });
+
+  group('the card to continue with a book', () {
+    final card = find.byKey(ContinueCard.shapeKey);
+    Rect page(WidgetTester tester) => tester.getRect(find.byType(PlayerPage));
+
+    Future<void> tapContinue(WidgetTester tester) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      await tester.tap(find.text('Continue'));
+      expect((sent.last as PlayBook).isbn, '1');
+      await tester.pump();
+      await tester.pump();
+    }
+
+    /// The player ends where [end] starts.
+    Future<void> checkClosing(WidgetTester tester, Rect end) async {
+      await tester.pump();
+      var last = page(tester);
+      for (var i = 0; i < 14; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(page(tester).top, greaterThan(last.top));
+        last = page(tester);
+      }
+      expect(last.top, closeTo(end.top, 3));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+    }
+
+    testWidgets('turns into the player, which then belongs to the bar', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      final before = tester.getRect(card);
+      final library = tester.getRect(tile('A Book'));
+      await tapContinue(tester);
+      expect(page(tester).topCenter, before.topCenter);
+
+      // Nothing in the library moves when the book is there before the player is.
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('A Book'), findsWidgets);
+      player.tell(playback());
+      await tester.pump();
+      expect(tester.getRect(card), before);
+      expect(tester.getRect(tile('A Book')), library);
+      expect(find.byType(PlayerBarControls), findsNothing);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+      expect(page(tester).topLeft, Offset.zero);
+      expect(find.byTooltip('Pause'), findsOne);
+      expect(find.text('1:00'), findsOne);
+
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump();
+      expect(card, findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(find.byType(PlayerBarControls), findsOne);
+
+      // Once nothing plays, the card is back, and works again.
+      player.tell(null);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsOne);
+    });
+
+    testWidgets('shows the book in the player while it takes long to start', (
+      tester,
+    ) async {
+      await tapContinue(tester);
+      await tester.pumpAndSettle();
+      final inPlayer = find.byType(PlayerPage);
+      Finder there(Finder finder) =>
+          find.descendant(of: inPlayer, matching: finder);
+      expect(there(find.text('A Book')), findsOne);
+      expect(there(find.text('An Author')), findsOne);
+      expect(tester.widget<Slider>(there(find.byType(Slider))).value, 40);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(there(find.byTooltip('Starting')), findsOne);
+      final cover = tester.getRect(there(find.byType(Cover)));
+
+      // There is nothing to control yet.
+      await tester.tap(there(find.byTooltip('Bookmarks')), warnIfMissed: false);
+      await tester.tap(
+        there(find.byTooltip('Forward 30 seconds')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(player.calls, isEmpty);
+
+      store.handle(PlaybackReady(item(start: const Duration(minutes: 1))));
+      expect(player.calls, hasLength(1));
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      // Only what is new appears.
+      expect(tester.getRect(there(find.byType(Cover))), cover);
+      expect(there(find.text('Prologue')), findsOne);
+      await tester.tap(there(find.byTooltip('Forward 30 seconds')));
+      expect(player.calls, hasLength(2));
+      final bar = tester.view.physicalSize.height - 72;
+      await tester.pageBack();
+      await checkClosing(tester, Rect.fromLTWH(16, bar, 380, 64));
+      expect(card, findsNothing);
+    });
+
+    testWidgets('is back if the book cannot be started', (tester) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      final before = tester.getRect(card);
+      await tapContinue(tester);
+      await tester.pumpAndSettle();
+      store.handle(const AudioMissing('1'));
+      await tester.pump();
+      await checkClosing(tester, before);
+      expect(tester.getRect(card), before);
+      expect(find.byType(SnackBar), findsOne);
+
+      // Also before the player is all there.
+      await tester.tap(find.text('Continue'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      store.handle(const AudioMissing('1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(card, findsOne);
+    });
+
+    testWidgets('waits for the listener to say where they were', (
+      tester,
+    ) async {
+      await tapContinue(tester);
+      await tester.pumpAndSettle();
+      store.handle(const PositionLost('1', chapters));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsOne);
+      await tester.tap(find.text('Choose a chapter'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsOne);
+      await tester.tap(find.text('Track 2'));
+      await tester.pumpAndSettle();
+      expect((sent.last as PlayBook).from, const Duration(minutes: 5));
+      expect(find.byType(PlayerPage), findsOne);
+
+      // They can also not say it.
+      store.handle(const PositionLost('1', chapters));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(card, findsOne);
+    });
+
+    testWidgets('is there when the player is closed before the book starts', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      final before = tester.getRect(card);
+      await tapContinue(tester);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await checkClosing(tester, before);
+      expect(card, findsOne);
+      player.tell(playback());
+      await tester.pump();
+      expect(card, findsNothing);
+      expect(find.byType(PlayerBarControls), findsOne);
+      expect(find.byType(PlayerPage), findsNothing);
+    });
   });
 
   group('the page of a book', () {

@@ -76,12 +76,7 @@ class PlayerBar extends StatelessWidget {
                       store,
                       builder: (context, text) => _Problem(text),
                     ),
-                    ValueListenableBuilder(
-                      valueListenable: store.playback.state,
-                      builder: (context, state, _) => state == null
-                          ? const SizedBox.shrink()
-                          : _bar(context, state),
-                    ),
+                    _Shown(store, builder: _bar),
                   ],
                 ),
               ),
@@ -89,12 +84,7 @@ class PlayerBar extends StatelessWidget {
               PositionedDirectional(
                 start: pageMargin + _padding,
                 bottom: _below + _padding,
-                child: ValueListenableBuilder(
-                  valueListenable: store.playback.state,
-                  builder: (context, state, _) => state == null
-                      ? const SizedBox.shrink()
-                      : _cover(context, state),
-                ),
+                child: _Shown(store, builder: _cover),
               ),
             ],
           ),
@@ -189,6 +179,30 @@ class PlayerBar extends StatelessWidget {
           '${formatLength(atSpeed(duration - position, state.speed))} left',
         null => null,
       };
+}
+
+/// Only there while a book is in the player. When the card to continue with one turns into
+/// the player, that is after the card has, or there would be two players for a moment.
+class _Shown extends StatelessWidget {
+  const _Shown(this.store, {required this.builder});
+
+  final AppStore store;
+  final Widget Function(BuildContext context, PlaybackState state) builder;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      store.playback.state,
+      store.playback.continuing,
+    ]),
+    builder: (context, _) => switch (store.playback.state.value) {
+      final state? when store.playback.continuing.value == null => builder(
+        context,
+        state,
+      ),
+      _ => const SizedBox.shrink(),
+    },
+  );
 }
 
 /// What is in the bar, without the cover.

@@ -32,25 +32,11 @@ class BookRoute extends GrowingRoute {
   final String heroTag;
 
   @override
-  Rect? findStart(BuildContext context, BuildContext? below) {
-    Element? cover;
-    void look(Element element) {
-      if (cover != null) return;
-      if (element.widget case Hero(:final tag) when tag == heroTag) {
-        cover = element;
-      } else {
-        element.visitChildren(look);
-      }
-    }
-
-    below?.visitChildElements(look);
-    final box = cover?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return null;
-    return MatrixUtils.transformRect(
-      box.getTransformTo(below!.findRenderObject()),
-      Offset.zero & box.size,
-    );
-  }
+  Rect? findStart(BuildContext context, BuildContext? below) =>
+      GrowingRoute.placeOf(
+        below,
+        (widget) => widget is Hero && widget.tag == heroTag,
+      );
 
   @override
   BorderRadius cornersOf(Rect start) =>

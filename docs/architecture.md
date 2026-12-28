@@ -493,6 +493,11 @@ time with up to 60 waiting.
 - What the page came out of is looked for again when it closes, since the page below can
   change in the meantime. If it is gone, the page fades. The bar isn't looked for:
   `PlayerBar.placeOn` has to match where it is.
+- "Continue" on the card in the library turns the card into the player. Starting a book can
+  take two seconds, so the player shows what the library knows about it until then, without
+  anything to control. While `PlaybackStore.continuing` is set, the card stays and there is
+  no bar, although the book may play already. After that, the player closes into the bar. If
+  the book can't be started, it closes into the card by itself.
 - Flutter remembers the size of a hero from when its page was covered. Playback can start
   after that, so the bar only relies on the size of the one that is shown.
 - Open pages with `openPage` from

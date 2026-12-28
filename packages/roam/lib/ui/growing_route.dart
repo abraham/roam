@@ -24,6 +24,28 @@ abstract class GrowingRoute extends AppPageRoute<void> {
   @protected
   Rect? findStart(BuildContext context, BuildContext? below);
 
+  /// Where the first widget that [isIt] finds is on the page below.
+  @protected
+  static Rect? placeOf(BuildContext? below, bool Function(Widget) isIt) {
+    Element? found;
+    void look(Element element) {
+      if (found != null) return;
+      if (isIt(element.widget)) {
+        found = element;
+      } else {
+        element.visitChildren(look);
+      }
+    }
+
+    below?.visitChildElements(look);
+    final box = found?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    return MatrixUtils.transformRect(
+      box.getTransformTo(below!.findRenderObject()),
+      Offset.zero & box.size,
+    );
+  }
+
   @protected
   BorderRadius cornersOf(Rect start);
 
@@ -159,6 +181,7 @@ abstract class GrowingRoute extends AppPageRoute<void> {
                 progress: progress,
                 color: colorOf(context),
                 picture: pictureOf(context),
+                pictureSize: start.size,
               ),
             ),
         ],
@@ -186,6 +209,7 @@ class _Above extends StatelessWidget {
     required this.progress,
     required this.color,
     required this.picture,
+    required this.pictureSize,
   });
 
   static const _pictureFades = Interval(0, 0.3);
@@ -195,6 +219,7 @@ class _Above extends StatelessWidget {
   final double progress;
   final Color color;
   final Widget? picture;
+  final Size pictureSize;
 
   @override
   Widget build(BuildContext context) {
@@ -219,8 +244,12 @@ class _Above extends StatelessWidget {
                 ),
                 child: opacity == 0 || picture == null
                     ? null
-                    : Align(
+                    : OverflowBox(
                         alignment: Alignment.topCenter,
+                        minWidth: pictureSize.width,
+                        maxWidth: pictureSize.width,
+                        minHeight: pictureSize.height,
+                        maxHeight: pictureSize.height,
                         child: Opacity(
                           opacity: opacity,
                           child: Material(
