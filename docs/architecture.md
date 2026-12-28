@@ -321,6 +321,9 @@ time with up to 60 waiting.
 - The page of a book is in the order of what it is for: which book it is, listening to it,
   what it is about, and what it has in common with others. What is done once per book, such
   as archiving it, is in the menu at the top.
+- A few controls open in a sheet at the bottom, and the chapters in one at the side, where
+  a long list has the whole height. Both are in
+  [sheet.dart](../packages/roam/lib/ui/sheet.dart).
 - What a book has in common with others is a chip on its page: authors, series, narrators,
   genres, and the publisher. [GroupPage](../packages/roam/lib/ui/group_page.dart) is
   the library with only those books. It opens on top, so going back leads to the book, and

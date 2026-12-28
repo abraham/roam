@@ -1,8 +1,9 @@
-import 'dart:async';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/chapter_view.dart';
+import 'package:roam/ui/sheet.dart';
+import 'package:roam/ui/theme.dart';
 import 'package:roam/ui/time.dart';
 
 void openChapters(
@@ -10,19 +11,17 @@ void openChapters(
   List<ChapterView> chapters, {
   required int? current,
   required void Function(Duration start) onChosen,
-}) => unawaited(
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (context) =>
-          ChaptersPage(chapters, current: current, onChosen: onChosen),
-    ),
-  ),
+}) => openSideSheet(
+  context,
+  title: 'Chapters',
+  builder: (context) =>
+      ChapterList(chapters, current: current, onChosen: onChosen),
 );
 
 /// All chapters of a book, starting at the one that plays. Closes when one is
 /// chosen.
-class ChaptersPage extends StatelessWidget {
-  const ChaptersPage(
+class ChapterList extends StatelessWidget {
+  const ChapterList(
     this.chapters, {
     required this.current,
     required this.onChosen,
@@ -39,15 +38,20 @@ class ChaptersPage extends StatelessWidget {
   static const _rowHeight = 56.0;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Chapters')),
-    body: LayoutBuilder(
-      builder: (context, constraints) =>
-          _list(context, constraints.maxHeight / _rowHeight),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _list(
+      context,
+      constraints.maxHeight / _rowHeight,
+      // Next to the time, a title would have no space with large text.
+      isNarrow: constraints.maxWidth < 300 * textScaleOf(context),
     ),
   );
 
-  Widget _list(BuildContext context, double visibleRows) {
+  Widget _list(
+    BuildContext context,
+    double visibleRows, {
+    required bool isNarrow,
+  }) {
     final first = current ?? 0;
     final padding = MediaQuery.paddingOf(context).bottom;
     final rest = chapters.length - first + padding / _rowHeight;
@@ -63,24 +67,28 @@ class ChaptersPage extends StatelessWidget {
       slivers: [
         SliverList.builder(
           itemCount: first,
-          itemBuilder: (context, index) => _row(context, first - 1 - index),
+          itemBuilder: (context, index) =>
+              _row(context, first - 1 - index, isNarrow: isNarrow),
         ),
         SliverList.builder(
           key: _currentKey,
           itemCount: chapters.length - first,
-          itemBuilder: (context, index) => _row(context, first + index),
+          itemBuilder: (context, index) =>
+              _row(context, first + index, isNarrow: isNarrow),
         ),
         SliverPadding(padding: EdgeInsets.only(bottom: padding)),
       ],
     );
   }
 
-  Widget _row(BuildContext context, int index) {
+  Widget _row(BuildContext context, int index, {required bool isNarrow}) {
     final ChapterView(:title, :start) = chapters[index];
     final isCurrent = index == current;
+    final time = Text(formatTime(start));
     return ListTile(
       title: Text(title),
-      trailing: Text(formatTime(start)),
+      subtitle: isNarrow ? time : null,
+      trailing: isNarrow ? null : time,
       leading: Icon(isCurrent ? Icons.graphic_eq_rounded : null),
       selected: isCurrent,
       onTap: () {
