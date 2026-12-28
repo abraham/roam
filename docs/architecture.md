@@ -325,6 +325,8 @@ time with up to 60 waiting.
   open in one at the side, where a long list has the whole height. It is a `Scaffold`, so
   it shows messages that would be behind it otherwise. Both are in
   [sheet.dart](../packages/roam/lib/ui/sheet.dart).
+- What opens over a page has a thin line as its edge, as sheets and menus do. The page
+  behind is almost black, so a color alone is hard to see.
 - What a book has in common with others is a chip on its page: authors, series, narrators,
   genres, and the publisher. [GroupPage](../packages/roam/lib/ui/group_page.dart) is
   the library with only those books. It opens on top, so going back leads to the book, and

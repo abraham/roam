@@ -43,8 +43,13 @@ final ThemeData roamTheme = _theme(
   ),
 );
 
+/// Of sheets, on the sides that aren't at the edge of the screen.
+const sheetRadius = Radius.circular(28);
+
 ThemeData _theme(ColorScheme colors) {
   const expressive = StyleVariant.material3Expressive;
+  // The page behind is almost black, so a darker color alone has no visible edge.
+  final edge = BorderSide(color: colors.outlineVariant);
   return ThemeData(
     colorScheme: colors,
     typography: Typography.material2025(colorScheme: colors),
@@ -68,8 +73,22 @@ ThemeData _theme(ColorScheme colors) {
         borderSide: BorderSide.none,
       ),
     ),
+    // `openSideSheet` has the same look.
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: colors.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(
+        side: edge,
+        borderRadius: const BorderRadius.vertical(top: sheetRadius),
+      ),
+    ),
     // The usual one is almost the color of a sheet.
-    popupMenuTheme: PopupMenuThemeData(color: colors.surfaceContainerHighest),
+    popupMenuTheme: PopupMenuThemeData(
+      color: colors.surfaceContainerHighest,
+      shape: RoundedRectangleBorder(
+        side: edge,
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
+      ),
+    ),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );
 }
