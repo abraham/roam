@@ -60,6 +60,17 @@ FakeLibroFm _fakeLibroFm() {
         at: now.subtract(const Duration(days: 3)),
         note: 'From an app of Libro.fm',
       );
+  // Hardcover doesn't know some of them, and others only by their title.
+  for (var i = 1; i <= _bookCount; i++) {
+    if (i % 5 == 4) continue;
+    libroFm.addToCatalog(
+      i,
+      '${libroFm.books[i - 1]['title']}${i % 5 == 3 ? ': A Subtitle' : ''}',
+      author: 'Author ${i % 7}',
+      isbn: i.isOdd ? FakeLibroFm.isbn(i) : null,
+      series: [if (i % 4 == 0) (i % 11, 'Series ${i % 11}', i / 4)],
+    );
+  }
   // The listener finished some books, and archived half of those. They are in others, but
   // not in the first one.
   for (var i = 4; i <= _bookCount; i++) {

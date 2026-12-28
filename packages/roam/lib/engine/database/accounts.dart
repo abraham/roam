@@ -23,6 +23,7 @@ extension AccountTables on AppDatabase {
   /// Because the listener asked for it. Leaves nothing of the account. Settings
   /// aren't about it.
   void deleteAccount() => _transaction(() {
+    _deleteCatalog();
     for (final table in const [
       'bookmarks',
       'positions',

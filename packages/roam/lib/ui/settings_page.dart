@@ -32,6 +32,7 @@ class SettingsPage extends StatelessWidget {
         store.settings,
         store.catalog.state,
         store.catalog.connectState,
+        store.catalog.count,
       ]),
       builder: (context, _) => ListView(
         children: [
@@ -109,10 +110,16 @@ class SettingsPage extends StatelessWidget {
         ],
         CatalogState.connected => [
           const _Header('Series and authors'),
-          const ListTile(
-            leading: Icon(Icons.auto_stories_outlined),
-            title: Text('Hardcover'),
-            subtitle: Text('Connected'),
+          ListTile(
+            leading: const Icon(Icons.auto_stories_outlined),
+            title: const Text('Hardcover'),
+            subtitle: Text(switch (store.catalog.count.value) {
+              CatalogCounted(isRunning: true) =>
+                'Connected. Looking up your books…',
+              CatalogCounted(:final found, :final total) when total > 0 =>
+                'Connected. It knows $found of ${formatCount(total, 'book')}.',
+              _ => 'Connected',
+            }),
           ),
           ListTile(
             leading: const Icon(Icons.link_off_rounded),

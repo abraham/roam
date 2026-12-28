@@ -27,6 +27,7 @@ final class Library {
     required this._sync,
     required this._bookmarks,
     required this._percentOf,
+    required this._onUpdated,
   });
 
   /// How long an answer of Libro.fm is good enough when the app is opened again.
@@ -43,6 +44,9 @@ final class Library {
 
   /// How much of a book is downloaded, if it is being downloaded now.
   final int? Function(String isbn) _percentOf;
+
+  /// Called after Libro.fm said what is in the library.
+  final void Function() _onUpdated;
 
   /// The latest view, if the UI asked for one.
   int? _viewId;
@@ -202,6 +206,7 @@ final class Library {
     _isRefreshing = false;
     // Android and the UI wait for this, whatever happened.
     _emit(RefreshEnded(problem, updatedAt: updatedAt));
+    if (problem == null) _onUpdated();
   }
 
   /// Without this, a refresh for the next login would have to wait.

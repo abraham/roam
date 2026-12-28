@@ -147,4 +147,21 @@ const _migrations = [
       PRIMARY KEY (isbn, place)
     ) STRICT, WITHOUT ROWID;
     ''',
+  '''
+    -- Which book of Hardcover each one is, or null if it wasn't found.
+    CREATE TABLE catalog_matches (
+      isbn TEXT PRIMARY KEY REFERENCES books,
+      book_id INTEGER,
+      checked_at INTEGER NOT NULL
+    ) STRICT;
+    -- The series that those are in, by the IDs of Hardcover.
+    CREATE TABLE catalog_places (
+      book_id INTEGER NOT NULL,
+      place INTEGER NOT NULL,
+      series_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      position REAL,
+      PRIMARY KEY (book_id, place)
+    ) STRICT, WITHOUT ROWID;
+    ''',
 ];
