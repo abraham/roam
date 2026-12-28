@@ -593,24 +593,33 @@ alone:
   plays at the same time, and also opens the player.
 - `tool/cold_start.sh` prints how long the stored library takes to appear.
 
-Both on a Pixel 11 Pro XL with Android 17 at 120 Hz, once each, in December 2026. A cold
-start is measured in release mode, and everything else in profile mode:
+Both on a Pixel 11 Pro XL with Android 17 at 120 Hz, in December 2026. A cold start is
+measured in release mode, and everything else in profile mode. The results with `--busy` are
+from two runs after the bars started to float over the pages, and pages to grow out of
+covers. The others, and the play tap, are from one run before that:
 
 | Measure | Result | With `--busy` | Target |
 |---|---|---|---|
 | Cold start to the stored library | 150 to 216 ms | | under 500 ms |
-| UI time per frame while flinging, p99 | 5.35 ms | 5.69 ms | under 8 ms |
-| Raster time per frame while flinging, p99 | 6.47 ms | 7.83 ms | under 8 ms |
+| UI time per frame while flinging, p99 | 5.35 ms | 5.63 ms | under 8 ms |
+| Raster time per frame while flinging, p99 | 6.47 ms | 7.04 ms | under 8 ms |
 | Frames over 16 ms in 30 seconds of flinging | **1** | **1** | 0 |
-| Longest time to apply an event | **2.61 ms** | **3.58 ms** | under 1 ms |
-| Book tap to its details, and back | 12 to 46 ms | 15 to 33 ms | under 50 ms |
-| Filter tap to its results | 22 to 32 ms | 16 to 37 ms | under 50 ms |
+| Longest time to apply an event | **2.61 ms** | **3.05 ms** | under 1 ms |
+| Book tap to its details, and back | 12 to 46 ms | 9 to 39 ms | under 50 ms |
+| Player bar tap to the player, and back | | 14 to 28 ms | under 50 ms |
+| Filter tap to its results | 22 to 32 ms | 10 to 33 ms | under 50 ms |
 | Play tap to the player saying that it plays | | 158 ms | under 300 ms |
 
-- The frames over 16 ms took 23.72 and 20.41 ms to raster, and less than 1 ms in Dart.
-- 99% of the events took up to 0.09 ms, and up to 0.83 ms with `--busy`.
+- The floating bars and the animations didn't make flinging slower. Of five versions from
+  before to after them, flung through three times each, the raster p99 was 6.3 to 6.7 ms on
+  average.
+- **While it only plays**, with everything downloaded already, the raster p99 is higher and
+  mostly over the target: 7.5 to 9.1 ms, also before the bars floated. `--busy` deletes the
+  data of the test app first, so that it always downloads, and results can be compared.
+- The frames over 16 ms took 20 to 24 ms to raster, and up to 2.8 ms in Dart.
+- 99% of the events took up to 0.09 ms, and up to 0.30 ms with `--busy`.
 - There is no target for the frames while a page opens or closes. The slowest one of each
-  took 2 to 10 ms, and 11 to 21 ms with `--busy`, where 8.3 ms is the time for one.
+  took 2 to 10 ms, and 9 to 21 ms with `--busy`, where 8.3 ms is the time for one.
 - Playing was measured right after a cold start, where the player has to start too.
 
 Not measured yet: an older phone.
