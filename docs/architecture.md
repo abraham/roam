@@ -9,6 +9,7 @@ they are implemented.
 | Package | Owns | Must not use |
 |---|---|---|
 | `librofm` | Libro.fm authentication, requests, models, pagination, and errors | Flutter, app storage |
+| `hardcover` | Read-only access to the book catalog of Hardcover, and connecting an account to it. The app doesn't use it yet | Flutter, app storage |
 | `roam` | Everything else: UI, state, playback, persistence, downloads, and Android | |
 
 `roam` depends on `librofm` through the Dart workspace, never the other way
@@ -18,6 +19,20 @@ around.
 that sets no timeouts. Its exceptions separate a rejected login from every other
 failure, for the signed-out banner. Its models compare by value, so the engine can tell
 which books changed. See [libro-fm-api.md](libro-fm-api.md) for what it relies on.
+
+`hardcover` relies on the [documentation of its API](https://docs.hardcover.app/api/getting-started/),
+which is in beta:
+
+- Its queries are in [queries.dart](../packages/hardcover/lib/src/queries.dart), and were
+  valid for the published schema in December 2026. `tool/check_catalog.dart` tries them
+  with a token of your own.
+- Hardcover plans to limit how deep queries go. These go deeper than the 3 levels it has
+  mentioned, as do the examples in its documentation, so they can need to be split.
+- People connect their own account with OAuth, which needs an app that is registered with
+  Hardcover. Its ID isn't secret. Only ask for `read:catalog`.
+- A refresh token works once. Using it twice disconnects the account, so only one thing
+  can refresh at a time, and the new one has to be saved first.
+- Rate limits count for the whole account, and only for top-level fields.
 
 ## Layout of `roam`
 

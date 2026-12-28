@@ -51,6 +51,8 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - run: dart test
+        working-directory: packages/hardcover
+      - run: dart test
         working-directory: packages/librofm
       - run: flutter test
         working-directory: packages/roam

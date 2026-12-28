@@ -1,0 +1,183 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
+
+import 'api.dart';
+import 'config.dart';
+import 'exceptions.dart';
+import 'json.dart';
+
+/// What is needed to use an account.
+final class HardcoverTokens {
+  const HardcoverTokens({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresIn,
+  });
+
+  final String accessToken;
+
+  /// Works once. Each use returns another one, which has to be saved.
+  final String refreshToken;
+
+  /// How long [accessToken] works, from when it was received.
+  final Duration expiresIn;
+}
+
+/// A sign-in that waits for the person to come back from the browser.
+///
+/// The app can be stopped while they are there, so save [state] and [codeVerifier]
+/// where others can't read them. Delete them after that.
+final class HardcoverSignIn {
+  const HardcoverSignIn({
+    required this.url,
+    required this.state,
+    required this.codeVerifier,
+  });
+
+  /// The page to open in a browser.
+  final Uri url;
+
+  final String state;
+  final String codeVerifier;
+}
+
+/// Connects and disconnects accounts, with OAuth 2 and PKCE.
+///
+/// Add no interceptor to [Dio] that logs requests: they contain tokens.
+class HardcoverAuth {
+  /// [clientId] and [redirectUri] are those of an app that is registered at
+  /// https://hardcover.app/account/developer-apps as a mobile app, so it has no secret.
+  HardcoverAuth(
+    Dio dio, {
+    required this._clientId,
+    required this._redirectUri,
+    HardcoverConfig config = const HardcoverConfig(),
+  }) : _api = Api(dio, config),
+       _issuer = Api.checkUrl(config.apiUrl),
+       _siteUrl = Api.checkUrl(config.siteUrl);
+
+  /// Only reads what everyone can see: no library, reviews, or profile.
+  static const _scope = 'read:catalog';
+
+  static final _random = Random.secure();
+
+  final Api _api;
+  final String _clientId;
+  final Uri _redirectUri;
+  final String _issuer;
+  final String _siteUrl;
+
+  /// Starts a sign-in. Hardcover asks the person whether to allow it, and then opens the
+  /// redirect URI, which [finish] needs.
+  HardcoverSignIn start() {
+    final state = _secret();
+    final codeVerifier = _secret();
+    return HardcoverSignIn(
+      url: Uri.parse('$_siteUrl/oauth2/authorize').replace(
+        queryParameters: {
+          'response_type': 'code',
+          'client_id': _clientId,
+          'redirect_uri': '$_redirectUri',
+          'state': state,
+          'code_challenge': codeChallenge(codeVerifier),
+          'code_challenge_method': 'S256',
+          'scope': _scope,
+        },
+      ),
+      state: state,
+      codeVerifier: codeVerifier,
+    );
+  }
+
+  /// Exchanges what is in [redirect] for tokens. [state] and [codeVerifier] are those of
+  /// the [HardcoverSignIn].
+  ///
+  /// Throws a [HardcoverDeniedException] if the person said no, and a
+  /// [HardcoverRedirectException] if something else opened the redirect URI. The sign-in
+  /// still waits after that one.
+  Future<HardcoverTokens> finish(
+    Uri redirect, {
+    required String state,
+    required String codeVerifier,
+    CancelToken? cancelToken,
+  }) async {
+    final answer = redirect.queryParameters;
+    if (answer['state'] != state) {
+      throw const HardcoverRedirectException('the state is wrong');
+    }
+    if (answer['iss'] != _issuer) {
+      throw const HardcoverRedirectException('the issuer is wrong');
+    }
+    if (answer['error'] case final error?) {
+      if (error == 'access_denied') throw const HardcoverDeniedException();
+      throw const HardcoverRedirectException('the sign-in failed');
+    }
+    final code = answer['code'] ?? '';
+    if (code.isEmpty) {
+      throw const HardcoverRedirectException('there is no code');
+    }
+    return _tokens({
+      'grant_type': 'authorization_code',
+      'code': code,
+      'redirect_uri': '$_redirectUri',
+      'code_verifier': codeVerifier,
+    }, cancelToken);
+  }
+
+  /// Exchanges a refresh token for new tokens. Save them before anything else.
+  ///
+  /// Never use the same refresh token twice, not even at the same time: Hardcover takes
+  /// that for a stolen one, and disconnects the account. If this fails without an
+  /// answer, the token can have been used already.
+  ///
+  /// Throws a [HardcoverUnauthorizedException] if the account has to be connected again.
+  Future<HardcoverTokens> refresh(
+    String refreshToken, {
+    CancelToken? cancelToken,
+  }) => _tokens({
+    'grant_type': 'refresh_token',
+    'refresh_token': refreshToken,
+  }, cancelToken);
+
+  /// Disconnects the account. Either of its tokens does that for both.
+  Future<void> revoke(String token, {CancelToken? cancelToken}) => _api.submit(
+    '/oauth2/revoke',
+    {'token': token, 'client_id': _clientId},
+    cancelToken: cancelToken,
+  );
+
+  Future<HardcoverTokens> _tokens(
+    Map<String, String> form,
+    CancelToken? cancelToken,
+  ) async {
+    final Json? json;
+    try {
+      json = await _api.submit('/oauth2/token', {
+        ...form,
+        'client_id': _clientId,
+      }, cancelToken: cancelToken);
+    } on HardcoverUnauthorizedException catch (e) {
+      // Connecting again doesn't help if it is about the app, such as `invalid_client`.
+      if (e.error == 'invalid_grant') rethrow;
+      throw HardcoverServerException(401, error: e.error);
+    }
+    if (json == null) throw const HardcoverFormatException('not JSON');
+    return HardcoverTokens(
+      accessToken: json.string('access_token'),
+      refreshToken: json.string('refresh_token'),
+      expiresIn: Duration(seconds: json.integer('expires_in')),
+    );
+  }
+
+  static String _secret() =>
+      _encode([for (var i = 0; i < 32; i++) _random.nextInt(256)]);
+}
+
+/// Proves later that the app with [codeVerifier] is the one that started the sign-in.
+String codeChallenge(String codeVerifier) =>
+    _encode(sha256.convert(ascii.encode(codeVerifier)).bytes);
+
+String _encode(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');

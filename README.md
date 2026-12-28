@@ -16,6 +16,8 @@ same as in Libro.fm's own apps. [PLAN.md](PLAN.md) describes what is planned, an
 
 - [packages/librofm](packages/librofm): Dart client for Libro.fm, based on
   [what is known about its API](docs/libro-fm-api.md)
+- [packages/hardcover](packages/hardcover): Dart client for the book catalog of
+  [Hardcover](https://hardcover.app), which the app doesn't use yet
 - [packages/roam](packages/roam): Flutter application, for Android only
 
 ## Development
@@ -25,9 +27,10 @@ Install the Flutter version in
 root of the repository:
 
 ```sh
-flutter pub get               # both packages share one pubspec.lock
+flutter pub get               # all packages share one pubspec.lock
 dart format .
 flutter analyze
+(cd packages/hardcover && dart test)
 (cd packages/librofm && dart test)
 (cd packages/roam && flutter test)
 (cd packages/roam && flutter run)   # needs a device with Android 14 or later
