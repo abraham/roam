@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/remote_data.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/stores/account_store.dart';
 
 /// Has to be in something that scrolls, since the keyboard takes a lot of space.
@@ -159,7 +160,8 @@ class _SignInPageState extends State<SignInPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Sign in')),
-    body: SingleChildScrollView(child: SignInForm(widget.store)),
+    extendBodyBehindAppBar: true,
+    appBar: const PageBar(title: Text('Sign in')),
+    body: PageOfOne(SignInForm(widget.store)),
   );
 }

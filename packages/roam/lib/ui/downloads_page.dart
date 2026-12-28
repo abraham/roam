@@ -8,6 +8,7 @@ import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/message.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/stores/app_store.dart';
 
 void openDownloads(BuildContext context, AppStore store) => Navigator.of(
@@ -41,38 +42,33 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Downloads')),
+    extendBodyBehindAppBar: true,
+    appBar: const PageBar(title: Text('Downloads')),
     body: ValueListenableBuilder(
       valueListenable: _downloads,
       builder: (context, state, _) => switch (state) {
         Initial() || Pending() => const Loading('Loading downloads'),
-        Failure() => SingleChildScrollView(
-          child: LoadingFailed(
+        Failure() => PageOfOne(
+          LoadingFailed(
             "The downloads couldn't be loaded",
             onRetry: () => widget.store.retry(
               () => widget.store.library.downloads.askAgain(()),
             ),
           ),
         ),
-        Success(data: final event) when event.downloads.isEmpty =>
-          SingleChildScrollView(
-            child: Message(
-              Icons.download_done_rounded,
-              'No downloads',
-              event.summary,
-            ),
+        Success(data: final event) when event.downloads.isEmpty => PageOfOne(
+          Message(Icons.download_done_rounded, 'No downloads', event.summary),
+        ),
+        Success(data: final event) => PageList(
+          SliverList.builder(
+            itemCount: event.downloads.length + 1,
+            itemBuilder: (context, index) => index == 0
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: Text(event.summary),
+                  )
+                : _row(event.downloads[index - 1]),
           ),
-        Success(data: final event) => ListView.builder(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom + 16,
-          ),
-          itemCount: event.downloads.length + 1,
-          itemBuilder: (context, index) => index == 0
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  child: Text(event.summary),
-                )
-              : _row(event.downloads[index - 1]),
         ),
       },
     ),

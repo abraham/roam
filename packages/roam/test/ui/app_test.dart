@@ -7,14 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show
-        ChoiceChip,
-        FilterChip,
-        IconButton,
-        Icons,
-        ListTile,
-        ListView,
-        TextField;
+    show AppBar, ChoiceChip, FilterChip, IconButton, Icons, ListTile, TextField;
 import 'package:roam/browser/browser.dart';
 import 'package:roam/jobs/download_jobs.dart';
 import 'package:roam/jobs/refresh_jobs.dart';
@@ -1201,7 +1194,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'title');
       await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView), const Offset(0, -3000));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
       await tester.pumpAndSettle();
       expect(shown(tester), isNot(contains('100')));
       await tester.enterText(find.byType(TextField), 'title 1');
@@ -2659,6 +2652,48 @@ void main() {
       await tester.pump();
       expect(find.textContaining("can't be played"), findsOne);
     });
+
+    testWidgets(
+      'has a bar at the top that pages scroll under, with their title '
+      'once that is gone',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        showBooks([
+          for (var i = 1; i <= 40; i++)
+            BookView(isbn: '$i', title: 'Book $i', authors: 'An Author'),
+        ]);
+        await pumpApp(tester);
+        await tester.pumpAndSettle();
+        final title = find.text('Library');
+        // Only one of them can be read.
+        expect(title, findsExactly(2));
+        expect(find.bySemanticsLabel('Library'), findsOne);
+        final bar = tester.getRect(find.byType(AppBar));
+
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel('Library'), findsOne);
+        // Books are behind it, and it has no color to hide them.
+        expect(
+          tester.widgetList<BookTile>(find.byType(BookTile)).where((tile) {
+            final rect = tester.getRect(find.byWidget(tile));
+            return rect.top < bar.bottom && rect.bottom > bar.top;
+          }),
+          isNotEmpty,
+        );
+        expect(
+          tester.widget<AppBar>(find.byType(AppBar)).backgroundColor!.a,
+          0,
+        );
+
+        // What a keyboard or a screen reader goes to isn't behind it.
+        final behind = find.byType(BookTile).first;
+        tester.renderObject(behind).showOnScreen();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(behind).top, greaterThanOrEqualTo(bar.bottom));
+        semantics.dispose();
+      },
+    );
 
     testWidgets('covers no book at the end of a page', (tester) async {
       showBooks([

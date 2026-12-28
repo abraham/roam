@@ -14,6 +14,7 @@ import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/group_chip.dart';
 import 'package:roam/ui/loading.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/start_builder.dart';
 import 'package:roam/ui/stores/app_store.dart';
@@ -75,25 +76,27 @@ class _BookPageState extends State<BookPage> {
     builder: (context, _) {
       final book = widget.book.value;
       return Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: PageBar(
+          color: coverColor(book.color),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.more_vert_rounded),
+              tooltip: 'More for this book',
+              onPressed: () => openActions(
+                context,
+                widget.store,
+                widget.book,
+                hasMain: false,
+              ),
+            ),
+          ],
+        ),
         body: DecoratedBox(
           decoration: coverBackground(book.color),
           child: CustomScrollView(
             slivers: [
-              CoverAppBar(
-                book.color,
-                actions: [
-                  IconButton(
-                    icon: const Icon(Icons.more_vert_rounded),
-                    tooltip: 'More for this book',
-                    onPressed: () => openActions(
-                      context,
-                      widget.store,
-                      widget.book,
-                      hasMain: false,
-                    ),
-                  ),
-                ],
-              ),
+              const PageStart(),
               SliverToBoxAdapter(
                 child: SafeArea(
                   top: false,

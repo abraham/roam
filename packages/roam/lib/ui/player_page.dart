@@ -10,6 +10,7 @@ import 'package:roam/model/settings.dart';
 import 'package:roam/ui/bookmarks_sheet.dart';
 import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/cover.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/position_builder.dart';
 import 'package:roam/ui/save_problem.dart';
@@ -30,18 +31,23 @@ class PlayerPage extends StatelessWidget {
   final AppStore store;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: ValueListenableBuilder(
-      valueListenable: store.playback.state,
-      builder: (context, state, _) {
-        if (state == null) return const SizedBox.shrink();
-        final book = store.library.find(state.isbn);
-        return ListenableBuilder(
-          listenable: Listenable.merge([book]),
-          builder: (context, _) => _content(context, state, book?.value),
-        );
-      },
-    ),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: store.playback.state,
+    builder: (context, state, _) {
+      final book = state == null ? null : store.library.find(state.isbn);
+      return ListenableBuilder(
+        listenable: Listenable.merge([book]),
+        builder: (context, _) => Scaffold(
+          extendBodyBehindAppBar: true,
+          appBar: PageBar(color: coverColor(book?.value.color)),
+          body: state == null
+              ? null
+              : Builder(
+                  builder: (context) => _content(context, state, book?.value),
+                ),
+        ),
+      );
+    },
   );
 
   Widget _content(BuildContext context, PlaybackState state, BookView? book) =>
@@ -49,7 +55,7 @@ class PlayerPage extends StatelessWidget {
         decoration: coverBackground(book?.color),
         child: CustomScrollView(
           slivers: [
-            CoverAppBar(book?.color),
+            const PageStart(),
             SliverFillRemaining(
               hasScrollBody: false,
               child: SafeArea(

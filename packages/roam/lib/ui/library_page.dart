@@ -9,6 +9,7 @@ import 'package:roam/ui/book_grid.dart';
 import 'package:roam/ui/book_tile.dart';
 import 'package:roam/ui/continue_card.dart';
 import 'package:roam/ui/message.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/search_page.dart';
 import 'package:roam/ui/settings_page.dart';
@@ -26,6 +27,29 @@ class LibraryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    extendBodyBehindAppBar: true,
+    appBar: PageBar(
+      title: const Text('Library'),
+      isTitleInPage: true,
+      actions: [
+        ValueListenableBuilder(
+          valueListenable: store.library.state,
+          builder: (context, state, _) => switch (state) {
+            Success(data: [_, ...]) => IconButton(
+              icon: const Icon(Icons.search_rounded),
+              tooltip: 'Search',
+              onPressed: () => openSearch(context, store),
+            ),
+            _ => const SizedBox.shrink(),
+          },
+        ),
+        IconButton(
+          icon: const Icon(Icons.settings_outlined),
+          tooltip: 'Settings',
+          onPressed: () => openSettings(context, store),
+        ),
+      ],
+    ),
     body: SafeArea(
       top: false,
       bottom: false,
@@ -40,28 +64,15 @@ class LibraryPage extends StatelessWidget {
         ]),
         builder: (context, _) => RefreshIndicator(
           onRefresh: store.library.refreshNow,
+          edgeOffset: MediaQuery.paddingOf(context).top,
           notificationPredicate: (notification) =>
               store.account.account.value is HasAccount &&
               notification.depth == 0,
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-              SliverAppBar.medium(
-                title: const Text('Library'),
-                actions: [
-                  if (store.library.state.value case Success(data: [_, ...]))
-                    IconButton(
-                      icon: const Icon(Icons.search_rounded),
-                      tooltip: 'Search',
-                      onPressed: () => openSearch(context, store),
-                    ),
-                  IconButton(
-                    icon: const Icon(Icons.settings_outlined),
-                    tooltip: 'Settings',
-                    onPressed: () => openSettings(context, store),
-                  ),
-                ],
-              ),
+              const PageStart(),
+              const PageTitle('Library'),
               ..._content(context),
             ],
           ),

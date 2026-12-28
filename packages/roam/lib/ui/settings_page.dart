@@ -10,6 +10,7 @@ import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/confirm.dart';
 import 'package:roam/ui/downloads_page.dart';
 import 'package:roam/ui/match_page.dart';
+import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/speed_sheet.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/time.dart';
@@ -24,7 +25,8 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
+    extendBodyBehindAppBar: true,
+    appBar: const PageBar(title: Text('Settings')),
     body: ListenableBuilder(
       listenable: Listenable.merge([
         store.account.account,
@@ -35,32 +37,34 @@ class SettingsPage extends StatelessWidget {
         store.catalog.connectState,
         store.catalog.count,
       ]),
-      builder: (context, _) => ListView(
-        children: [
-          if (store.account.account.value case final HasAccount account)
-            ..._account(context, account),
-          if (store.account.account.value is HasAccount) ..._catalog(context),
-          const _Header('Listening'),
-          ..._listening(context, store.settings.value),
-          const _Header('About'),
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text('Roam ${appBuildName ?? '(development)'}'),
-            subtitle: Text(
-              'An open-source, independent app for Libro.fm. It is not '
-              'affiliated with, endorsed by, or sponsored by Libro.fm.',
+      builder: (context, _) => PageList(
+        SliverList.list(
+          children: [
+            if (store.account.account.value case final HasAccount account)
+              ..._account(context, account),
+            if (store.account.account.value is HasAccount) ..._catalog(context),
+            const _Header('Listening'),
+            ..._listening(context, store.settings.value),
+            const _Header('About'),
+            const ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('Roam ${appBuildName ?? '(development)'}'),
+              subtitle: Text(
+                'An open-source, independent app for Libro.fm. It is not '
+                'affiliated with, endorsed by, or sponsored by Libro.fm.',
+              ),
             ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.description_outlined),
-            title: const Text('Open-source licenses'),
-            onTap: () => showLicensePage(
-              context: context,
-              applicationName: 'Roam',
-              applicationVersion: appBuildName,
+            ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('Open-source licenses'),
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'Roam',
+                applicationVersion: appBuildName,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
