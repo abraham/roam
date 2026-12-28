@@ -164,4 +164,44 @@ const _migrations = [
       PRIMARY KEY (book_id, place)
     ) STRICT, WITHOUT ROWID;
     ''',
+  '''
+    -- Now also says which books have several of a series in them. All books are looked up
+    -- again for that.
+    DELETE FROM catalog_matches;
+    DROP TABLE catalog_places;
+    CREATE TABLE catalog_places (
+      book_id INTEGER NOT NULL,
+      place INTEGER NOT NULL,
+      series_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      position REAL,
+      is_compilation INTEGER NOT NULL,
+      PRIMARY KEY (book_id, place)
+    ) STRICT, WITHOUT ROWID;
+    -- The series of Hardcover that were opened. Without a name if there is none.
+    CREATE TABLE catalog_series (
+      id INTEGER PRIMARY KEY,
+      name TEXT,
+      checked_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE catalog_series_books (
+      series_id INTEGER NOT NULL REFERENCES catalog_series,
+      place INTEGER NOT NULL,
+      book_id INTEGER NOT NULL,
+      position REAL,
+      label TEXT,
+      is_compilation INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      subtitle TEXT,
+      -- As JSON, with the ID and the name of each.
+      authors TEXT NOT NULL,
+      cover_url TEXT,
+      released_at INTEGER,
+      release_year INTEGER,
+      readers INTEGER NOT NULL,
+      -- Of its audiobooks, as JSON.
+      isbns TEXT NOT NULL,
+      PRIMARY KEY (series_id, place)
+    ) STRICT, WITHOUT ROWID;
+    ''',
 ];

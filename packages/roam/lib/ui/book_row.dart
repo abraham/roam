@@ -49,7 +49,7 @@ class BookRow extends StatelessWidget {
                       size: 72,
                       heroTag: coverTag(book.isbn),
                     ),
-                    Expanded(child: _text(context, book)),
+                    Expanded(child: _text(book)),
                   ],
                 ),
               ),
@@ -64,15 +64,48 @@ class BookRow extends StatelessWidget {
     ),
   );
 
-  Widget _text(BuildContext context, BookView book) {
-    final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
+  Widget _text(BookView book) {
     final BookView(:title, :authors, :progress, :download) = book;
-    final status = [
-      ?describeDownload(download) ??
-          progress?.text ??
-          (saysNotStarted ? 'Not started' : null),
-      if (book.isArchived) 'Archived',
-    ].join(', ');
+    return BookText(
+      number: number,
+      title: title,
+      authors: authors,
+      status: [
+        ?describeDownload(download) ??
+            progress?.text ??
+            (saysNotStarted ? 'Not started' : null),
+        if (book.isArchived) 'Archived',
+      ].join(', '),
+      percent: switch (progress) {
+        BookProgress(:final percent, isFinished: false) => percent,
+        _ => null,
+      },
+    );
+  }
+}
+
+/// What a row says about a book. Leaves out what is empty.
+class BookText extends StatelessWidget {
+  const BookText({
+    required this.title,
+    required this.authors,
+    required this.status,
+    this.number,
+    this.percent,
+    super.key,
+  });
+
+  final String? number;
+  final String title;
+  final String authors;
+  final String status;
+
+  /// How far the listener is.
+  final int? percent;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -103,8 +136,7 @@ class BookRow extends StatelessWidget {
               color: colors.onSurfaceVariant,
             ),
           ),
-        if (progress case BookProgress(:final percent?, isFinished: false))
-          ListeningProgress(percent),
+        if (percent case final percent?) ListeningProgress(percent),
       ],
     );
   }

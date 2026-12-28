@@ -18,17 +18,38 @@ double coverRadius(double size) => switch (size) {
 ///
 /// Screen readers skip it, since the title is always next to it.
 class Cover extends StatefulWidget {
-  const Cover(
+  Cover(
     this.store,
-    this.book, {
+    BookView book, {
     required this.size,
     this.heroTag,
     this.overlay,
     super.key,
-  });
+  }) : url = book.coverUrl,
+       color = book.color,
+       isWhole = false;
+
+  /// One that can be of a paperback, which is higher than wide. All of it is visible.
+  const Cover.other(
+    this.store,
+    this.url, {
+    required this.size,
+    this.overlay,
+    super.key,
+  }) : color = null,
+       heroTag = null,
+       isWhole = true;
 
   final CoverStore store;
-  final BookView book;
+
+  /// What to ask the engine for, or null if there is none.
+  final String? url;
+
+  /// See [BookView.color].
+  final int? color;
+
+  /// Whether to leave space next to it instead of cutting it off.
+  final bool isWhole;
   final double size;
 
   /// Moves the cover to the one with the same tag on another page.
@@ -54,11 +75,11 @@ class _CoverState extends State<Cover> {
   @override
   void didUpdateWidget(Cover old) {
     super.didUpdateWidget(old);
-    if (old.book.coverUrl != widget.book.coverUrl) _want();
+    if (old.url != widget.url) _want();
   }
 
   void _want() {
-    final url = widget.book.coverUrl;
+    final url = widget.url;
     _cover = url == null ? null : widget.store.want(url);
   }
 
@@ -120,9 +141,9 @@ class _CoverState extends State<Cover> {
   );
 
   Widget _image(BuildContext context) {
-    final placeholder = _Placeholder(widget.book.color);
+    final placeholder = _Placeholder(widget.color);
     final none = _Placeholder(
-      widget.book.color,
+      widget.color,
       icon: Icon(
         Icons.menu_book_rounded,
         size: widget.size * 0.3,
@@ -138,25 +159,44 @@ class _CoverState extends State<Cover> {
       builder: (context, cover, _) => switch (cover) {
         Initial() || Pending() => placeholder,
         Failure() => none,
-        Success(data: final path) => Image(
-          image: ResizeImage(FileImage(File(path)), width: pixels),
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          frameBuilder: (_, image, frame, _) =>
-              frame == null ? placeholder : image,
-          errorBuilder: (_, error, _) {
-            // Asking again only helps if it is gone, not if it can't be decoded.
-            if (error is PathNotFoundException) {
-              // Not while widgets are being built.
-              final (store, url) = (widget.store, widget.book.coverUrl!);
-              scheduleMicrotask(() => store.lose(url, path));
-            }
-            return none;
-          },
+        Success(data: final path) => _Backed(
+          isBacked: widget.isWhole,
+          child: Image(
+            image: ResizeImage(FileImage(File(path)), width: pixels),
+            fit: widget.isWhole ? BoxFit.contain : BoxFit.cover,
+            gaplessPlayback: true,
+            frameBuilder: (_, image, frame, _) =>
+                frame == null ? placeholder : image,
+            errorBuilder: (_, error, _) {
+              // Asking again only helps if it is gone, not if it can't be decoded.
+              if (error is PathNotFoundException) {
+                // Not while widgets are being built.
+                final (store, url) = (widget.store, widget.url!);
+                scheduleMicrotask(() => store.lose(url, path));
+              }
+              return none;
+            },
+          ),
         ),
       },
     );
   }
+}
+
+/// Something behind an image that doesn't fill its square.
+class _Backed extends StatelessWidget {
+  const _Backed({required this.isBacked, required this.child});
+
+  final bool isBacked;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => isBacked
+      ? ColoredBox(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: child,
+        )
+      : child;
 }
 
 /// Shows what is below a cover until that is decoded.

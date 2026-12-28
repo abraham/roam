@@ -2,9 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/group_view.dart';
+import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/ui/book_grid.dart';
 import 'package:roam/ui/loading.dart';
+import 'package:roam/ui/missing_book.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/search_page.dart';
 import 'package:roam/ui/stores/app_store.dart';
@@ -19,7 +21,8 @@ void openGroup(BuildContext context, AppStore store, GroupId group) =>
     );
 
 /// The library with only the books of a group, such as an author. It has the archived
-/// ones too, since a series would look incomplete otherwise.
+/// ones too, since a series would look incomplete otherwise. A series also has the books
+/// that the listener doesn't have, if Hardcover knows them.
 class GroupPage extends StatefulWidget {
   const GroupPage(this.store, this.group, {super.key});
 
@@ -64,7 +67,7 @@ class _GroupPageState extends State<GroupPage> {
           final books = {
             for (final section
                 in state.dataOrNull?.sections ?? const <GroupSection>[])
-              for (final GroupEntry(:isbn) in section.entries)
+              for (final OwnBook(:isbn) in section.entries.whereType())
                 isbn: ?library.find(isbn),
           };
           return ListenableBuilder(
@@ -112,21 +115,27 @@ class _GroupPageState extends State<GroupPage> {
       for (final section in view.sections)
         (
           section: section,
-          isbns: [
-            for (final GroupEntry(:isbn) in section.entries)
-              if (books[isbn]?.value case final book?
-                  when LibraryStore.fits(_filter, book))
-                isbn,
+          entries: [
+            for (final entry in section.entries)
+              if (switch (entry) {
+                OwnBook(:final isbn) => switch (books[isbn]?.value) {
+                  final book? => LibraryStore.fits(_filter, book),
+                  null => false,
+                },
+                // They have none of what can be filtered.
+                MissingBook() => !isFiltered,
+              })
+                entry,
           ],
         ),
-    ].where((shown) => shown.isbns.isNotEmpty).toList();
-    final count = sections.fold(0, (sum, shown) => sum + shown.isbns.length);
+    ].where((shown) => shown.entries.isNotEmpty).toList();
+    final count = sections.fold(0, (sum, shown) => sum + shown.entries.length);
     // A series is always in its own order.
     final canBeSorted =
         widget.group.kind != GroupKind.series &&
         view.sections.every((section) => section.series == null);
     return [
-      SliverToBoxAdapter(child: _Summary(widget.group.kind, all)),
+      SliverToBoxAdapter(child: _Summary(widget.group.kind, view, all)),
       SliverToBoxAdapter(
         child: BookFilters(
           _filter,
@@ -148,33 +157,73 @@ class _GroupPageState extends State<GroupPage> {
         ),
       if (isFiltered && sections.isEmpty)
         NoSuchBooks(onShowAll: () => _setFilter(LibraryStore.everything)),
-      for (final (:section, :isbns) in sections) ...[
+      if (view.whole case Pending() || Failure())
+        SliverToBoxAdapter(child: _others(view.whole)),
+      for (final (:section, :entries) in sections) ...[
         if (_header(context, view, section) case final header?)
           SliverToBoxAdapter(child: header),
-        BookGrid(
-          widget.store,
-          isbns,
-          numbers: {
-            for (final GroupEntry(:isbn, :number) in section.entries)
-              isbn: ?number,
-          },
-          saysNotStarted: true,
-        ),
+        BookGrid(widget.store, entries, saysNotStarted: true),
       ],
+      if (view.whole case Success(data: final source))
+        SliverToBoxAdapter(child: _source(context, source)),
     ];
   }
 
+  /// How it is going with the books that the listener doesn't have.
+  Widget _others(WholeSeries whole) => Padding(
+    padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
+    child: switch (whole) {
+      Failure(:final error) => Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            error == LoadProblem.unreachable
+                ? "Hardcover can't be reached for the other books."
+                : "The other books couldn't be loaded.",
+          ),
+          TextButton(
+            onPressed: () =>
+                widget.store.retry(() => _groups.askAgain(widget.group)),
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+      _ => SlowBuilder(
+        isPending: whole is Pending,
+        builder: (context, isSlow) => isSlow
+            ? const Text('Looking up the other books…')
+            : const SizedBox.shrink(),
+      ),
+    },
+  );
+
+  /// Says whose data it is, and leads to where it can be corrected.
+  Widget _source(BuildContext context, SeriesSource source) => Padding(
+    padding: const EdgeInsets.only(top: 24),
+    child: ListTile(
+      leading: const Icon(Icons.auto_stories_outlined),
+      title: const Text('From Hardcover'),
+      subtitle: Text(source.name),
+      trailing: const Icon(Icons.open_in_new_rounded),
+      onTap: () => openOnHardcover(context, widget.store, source.page),
+    ),
+  );
+
   /// Leads to the series. One author can have only some of its books.
   Widget? _header(BuildContext context, GroupView view, GroupSection section) {
-    if (widget.group.kind == GroupKind.series) return null;
+    if (widget.group.kind == GroupKind.series) {
+      final title = switch (section.part) {
+        SeriesPart.main || null => null,
+        SeriesPart.others => 'Also in this series',
+        SeriesPart.upcoming => 'Not out yet',
+        SeriesPart.collections => 'Collections',
+      };
+      return title == null ? null : _title(title);
+    }
     final series = section.series;
     if (series == null) {
-      return view.sections.length == 1
-          ? null
-          : const Padding(
-              padding: EdgeInsets.fromLTRB(pageMargin, 16, pageMargin, 12),
-              child: SectionTitle('Other books'),
-            );
+      return view.sections.length == 1 ? null : _title('Other books');
     }
     return Padding(
       padding: const EdgeInsets.only(top: 8),
@@ -187,13 +236,41 @@ class _GroupPageState extends State<GroupPage> {
   }
 }
 
+Widget _title(String text) => Padding(
+  padding: const EdgeInsets.fromLTRB(pageMargin, 16, pageMargin, 12),
+  child: SectionTitle(text),
+);
+
 /// How many books there are, and how many of them were heard. Also says what the title
 /// is, since a name can be of an author and a narrator.
 class _Summary extends StatelessWidget {
-  const _Summary(this.kind, this.books);
+  const _Summary(this.kind, this.view, this.books);
 
   final GroupKind kind;
+  final GroupView view;
   final List<BookView> books;
+
+  /// For a whole series, how many of its main books. What isn't out yet doesn't count.
+  String _count() {
+    final all = formatCount(books.length, 'book');
+    if (view.whole is! Success) return all;
+    final main = [
+      for (final section in view.sections)
+        if (section.part == SeriesPart.main) ...section.entries,
+    ];
+    if (main.isEmpty) return all;
+    final own = main.whereType<OwnBook>().length;
+    final inCollections = main
+        .whereType<MissingBook>()
+        .where((book) => book.status == MissingStatus.inCollection)
+        .length;
+    final count = '${own + inCollections} of ${main.length}';
+    final others = books.length - own;
+    // One can have been removed a moment ago.
+    return others <= 0
+        ? '$count books'
+        : '$count main books, and ${formatCount(others, 'other')},';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -214,7 +291,7 @@ class _Summary extends StatelessWidget {
       GroupKind.genre => 'in this genre',
       GroupKind.publisher => 'from this publisher',
     };
-    final start = 'You have ${formatCount(books.length, 'book')} $group';
+    final start = 'You have ${_count()} $group';
     return Padding(
       padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
       child: Text(

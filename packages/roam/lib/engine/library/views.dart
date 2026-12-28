@@ -1,10 +1,10 @@
 import 'package:html/parser.dart';
 import 'package:roam/engine/database/database.dart';
-import 'package:roam/engine/library/groups.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/download_state.dart';
 import 'package:roam/model/fold.dart';
+import 'package:roam/model/group_names.dart';
 import 'package:roam/model/group_view.dart';
 import 'package:roam/model/length.dart';
 import 'package:roam/model/settings.dart';
@@ -92,22 +92,26 @@ List<ChapterView> chapterViews(List<StoredTrack> tracks) {
   return chapters;
 }
 
+/// [place] is the one in a series that Hardcover knows, for a book of which Libro.fm
+/// doesn't say.
 BookDetails bookDetails(
   String isbn,
   StoredDetails details,
-  List<StoredTrack> tracks,
-) => BookDetails(
+  List<StoredTrack> tracks, {
+  StoredPlace? place,
+}) => BookDetails(
   isbn: isbn,
   chapters: chapterViews(tracks),
   subtitle: details.subtitle,
   narrators: details.narrators,
   genres: details.genres,
-  series: switch ((details.series, details.seriesNumber)) {
-    (null, _) => null,
-    (final series?, null) => series,
-    (final series?, final number?) => '$series, book ${formatNumber(number)}',
+  series: switch ((details.series, place)) {
+    (final series?, _) => _inSeries(series, details.seriesNumber),
+    (null, (:final name, :final position, seriesId: _, isCompilation: _)?) =>
+      _inSeries(name, position),
+    (null, null) => null,
   },
-  seriesName: details.series,
+  seriesName: details.series ?? place?.name,
   length: switch (details.duration) {
     final duration? => formatLength(duration),
     null => null,
@@ -119,6 +123,9 @@ BookDetails bookDetails(
     final text => text,
   },
 );
+
+String _inSeries(String series, num? number) =>
+    number == null ? series : '$series, book ${formatNumber(number)}';
 
 /// The text of HTML, with an empty line between paragraphs.
 String plainText(String html) {

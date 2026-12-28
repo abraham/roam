@@ -267,6 +267,8 @@ final class FakeLibroFm implements HttpClientAdapter {
     required String author,
     String? isbn,
     int readers = 1,
+    String? released = '2020-06-15',
+    String? cover,
     List<(int id, String name, double? position)> series = const [],
   }) => _catalog.add((
     isbn: isbn,
@@ -274,7 +276,12 @@ final class FakeLibroFm implements HttpClientAdapter {
       'id': id,
       'title': title,
       'users_count': readers,
-      'audiobooks': <Object?>[],
+      'release_date': released,
+      'image': cover == null ? null : {'url': cover},
+      'audiobooks': [
+        if (isbn != null) {'isbn_13': isbn},
+      ],
+      'audio_covers': <Object?>[],
       'contributions': [
         {
           'author': {'id': 1, 'name': author},
@@ -385,9 +392,47 @@ final class FakeLibroFm implements HttpClientAdapter {
               if (list('ids').contains(json['id'])) json,
           ],
         },
+        'Series' => {'series_by_pk': _series(variables['id']! as int)},
         final name => throw StateError('No answer for $name'),
       },
     });
+  }
+
+  /// Null if no book is in it.
+  Map<String, Object?>? _series(int id) {
+    final entries = [
+      for (final (isbn: _, :json) in _catalog)
+        for (final place
+            in (json['book_series']! as List<Object?>)
+                .cast<Map<String, Object?>>())
+          if (place
+              case {
+                'series': {'id': final int other, 'name': final String name},
+                'position': final double? position,
+              }
+              when other == id)
+            (
+              name: name,
+              json: {
+                'position': position,
+                'details': position?.toString(),
+                'compilation': false,
+                'book': json,
+              },
+            ),
+    ];
+    if (entries.isEmpty) return null;
+    List<Object?> where({required bool isNumbered}) => [
+      for (final (name: _, :json) in entries)
+        if ((json['position'] != null) == isNumbered) json,
+    ];
+    return {
+      'id': id,
+      'name': entries.first.name,
+      'numbered': where(isNumbered: true),
+      'others': where(isNumbered: false),
+      'compilations': <Object?>[],
+    };
   }
 
   Map<String, Object?> _manifest() {
@@ -430,10 +475,13 @@ final class FakeLibroFm implements HttpClientAdapter {
   ResponseBody _cover(RequestOptions options) {
     final number =
         int.parse(options.uri.pathSegments.last.split('.').first) % 12;
-    final bytes = _covers.putIfAbsent((number, coverSize), () {
-      final image = Image(width: coverSize, height: coverSize);
+    final height = options.uri.pathSegments.first == 'paperback'
+        ? coverSize * 3 ~/ 2
+        : coverSize;
+    final bytes = _covers.putIfAbsent((number, height), () {
+      final image = Image(width: coverSize, height: height);
       for (final pixel in image) {
-        final (x, y) = (pixel.x / coverSize, pixel.y / coverSize);
+        final (x, y) = (pixel.x / coverSize, pixel.y / height);
         double part(int shift) =>
             128 + 100 * sin(number * 1.3 + shift * 2.1 + x * 2 - y * 3);
         pixel.setRgb(part(0), part(1), part(2));

@@ -71,6 +71,7 @@ FakeLibroFm _fakeLibroFm() {
       series: [if (i % 4 == 0) (i % 11, 'Series ${i % 11}', i / 4)],
     );
   }
+  _addSeries(libroFm);
   // The listener finished some books, and archived half of those. They are in others, but
   // not in the first one.
   for (var i = 4; i <= _bookCount; i++) {
@@ -84,6 +85,44 @@ FakeLibroFm _fakeLibroFm() {
     );
   }
   return libroFm;
+}
+
+/// The books that the listener doesn't have, of the series that they have one or two of.
+void _addSeries(FakeLibroFm libroFm) {
+  for (var series = 0; series < 11; series++) {
+    final own = {
+      for (var i = 4; i <= _bookCount; i += 4)
+        if (i % 11 == series) i / 4,
+    };
+    for (final (index, position) in const [
+      1.0,
+      2.0,
+      2.5,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+    ].indexed) {
+      if (own.contains(position)) continue;
+      final number = 1000 + series * 10 + index;
+      libroFm.addToCatalog(
+        number,
+        position == 2.5 ? 'A Short Story' : 'The Missing Book $number',
+        author: 'Author ${series % 7}',
+        isbn: position < 5 ? FakeLibroFm.isbn(number) : null,
+        released: switch (position) {
+          5 => '2031-03-02',
+          6 => null,
+          _ => '2020-06-15',
+        },
+        // Hardcover has paperbacks too.
+        cover: position == 6
+            ? null
+            : 'https://covers.test/${position == 3 ? 'paperback/' : ''}$number.jpg',
+        series: [(series, 'Series $series', position)],
+      );
+    }
+  }
 }
 
 /// Plays one book, and downloads others for as long as there are any.

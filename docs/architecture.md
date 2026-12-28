@@ -32,7 +32,12 @@ which is in beta:
   title and the authors, and then take the one with the most readers.
 - Some books are there twice. An ISBN can lead to the one that hardly anyone has, which
   can be missing from its series. Compare titles too before a book counts as not owned.
-- All 15 series that were tried had each of their main books, once and in order.
+- More than 30 series were tried, and had each main book, once and in order. Those are
+  the ones at whole numbers from 1 on.
+- What is between those is often a story in an anthology, half a book, or a translation. The
+  Dresden Files has 36 of them.
+- Books that aren't out have a date in the future, only a year, or neither.
+- Most covers are of paperbacks. Many audiobooks have a square one, and some a tiny one.
 - About half of 39 other books in them could be found in Libro.fm's store with an ISBN from
   Hardcover. A third had no ISBN of an audiobook.
 - Hardcover plans to limit how deep queries go. These go deeper than the 3 levels it has
@@ -116,8 +121,8 @@ The Kotlin code is in
 [Connection](../packages/roam/lib/engine/catalog/connection.dart) connects an account of
 Hardcover, which is separate from the one of Libro.fm.
 
-- Only builds with `HARDCOVER_CLIENT_ID` have it in the settings, so releases don't until
-  there is something to use it for. The ID is the GitHub variable of that name.
+- Only builds with `HARDCOVER_CLIENT_ID` have it in the settings. `release.yml` takes the
+  ID from the GitHub variable of that name.
 - Hardcover only accepts the redirect URI `dev.abraham.roam:/hardcover`. `RedirectActivity`
   gets it, starts Dart if Android stopped the app in the meantime, and goes back to the app.
   That also closes the page.
@@ -139,8 +144,7 @@ Hardcover, which is separate from the one of Libro.fm.
 ### Looking up books
 
 [Catalog](../packages/roam/lib/engine/catalog/catalog.dart) finds out which book of
-Hardcover each one in the library is, and which series that is in. So far, only the
-settings show how many it found.
+Hardcover each one in the library is, and which series that is in.
 
 - It runs after connecting, and after each update of the library, for books that are new
   or were looked up more than 30 days ago. That includes those that weren't found.
@@ -154,6 +158,26 @@ settings show how many it found.
 - When there were too many requests, it waits once for up to a minute. Otherwise it
   goes on after the next update of the library.
 - Disconnecting deletes the answers. They stay if Hardcover ended the connection.
+
+### Whole series
+
+The page of a series has the books that the listener doesn't have too, if Hardcover knows
+it. [series.dart](../packages/roam/lib/engine/catalog/series.dart) decides what is on it.
+
+- Libro.fm has only a name for a series, and Hardcover can have a book in several. The one
+  with the same name is taken, then one with a similar name, then one where the books have
+  the same numbers. Otherwise the page only has the books in the library.
+- It is asked for when its page is opened, in one request, and again after 30 days. What is
+  saved is shown until then, also without a network. `GroupOpened` comes first with the
+  books in the library, and again with the others.
+- A book in the library must never be there as missing too. If its book at Hardcover isn't
+  in the series, the one at the same place or with the same title and author counts. What
+  only Libro.fm has in the series is added by its number.
+- All main books are shown. Side stories that the listener doesn't have are left out if
+  there is no audiobook, or if they have less than 1 reader for every 200 of the most
+  popular book. So are collections, but the books in one that the listener has say so.
+- What isn't out yet is in a section of its own, and doesn't count as missing.
+- If Libro.fm doesn't say which series a book is in, its page has the one from Hardcover.
 
 ### Refreshing
 
@@ -345,7 +369,7 @@ them when it starts, before anything can play.
 - The books of an author are apart by series. Those of a narrator, genre, or publisher are
   in the order of the library.
 - Series are in the order of their numbers, and books without one come last. The page
-  says how many of the books are in the library, and never that a series is complete.
+  only says how many books there are if Hardcover knows the [whole series](#whole-series).
 
 ### Covers
 
@@ -407,6 +431,9 @@ time with up to 60 waiting.
   the library with only those books. It opens on top, so going back leads to the book, and
   has filters of its own. It shares the grid in
   [book_grid.dart](../packages/roam/lib/ui/book_grid.dart) with the library.
+- Books that the listener doesn't have are darker, say so, and open a sheet that leads to
+  Hardcover. Any filter hides them. All of their cover is visible, since many are higher
+  than wide.
 - A long press on a cover has the main button and the menu of its page. Screen readers
   get the main one as an action, and a label with everything that the cover shows.
 - A page can have the same book twice, such as in the grid and in the books in progress.

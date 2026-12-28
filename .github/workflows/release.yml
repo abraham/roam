@@ -52,6 +52,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE: ${{ runner.temp }}/release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          HARDCOVER_CLIENT_ID: ${{ vars.HARDCOVER_CLIENT_ID }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
             echo "::error::The release environment has no signing key. See the README."
@@ -59,7 +60,7 @@ jobs:
           fi
           trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
           printf %s "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE"
-          flutter build apk --release
+          flutter build apk --release --dart-define=HARDCOVER_CLIENT_ID="$HARDCOVER_CLIENT_ID"
           mv build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/roam-$GITHUB_REF_NAME.apk"
       - name: Check the signature
         run: |

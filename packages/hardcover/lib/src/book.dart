@@ -80,6 +80,7 @@ final class HardcoverBook {
     this.releaseDate,
     this.releaseYear,
     this.coverUrl,
+    this.audioCoverUrl,
     this.audioIsbns = const [],
     this.readerCount = 0,
   });
@@ -101,12 +102,27 @@ final class HardcoverBook {
     releaseDate: json.optionalDay('release_date'),
     releaseYear: json.optionalInt('release_year'),
     coverUrl: json.optionalObject('image')?.optionalSecureUrl('url'),
+    audioCoverUrl: json
+        .objects('audio_covers')
+        .map((edition) => _square(edition.optionalObject('image')))
+        .nonNulls
+        .firstOrNull,
     audioIsbns: List.unmodifiable({
       for (final edition in json.objects('audiobooks'))
         edition.string('isbn_13'),
     }),
     readerCount: json.optionalInt('users_count') ?? 0,
   );
+
+  /// The address of an image that is as wide as it is high, and not tiny. Many of the
+  /// audiobooks have the cover of the paperback, or one of 98 pixels.
+  static Uri? _square(Json? image) =>
+      switch ((image?.optionalInt('width'), image?.optionalInt('height'))) {
+        (final width?, final height?)
+            when width >= 300 && (width - height).abs() <= width / 20 =>
+          image!.optionalSecureUrl('url'),
+        _ => null,
+      };
 
   final int id;
 
@@ -132,6 +148,9 @@ final class HardcoverBook {
 
   /// Uploaded by the people who use Hardcover.
   final Uri? coverUrl;
+
+  /// The square one of its most popular audiobook that has one.
+  final Uri? audioCoverUrl;
 
   /// The ISBN-13s of its audiobooks, with the most popular first. There can be several,
   /// such as for other countries, languages, and CDs. Hardcover doesn't know all of them.

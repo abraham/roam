@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/load_problem.dart';
+import 'package:roam/model/group_view.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/book_grid.dart';
@@ -168,7 +169,7 @@ class LibraryPage extends StatelessWidget {
           padding: EdgeInsets.only(
             bottom: MediaQuery.paddingOf(context).bottom + 16,
           ),
-          sliver: BookGrid(store, isbns),
+          sliver: BookGrid(store, [for (final isbn in isbns) GroupEntry(isbn)]),
         ),
     ];
   }
@@ -267,7 +268,7 @@ class _InProgress extends StatelessWidget {
               child: SectionTitle('In progress'),
             ),
             SizedBox(
-              height: BookTile.heightOf(context, size),
+              height: CoverTile.heightOf(context, size),
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: pageMargin),

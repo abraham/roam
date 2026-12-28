@@ -384,6 +384,10 @@ final class AppStore {
         catalog.show(event);
       case CatalogCounted():
         catalog.showCount(event);
+        // It can know a series by now.
+        library
+          ..groups.askAllAgain()
+          ..details.askAllAgain();
       case CatalogSignInReady(:final url):
         unawaited(_openCatalog(url));
       case CatalogConnectFailed(:final problem):
@@ -476,6 +480,9 @@ final class AppStore {
         _answer(_waitingForCount, null);
     }
   }
+
+  /// Opens a page on top of the app. Returns false if there is no browser.
+  Future<bool> openPage(String url) => _browser.open(url);
 
   Future<void> _openCatalog(String url) async =>
       catalog.leave(isOpen: await _browser.open(url));

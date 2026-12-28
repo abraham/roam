@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/engine/library/groups.dart';
+import 'package:roam/model/group_names.dart';
 import 'package:roam/model/group_view.dart';
 
 import 'stored.dart';
@@ -23,8 +24,8 @@ void main() {
 
   /// One line for each section.
   List<String> show(GroupId group, List<StoredBook> library) => [
-    for (final section in groupView(group, library).sections)
-      '${section.series}: ${[for (final entry in section.entries) '${entry.isbn}=${entry.number}'].join(', ')}',
+    for (final section in groupView(group, booksOf(group, library)).sections)
+      '${section.series}: ${[for (final OwnBook(:isbn, :number) in section.entries.whereType()) '$isbn=$number'].join(', ')}',
   ];
 
   test('takes names that are written differently for the same', () {

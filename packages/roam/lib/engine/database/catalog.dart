@@ -14,50 +14,160 @@ extension CatalogTables on AppDatabase {
       ),
   };
 
-  /// The series that a book belongs to there, the most important one first.
-  List<StoredPlace> readPlaces(String isbn) => [
+  /// The series that each book belongs to there, by ISBN. The most important one is first.
+  Map<String, List<StoredPlace>> readPlaces() {
+    final places = <String, List<StoredPlace>>{};
     for (final row in _db.select(
-      'SELECT series_id, name, position FROM catalog_places '
-      'JOIN catalog_matches USING (book_id) WHERE isbn = ? ORDER BY place',
-      [isbn],
-    ))
-      (
+      'SELECT isbn, series_id, name, position, is_compilation '
+      'FROM catalog_places JOIN catalog_matches USING (book_id) ORDER BY place',
+    )) {
+      (places[row['isbn'] as String] ??= []).add((
         seriesId: row['series_id'] as int,
         name: row['name'] as String,
-        position: (row['position'] as num?)?.toDouble(),
-      ),
-  ];
+        position: row['position'] as double?,
+        isCompilation: row['is_compilation'] == 1,
+      ));
+    }
+    return places;
+  }
 
   /// Remembers which book each ISBN is, or null for none. Leaves out books that are gone,
   /// such as after removing the account.
-  void writeMatches(Map<String, HardcoverBook?> matches, DateTime time) =>
+  void writeMatches(
+    Map<String, HardcoverBook?> matches,
+    DateTime time,
+  ) => _transaction(() {
+    for (final MapEntry(key: isbn, value: book) in matches.entries) {
+      _db.execute(
+        'INSERT OR REPLACE INTO catalog_matches '
+        'SELECT isbn, ?2, ?3 FROM books WHERE isbn = ?1',
+        [isbn, book?.id, time.millisecondsSinceEpoch],
+      );
+      if (book == null) continue;
+      _db.execute('DELETE FROM catalog_places WHERE book_id = ?', [book.id]);
+      for (final (place, series) in book.series.indexed) {
+        _db.execute('INSERT INTO catalog_places VALUES (?, ?, ?, ?, ?, ?)', [
+          book.id,
+          place,
+          series.seriesId,
+          series.name,
+          series.position,
+          _int(series.isCompilation),
+        ]);
+      }
+    }
+  });
+
+  /// Null if it was never asked for.
+  StoredSeries? readSeries(int id) {
+    final row = _db.select(
+      'SELECT name, checked_at FROM catalog_series WHERE id = ?',
+      [id],
+    ).firstOrNull;
+    if (row == null) return null;
+    final entries = [
+      for (final row in _db.select(
+        'SELECT * FROM catalog_series_books WHERE series_id = ? ORDER BY place',
+        [id],
+      ))
+        _seriesEntry(row),
+    ];
+    return (
+      checkedAt: _date(row['checked_at'])!,
+      series: switch (row['name']) {
+        final String name => HardcoverSeries(
+          id: id,
+          name: name,
+          books: [...entries.where((entry) => !entry.isCompilation)],
+          compilations: [...entries.where((entry) => entry.isCompilation)],
+        ),
+        _ => null,
+      },
+    );
+  }
+
+  /// Remembers what Hardcover says about the series [id], also if that is that there is
+  /// none. It can have another ID there by now.
+  void writeSeries(int id, HardcoverSeries? series, DateTime time) =>
       _transaction(() {
-        for (final MapEntry(key: isbn, value: book) in matches.entries) {
-          _db.execute(
-            'INSERT OR REPLACE INTO catalog_matches '
-            'SELECT isbn, ?2, ?3 FROM books WHERE isbn = ?1',
-            [isbn, book?.id, time.millisecondsSinceEpoch],
-          );
-          if (book == null) continue;
-          _db.execute('DELETE FROM catalog_places WHERE book_id = ?', [
-            book.id,
+        _db
+          ..execute('DELETE FROM catalog_series_books WHERE series_id = ?', [
+            id,
+          ])
+          ..execute('INSERT OR REPLACE INTO catalog_series VALUES (?, ?, ?)', [
+            id,
+            series?.name,
+            time.millisecondsSinceEpoch,
           ]);
-          for (final (place, series) in book.series.indexed) {
-            _db.execute('INSERT INTO catalog_places VALUES (?, ?, ?, ?, ?)', [
-              book.id,
+        if (series == null) return;
+        for (final (place, entry) in [
+          ...series.books,
+          ...series.compilations,
+        ].indexed) {
+          final book = entry.book;
+          _db.execute(
+            'INSERT INTO catalog_series_books '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              id,
               place,
-              series.seriesId,
-              series.name,
-              series.position,
-            ]);
-          }
+              book.id,
+              entry.position,
+              entry.label,
+              _int(entry.isCompilation),
+              book.title,
+              book.subtitle,
+              jsonEncode([
+                for (final author in book.authors)
+                  {'id': author.id, 'name': author.name},
+              ]),
+              // The ones of books aren't square.
+              (book.audioCoverUrl ?? book.coverUrl)?.toString(),
+              book.releaseDate?.millisecondsSinceEpoch,
+              book.releaseYear,
+              book.readerCount,
+              jsonEncode(book.audioIsbns),
+            ],
+          );
         }
       });
+
+  static SeriesEntry _seriesEntry(Row row) => SeriesEntry(
+    position: row['position'] as double?,
+    label: row['label'] as String?,
+    isCompilation: row['is_compilation'] == 1,
+    book: HardcoverBook(
+      id: row['book_id'] as int,
+      title: row['title'] as String,
+      subtitle: row['subtitle'] as String?,
+      authors: [
+        for (final author in (jsonDecode(
+          row['authors'] as String,
+        ) as List<Object?>).cast<Map<String, Object?>>())
+          HardcoverAuthor.fromJson(author),
+      ],
+      coverUrl: switch (row['cover_url']) {
+        final String url => Uri.parse(url),
+        _ => null,
+      },
+      releaseDate: _date(row['released_at']),
+      releaseYear: row['release_year'] as int?,
+      readerCount: row['readers'] as int,
+      audioIsbns: [
+        ...(jsonDecode(row['isbns'] as String) as List<Object?>).cast<String>(),
+      ],
+    ),
+  );
 
   void deleteCatalog() => _transaction(_deleteCatalog);
 
   void _deleteCatalog() {
-    for (final table in const ['catalog_matches', 'catalog_places']) {
+    for (final table in const [
+      'catalog_matches',
+      'catalog_places',
+      'catalog_series_books',
+      'catalog_series',
+    ]) {
       _db.execute('DELETE FROM $table');
     }
   }

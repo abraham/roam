@@ -19,6 +19,7 @@ import 'package:roam/model/group_view.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/messages.dart';
 import 'package:roam/model/playback.dart';
+import 'package:roam/model/remote_data.dart';
 import 'package:roam/model/settings.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
@@ -537,9 +538,9 @@ void main() {
       await untilCounted();
       expect((counted().found, counted().total), (3, 3));
       expect(matches(), {isbn: 11, otherIsbn: 22, FakeLibroFm.isbn(3): 13});
-      expect(device.database.readPlaces(isbn), [
-        (seriesId: 4, name: 'A Series', position: 1.5),
-        (seriesId: 5, name: 'Another', position: null),
+      expect(device.database.readPlaces()[isbn], const [
+        (seriesId: 4, name: 'A Series', position: 1.5, isCompilation: false),
+        (seriesId: 5, name: 'Another', position: null, isCompilation: false),
       ]);
 
       // Nothing is asked again soon, also not after a restart.
@@ -752,6 +753,159 @@ void main() {
       // The one before doesn't get in the way.
       await connect();
       await device.until(() => matches().length == 3);
+    });
+
+    /// The books of a series, those that the listener doesn't have by their title.
+    List<String> booksOf(GroupView view) => [
+      for (final section in view.sections)
+        for (final entry in section.entries)
+          switch (entry) {
+            OwnBook(:final isbn) => isbn,
+            MissingBook(:final title) => title,
+          },
+    ];
+
+    GroupView series(String name) => device.events
+        .whereType<GroupOpened>()
+        .lastWhere((event) => event.group == GroupId.series(name))
+        .view;
+
+    Future<GroupView> openSeries(String name) async {
+      final before = device.events.length;
+      device.engine.handle(OpenGroup(GroupId.series(name)));
+      await device.until(
+        () => device.events
+            .skip(before)
+            .whereType<GroupOpened>()
+            .any((event) => event.view.whole is! Pending),
+      );
+      return series(name);
+    }
+
+    /// Three books of a series, of which the listener has the second.
+    void addSeries() {
+      device.libroFm.books[1].addAll({'series': 'Tales', 'series_num': 2});
+      for (var i = 1; i <= 3; i++) {
+        device.libroFm.addToCatalog(
+          20 + i,
+          i == 2 ? 'Book 2' : 'Tale $i',
+          author: 'Author 2',
+          readers: 10,
+          series: [(4, 'The Tales Series', i.toDouble())],
+        );
+      }
+    }
+
+    test('has the whole series, also without a network after that', () async {
+      final libroFm = device.libroFm;
+      addSeries();
+      await device.signIn();
+      const own = ['9780000000002'];
+      expect(
+        (await openSeries('Tales')).whole,
+        isA<Initial<SeriesSource, LoadProblem>>(),
+      );
+      expect(booksOf(series('Tales')), own);
+
+      await connect();
+      await device.until(() => matches().length == 1);
+      final before = device.events.length;
+      final view = await openSeries('Tales');
+      const all = ['Tale 1', ...own, 'Tale 3'];
+      expect(booksOf(view), all);
+      expect(view.whole.dataOrNull?.name, 'The Tales Series');
+      // The books of the listener are there right away.
+      final first = device.events.skip(before).whereType<GroupOpened>().first;
+      expect(first.view.whole, isA<Pending<SeriesSource, LoadProblem>>());
+      expect(booksOf(first.view), own);
+
+      libroFm.isReachable = false;
+      device.restart();
+      await device.next<RefreshEnded>(since: 0);
+      expect(booksOf(await openSeries('Tales')), all);
+      final asked = libroFm.catalogQueries;
+      expect(asked.where((query) => query == 'Series'), hasLength(1));
+
+      // It is replaced after a month, but stays until then.
+      libroFm.isReachable = true;
+      libroFm.addToCatalog(
+        24,
+        'Tale 4',
+        author: 'Author 2',
+        series: const [(4, 'The Tales Series', 4)],
+      );
+      device.pass(const Duration(days: 31));
+      expect(booksOf(await openSeries('Tales')), all);
+      await device.until(() => booksOf(series('Tales')).length == 4);
+      // This only takes what is saved.
+      libroFm.isReachable = false;
+      expect(booksOf(await openSeries('Tales')), [...all, 'Tale 4']);
+    });
+
+    test('can be asked again for a series that could not be loaded', () async {
+      addSeries();
+      await device.signIn();
+      await connect();
+      await device.until(() => matches().length == 1);
+      device.libroFm.isReachable = false;
+      final view = await openSeries('Tales');
+      expect(
+        view.whole,
+        const Failure<SeriesSource, LoadProblem>(LoadProblem.unreachable),
+      );
+      expect(booksOf(view), ['9780000000002']);
+      device.libroFm.isReachable = true;
+      expect(booksOf(await openSeries('Tales')), hasLength(3));
+    });
+
+    test('knows the series of a book when Libro.fm does not', () async {
+      addSeries();
+      device.libroFm.books[1].addAll({'series': '', 'series_num': null});
+      await device.signIn();
+      await connect();
+      await device.until(() => matches().length == 1);
+      device.engine.handle(OpenBook(otherIsbn));
+      final BookDetails(:series, :seriesName) = device.events
+          .whereType<BookOpened>()
+          .last
+          .details;
+      expect(series, 'The Tales Series, book 2');
+      expect(booksOf(await openSeries(seriesName!)), hasLength(3));
+    });
+
+    test('says that a series is looked up while its books are', () async {
+      addSeries();
+      // This one is only found by searching.
+      device.libroFm.books[1]['title'] = 'Tale 3 and More';
+      await device.signIn();
+      await connect();
+      await device.until(() => device.libroFm.catalogQueries.length == 2);
+      await pumpEventQueue();
+      device.engine.handle(const OpenGroup(GroupId.series('Tales')));
+      expect(series('Tales').whole, isA<Pending<SeriesSource, LoadProblem>>());
+    });
+
+    test('forgets the series too, also while one is asked for', () async {
+      addSeries();
+      await device.signIn();
+      for (var steps = 0; steps < 30; steps++) {
+        await connect();
+        await device.until(() => matches().length == 1);
+        device.engine.handle(const OpenGroup(GroupId.series('Tales')));
+        await pumpEventQueue(times: steps);
+        device.engine.handle(const DisconnectCatalog());
+        await pumpEventQueue(times: 100);
+        expect(device.database.readSeries(4), isNull, reason: 'after $steps');
+        expect(
+          series('Tales').whole,
+          anyOf(
+            isA<Initial<SeriesSource, LoadProblem>>(),
+            // It was there before that.
+            isA<Success<SeriesSource, LoadProblem>>(),
+          ),
+          reason: 'after $steps',
+        );
+      }
     });
 
     test('is not there in a build without its ID', () async {
@@ -997,7 +1151,7 @@ void main() {
         expect(answer, group);
         return [
           for (final section in view.sections)
-            for (final entry in section.entries) entry.isbn,
+            for (final OwnBook(:isbn) in section.entries.whereType()) isbn,
         ];
       }
 
@@ -1052,7 +1206,7 @@ void main() {
       ]);
       device.engine.handle(OpenGroup(GroupId.author(before.authors)));
       final view = (device.events.last as GroupOpened).view;
-      expect(view.sections.single.entries.single.isbn, isbn);
+      expect((view.sections.single.entries.single as OwnBook).isbn, isbn);
     });
 
     test('is not sent again when nothing changed', () async {

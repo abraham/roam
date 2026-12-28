@@ -19,6 +19,7 @@ void main() {
     'id': id,
     'title': title ?? 'Book $id',
     'audiobooks': <Object?>[],
+    'audio_covers': <Object?>[],
     'contributions': <Object?>[],
     'book_series': <Object?>[],
   };
@@ -43,6 +44,22 @@ void main() {
                 {'isbn_13': '9780000000002'},
                 {'isbn_13': '9780000000001'},
                 {'isbn_13': '9780000000002'},
+              ],
+              'audio_covers': [
+                for (final (name, width, height) in const [
+                  ('tiny', 98, 98),
+                  ('paperback', 1000, 1500),
+                  ('square', 1000, 990),
+                  ('other', 500, 500),
+                ])
+                  {
+                    'image': {
+                      'url': 'https://assets.test/$name.jpg',
+                      'width': width,
+                      'height': height,
+                    },
+                  },
+                {'image': null},
               ],
               'contributions': [
                 {
@@ -79,6 +96,7 @@ void main() {
       expect(book.releaseDate, DateTime.utc(2031, 1, 31));
       expect((book.releaseYear, book.readerCount), (2031, 12));
       expect('${book.coverUrl}', 'https://assets.test/7.jpg');
+      expect('${book.audioCoverUrl}', 'https://assets.test/square.jpg');
       expect(book.audioIsbns, ['9780000000002', '9780000000001']);
       expect(
         [for (final author in book.authors) (author.id, author.name)],
