@@ -465,6 +465,15 @@ time with up to 60 waiting.
   with [PositionBuilder](../packages/roam/lib/ui/position_builder.dart).
 - The library is the home page, and other pages open on top of it. There is no
   navigation bar, which leaves the bottom of the screen for the player.
+- [PlayerBar](../packages/roam/lib/ui/player_bar.dart) floats over the bottom of the pages:
+  the cover, which opens the player, the most used controls, and the chapters. There is no
+  space for the title, so the cover has it as a tooltip and for screen readers. The bar
+  fills up as the book goes on.
+- A page with it sets `extendBody`, so it goes on behind the bar. Inside of the `Scaffold`,
+  the padding at the bottom is as high as the bar. End every page with that, or something
+  can't be reached. The bar never hides while scrolling, and isn't see-through, which would
+  cost time in every frame.
+- While a book plays, only what depends on the position is built every second.
 - The design is in [theme.dart](../packages/roam/lib/ui/theme.dart). It is always
   dark and nearly neutral, so covers have the strongest colors. There is one accent
   color, for what can be done. The background is also in `res/values/colors.xml`, so the

@@ -68,6 +68,7 @@ class LibraryPage extends StatelessWidget {
         ),
       ),
     ),
+    extendBody: true,
     bottomNavigationBar: PlayerBar(store),
   );
 

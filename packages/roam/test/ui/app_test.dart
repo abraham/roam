@@ -7,7 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show ChoiceChip, FilterChip, ListTile, ListView, TextField;
+    show
+        ChoiceChip,
+        FilterChip,
+        IconButton,
+        Icons,
+        ListTile,
+        ListView,
+        TextField;
 import 'package:roam/browser/browser.dart';
 import 'package:roam/jobs/download_jobs.dart';
 import 'package:roam/jobs/refresh_jobs.dart';
@@ -2298,7 +2305,7 @@ void main() {
       );
       at(5, 2);
       await tester.pump();
-      await tester.tap(find.text('1 h 54 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       expect(find.text('Track 2'), findsOne);
 
@@ -2446,10 +2453,10 @@ void main() {
         playback(isPlaying: false, position: const Duration(seconds: 10)),
       );
       await tester.pump();
-      expect(find.text('1 h 59 min left'), findsOne);
+      expect(find.byTooltip('A Book'), findsOne);
       await tester.tap(find.byTooltip('Resume'));
 
-      await tester.tap(find.text('1 h 59 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       expect(find.text('0:10'), findsOne);
       expect(find.text('-1:59:50'), findsOne);
@@ -2477,7 +2484,7 @@ void main() {
       await pumpApp(tester);
       player.tell(playback(isPlaying: false));
       await tester.pump();
-      await tester.tap(find.text('1 h 59 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       final bar = find.semantics.byLabel('Position');
       expect(
@@ -2523,7 +2530,7 @@ void main() {
 
       player.tell(playback(isPlaying: false));
       await tester.pump();
-      await tester.tap(find.text('1 h 59 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       expect(find.textContaining(text), findsOne);
       store.handle(const ProgressSaveChanged(isWorking: true));
@@ -2550,7 +2557,7 @@ void main() {
       await pumpApp(tester);
       player.tell(playback(isPlaying: false));
       await tester.pump();
-      await tester.tap(find.text('1 h 59 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byTooltip('Resume').last);
       await tester.pumpAndSettle();
@@ -2586,7 +2593,7 @@ void main() {
       await pumpApp(tester);
       player.tell(playback());
       await tester.pump();
-      await tester.tap(find.text('A Book').last);
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       final built = <Element>[];
       debugOnRebuildDirtyWidget = (element, _) => built.add(element);
@@ -2603,11 +2610,69 @@ void main() {
 
       // It is right when the page is there again.
       player.tell(playback(position: const Duration(minutes: 31)));
+      final semantics = tester.ensureSemantics();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.textContaining('1 h 2'), findsOne);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^A Book, 1 h 2\d min left$')),
+        findsOne,
+      );
       player.tell(playback(isPlaying: false));
       await tester.pump();
+      semantics.dispose();
+    });
+
+    testWidgets('has the most important controls over every page', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false, position: Duration.zero));
+      await tester.pump();
+      IconButton chapters() => tester.widget(
+        find.widgetWithIcon(IconButton, Icons.format_list_bulleted_rounded),
+      );
+      expect(chapters().onPressed, isNull);
+
+      store.handle(PlaybackReady(item()));
+      player.tell(playback(position: const Duration(minutes: 6)));
+      await tester.pump();
+      player.calls.clear();
+      await tester.tap(find.byTooltip('Forward 30 seconds'));
+      await tester.tap(find.byTooltip('Back 15 seconds'));
+      expect(player.calls, ['seek 0:06:30.000000', 'seek 0:05:45.000000']);
+      await tester.tap(find.byTooltip('Pause'));
+      expect(player.calls.last, 'pause');
+
+      player.tell(
+        playback(isPlaying: false, position: const Duration(minutes: 6)),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Chapters'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChapterList>(find.byType(ChapterList)).current, 1);
+      await tester.tap(find.text('Track 3'));
+      await tester.pumpAndSettle();
+      expect((sent.last as PlayBook).from, const Duration(minutes: 10));
+
+      player.tell(playback(isPlaying: false, hasFailed: true));
+      await tester.pump();
+      expect(find.textContaining("can't be played"), findsOne);
+    });
+
+    testWidgets('covers no book at the end of a page', (tester) async {
+      showBooks([
+        for (var i = 1; i <= 40; i++)
+          BookView(isbn: '$i', title: 'Book $i', authors: 'An Author'),
+      ]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -9999));
+      await tester.pumpAndSettle();
+      final last = tester.getBottomLeft(tile('Book 40')).dy;
+      final controls = tester.getTopLeft(find.byTooltip('Resume'));
+      expect(last, lessThan(controls.dy));
     });
 
     testWidgets('has the speed of the book', (tester) async {
@@ -2616,7 +2681,7 @@ void main() {
       await pumpApp(tester);
       player.tell(playback(isPlaying: false, position: Duration.zero));
       await tester.pump();
-      await tester.tap(find.text('2 h left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       // Another speed for all books is for this one too.
       player.calls.clear();
@@ -2648,7 +2713,7 @@ void main() {
       await pumpApp(tester);
       player.tell(playback(isPlaying: false));
       await tester.pump();
-      await tester.tap(find.text('1 h 59 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       Future<void> choose(String label) async {
         await tester.tap(find.byTooltip('Sleep timer'));
@@ -2695,7 +2760,7 @@ void main() {
       await pumpApp(tester);
       player.tell(playback(isPlaying: false));
       await tester.pump();
-      await tester.tap(find.text('1 h 59 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Sleep timer'));
       await tester.pumpAndSettle();
@@ -2723,7 +2788,7 @@ void main() {
 
       player.tell(playback(isPlaying: false));
       await tester.pump();
-      await tester.tap(find.text('1 h 59 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back 45 seconds'));
       expect(player.calls.last, 'seek 0:00:15.000000');
@@ -2734,7 +2799,7 @@ void main() {
       await pumpApp(tester);
       player.tell(playback(isPlaying: false));
       await tester.pump();
-      await tester.tap(find.text('1 h 59 min left'));
+      await tester.tap(find.byTooltip('A Book'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Add bookmark'));
       await tester.pump();
@@ -3453,7 +3518,7 @@ void main() {
         showBooks([book(const Downloaded())]);
         player.tell(playback(isPlaying: false));
         await tester.pump();
-        await tester.tap(find.text('1 h 59 min left'));
+        await tester.tap(find.byTooltip('A Book'));
       },
       'a place that cannot be saved': (tester) async {
         showBooks([book(const Downloaded())]);
@@ -3465,21 +3530,21 @@ void main() {
         store.handle(const ProgressSaveChanged(isWorking: false));
         player.tell(playback(isPlaying: false));
         await tester.pump();
-        await tester.tap(find.text('1 h 59 min left'));
+        await tester.tap(find.byTooltip('A Book'));
       },
       'the player with chapters': (tester) async {
         showBooks([book(const Downloaded())]);
         store.handle(PlaybackReady(item()));
         player.tell(playback(isPlaying: false));
         await tester.pump();
-        await tester.tap(find.text('1 h 59 min left'));
+        await tester.tap(find.byTooltip('A Book'));
       },
       'the chapters': (tester) async {
         showBooks([book(const Downloaded())]);
         store.handle(PlaybackReady(item()));
         player.tell(playback(isPlaying: false));
         await tester.pump();
-        await tester.tap(find.text('1 h 59 min left'));
+        await tester.tap(find.byTooltip('A Book'));
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Prologue'));
         await tester.pumpAndSettle();
@@ -3499,7 +3564,7 @@ void main() {
             ),
           );
           await tester.pump();
-          await tester.tap(find.text('1 h 59 min left'));
+          await tester.tap(find.byTooltip('A Book'));
           await tester.pumpAndSettle();
           await tester.ensureVisible(find.byTooltip(tooltip));
           await tester.pumpAndSettle();
