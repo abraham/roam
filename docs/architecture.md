@@ -484,6 +484,12 @@ time with up to 60 waiting.
   where it is while pages change, also while someone swipes back. Its cover is another one
   on top of it, since it moves to the player, and a hero can't be in another. They are
   above the pages then, and ignore taps until the change is over, 0.3 seconds later.
+- The bar grows into the player, in
+  [player_route.dart](../packages/roam/lib/ui/player_route.dart). That is the whole page,
+  cut to a shape between the bar and the screen, under a picture of the bar that fades. The
+  page below stays where it is. The shape starts at `PlayerBar.placeOn`, which has to
+  match where the bar is. The animation itself slows down, and neither the shape nor the
+  cover has a curve, so they stay together, also when someone lets go of a swipe.
 - Flutter remembers the size of a hero from when its page was covered. Playback can start
   after that, so the bar only relies on the size of the one that is shown.
 - Open pages with `openPage` from
@@ -572,7 +578,7 @@ alone:
 
 - `tool/fling.sh` prints frame times while flinging, events that took longer than a
   millisecond, and how long pages and filters take. With `--busy`, it downloads and
-  plays at the same time.
+  plays at the same time, and also opens the player.
 - `tool/cold_start.sh` prints how long the stored library takes to appear.
 
 Both on a Pixel 11 Pro XL with Android 17 at 120 Hz, once each, in December 2026. A cold

@@ -24,7 +24,7 @@ class Cover extends StatefulWidget {
     BookView book, {
     required this.size,
     this.heroTag,
-    this.followsBackGesture = false,
+    this.isInPlayer = false,
     this.overlay,
     super.key,
   }) : url = book.coverUrl,
@@ -40,7 +40,7 @@ class Cover extends StatefulWidget {
     super.key,
   }) : color = null,
        heroTag = null,
-       followsBackGesture = false,
+       isInPlayer = false,
        isWhole = true;
 
   final CoverStore store;
@@ -58,8 +58,9 @@ class Cover extends StatefulWidget {
   /// Moves the cover to the one with the same tag on another page.
   final String? heroTag;
 
-  /// Whether it already moves while the listener swipes back, and not only after that.
-  final bool followsBackGesture;
+  /// Whether it is in the player or its bar. Those change into each other, also while the
+  /// listener swipes back, and it moves exactly as they do.
+  final bool isInPlayer;
 
   /// Drawn on top of it, inside of its corners.
   final Widget? overlay;
@@ -111,9 +112,13 @@ class _CoverState extends State<Cover> {
         enabled: !MediaQuery.disableAnimationsOf(context),
         child: Hero(
           tag: heroTag,
-          transitionOnUserGestures: widget.followsBackGesture,
+          transitionOnUserGestures: widget.isInPlayer,
           // Moves right away. The default starts slowly, which looks like a delay.
-          curve: Curves.easeOutCubic,
+          curve: widget.isInPlayer ? Curves.linear : Curves.easeOutCubic,
+          // The usual one moves the corners apart, so it wouldn't stay square.
+          createRectTween: widget.isInPlayer
+              ? (from, to) => RectTween(begin: from, end: to)
+              : null,
           flightShuttleBuilder: _inFlight,
           child: cover,
         ),

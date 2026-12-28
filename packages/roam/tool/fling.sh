@@ -7,7 +7,7 @@
 # Run it on a phone. Emulators say nothing about frame times. Installs an app of its
 # own, so the real one and its books are left alone.
 #
-# --busy  downloads and plays at the same time
+# --busy  downloads and plays at the same time, and also opens the player
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -53,6 +53,20 @@ for _ in 1 2 3; do
   sleep 2
 done
 adb logcat -d -s flutter | grep PAGE || echo 'No page was opened.'
+
+if [ "$busy" = true ]; then
+  echo 'Opening the player and going back, 3 times'
+  # The cover in the bar. It can't be searched for, since the screen never stops changing.
+  density=$(adb shell wm density | tail -1 | sed 's/.*: //')
+  adb logcat -c
+  for _ in 1 2 3; do
+    adb shell input tap "$((48 * density / 160))" "$((${size#*x} - 72 * density / 160))"
+    sleep 2
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+  done
+  adb logcat -d -s flutter | grep PAGE || echo 'The player was not opened.'
+fi
 
 echo 'Filtering the library, and showing all of it again, 3 times'
 adb shell am force-stop "$package"

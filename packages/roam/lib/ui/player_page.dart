@@ -11,7 +11,6 @@ import 'package:roam/ui/bookmarks_sheet.dart';
 import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/page_bar.dart';
-import 'package:roam/ui/page_route.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/position_builder.dart';
 import 'package:roam/ui/save_problem.dart';
@@ -20,9 +19,6 @@ import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 import 'package:roam/ui/time.dart';
 import 'package:roam/ui/timer_sheet.dart';
-
-void openPlayer(BuildContext context, AppStore store) =>
-    openPage(context, (context) => PlayerPage(store));
 
 /// Everything to control what is playing. Empty if that stops.
 class PlayerPage extends StatelessWidget {
@@ -78,7 +74,7 @@ class PlayerPage extends StatelessWidget {
                                 book,
                                 size: _coverSize(context),
                                 heroTag: PlayerBar.coverTag,
-                                followsBackGesture: true,
+                                isInPlayer: true,
                               ),
                             ),
                           const SizedBox(height: 32),

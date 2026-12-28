@@ -1,10 +1,12 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/length.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/settings.dart';
 import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/cover.dart';
-import 'package:roam/ui/player_page.dart';
+import 'package:roam/ui/player_route.dart';
 import 'package:roam/ui/position_builder.dart';
 import 'package:roam/ui/save_problem.dart';
 import 'package:roam/ui/start_builder.dart';
@@ -24,12 +26,26 @@ class PlayerBar extends StatelessWidget {
 
   /// Wider, the buttons would be far apart.
   static const _maxWidth = 480.0;
-  static const _radius = BorderRadius.all(Radius.circular(28));
+  static const corners = BorderRadius.all(Radius.circular(28));
   static const _coverSize = 48.0;
   static const _padding = 8.0;
   static const _below = 8.0;
+  static const _height = _coverSize + 2 * _padding;
 
   final AppStore store;
+
+  static Color color(ColorScheme colors) => colors.surfaceContainerHigh;
+
+  /// Where it is on the screen, without any problem above it.
+  static Rect placeOn(BuildContext context) {
+    final area = MediaQuery.paddingOf(context)
+        .deflateRect(Offset.zero & MediaQuery.sizeOf(context));
+    return Rect.fromCenter(
+      center: Offset(area.center.dx, area.bottom - _below - _height / 2),
+      width: min(area.width, _maxWidth) - 2 * pageMargin,
+      height: _height,
+    );
+  }
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -95,9 +111,9 @@ class PlayerBar extends StatelessWidget {
       children: [
         if (state.hasFailed) const _Problem(PlaybackFailed()),
         _floating(
-          color: colors.surfaceContainerHigh,
+          color: color(colors),
           edge: colors.outlineVariant,
-          child: _player(context, state),
+          child: PlayerBarControls(store),
         ),
       ],
     );
@@ -115,13 +131,80 @@ class PlayerBar extends StatelessWidget {
       shape: RoundedRectangleBorder(
         // The page behind is almost black.
         side: BorderSide(color: edge),
-        borderRadius: _radius,
+        borderRadius: corners,
       ),
       child: child,
     ),
   );
 
-  Widget _player(BuildContext context, PlaybackState state) => Stack(
+  /// Says what is playing, since there is no space for the title.
+  Widget _cover(BuildContext context, PlaybackState state) {
+    final book = store.library.find(state.isbn)?.value;
+    void open() => openPlayer(context, store);
+    final cover = ExcludeSemantics(
+      child: Tooltip(
+        message: state.title,
+        child: Stack(
+          children: [
+            if (book == null)
+              Cover.other(store.covers, null, size: _coverSize)
+            else
+              Cover(
+                store.covers,
+                book,
+                size: _coverSize,
+                heroTag: coverTag,
+                isInPlayer: true,
+              ),
+            // On top, since the cover would hide it.
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: open,
+                  borderRadius: BorderRadius.circular(coverRadius(_coverSize)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return PositionBuilder(
+      store.playback,
+      builder: (context, state, position) => Semantics(
+        container: true,
+        button: true,
+        label: [state.title, ?_describeTime(state, position)].join(', '),
+        hint: 'Opens the player',
+        onTap: open,
+        child: cover,
+      ),
+    );
+  }
+
+  static String? _describeTime(PlaybackState state, Duration position) =>
+      switch (state.duration) {
+        final duration? =>
+          '${formatLength(atSpeed(duration - position, state.speed))} left',
+        null => null,
+      };
+}
+
+/// What is in the bar, without the cover.
+class PlayerBarControls extends StatelessWidget {
+  const PlayerBarControls(this.store, {super.key});
+
+  final AppStore store;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: store.playback.state,
+    builder: (context, state, _) =>
+        state == null ? const SizedBox.shrink() : _controls(context, state),
+  );
+
+  Widget _controls(BuildContext context, PlaybackState state) => Stack(
     children: [
       Positioned.fill(
         // Only this and what is said about it change every second.
@@ -137,11 +220,11 @@ class PlayerBar extends StatelessWidget {
         ),
       ),
       Padding(
-        padding: const EdgeInsets.all(_padding),
+        padding: const EdgeInsets.all(PlayerBar._padding),
         child: Row(
           children: [
             // For the cover.
-            const SizedBox.square(dimension: _coverSize),
+            const SizedBox.square(dimension: PlayerBar._coverSize),
             Expanded(
               child: ValueListenableBuilder(
                 valueListenable: store.settings,
@@ -178,64 +261,11 @@ class PlayerBar extends StatelessWidget {
     ],
   );
 
-  /// Says what is playing, since there is no space for the title.
-  Widget _cover(BuildContext context, PlaybackState state) {
-    final book = store.library.find(state.isbn)?.value;
-    void open() => openPlayer(context, store);
-    final cover = ExcludeSemantics(
-      child: Tooltip(
-        message: state.title,
-        child: Stack(
-          children: [
-            if (book == null)
-              Cover.other(store.covers, null, size: _coverSize)
-            else
-              Cover(
-                store.covers,
-                book,
-                size: _coverSize,
-                heroTag: coverTag,
-                followsBackGesture: true,
-              ),
-            // On top, since the cover would hide it.
-            Positioned.fill(
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: open,
-                  borderRadius: BorderRadius.circular(coverRadius(_coverSize)),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    return PositionBuilder(
-      store.playback,
-      builder: (context, state, position) => Semantics(
-        container: true,
-        button: true,
-        label: [state.title, ?_describeTime(state, position)].join(', '),
-        hint: 'Opens the player',
-        onTap: open,
-        child: cover,
-      ),
-    );
-  }
-
   static double _part(PlaybackState state, Duration position) =>
       switch (state.duration) {
         final duration? when duration > Duration.zero =>
           (position.inMilliseconds / duration.inMilliseconds).clamp(0, 1),
         _ => 0,
-      };
-
-  static String? _describeTime(PlaybackState state, Duration position) =>
-      switch (state.duration) {
-        final duration? =>
-          '${formatLength(atSpeed(duration - position, state.speed))} left',
-        null => null,
       };
 }
 

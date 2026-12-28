@@ -36,6 +36,8 @@ import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/downloads_page.dart';
 import 'package:roam/ui/group_page.dart';
 import 'package:roam/ui/library_page.dart';
+import 'package:roam/ui/player_bar.dart';
+import 'package:roam/ui/player_page.dart';
 import 'package:roam/ui/position_builder.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/stores/library_store.dart';
@@ -2825,6 +2827,130 @@ void main() {
       await swipeBack(tester, 'cancelBackGesture');
       await tester.pumpAndSettle();
       expect(place(), before);
+    });
+
+    /// Where the player starts, which is the top of the bar while it is that small.
+    double top(WidgetTester tester) =>
+        tester.getTopLeft(find.byType(PlayerPage)).dy;
+
+    for (final size in const [Size(412, 915), Size(915, 412)]) {
+      testWidgets('grows out of its bar, and shrinks back into it, on $size', (
+        tester,
+      ) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size
+          ..padding = const FakeViewPadding(left: 40, bottom: 24);
+        addTearDown(tester.view.reset);
+        showBooks([book(const Downloaded())]);
+        await pumpApp(tester);
+        player.tell(playback(isPlaying: false));
+        await tester.pumpAndSettle();
+        final bar = tester.getRect(find.byType(PlayerBarControls));
+        final library = tester.getRect(tile('A Book'));
+
+        await tester.tap(find.byTooltip('A Book'));
+        await tester.pump();
+        await tester.pump();
+        var last = top(tester);
+        expect(last, bar.top);
+        expect(tester.getCenter(find.byType(PlayerPage)).dx, bar.center.dx);
+        for (var i = 0; i < 14; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          expect(top(tester), lessThan(last));
+          expect(tester.getRect(tile('A Book')), library);
+          last = top(tester);
+        }
+        await tester.pumpAndSettle();
+        expect(top(tester), 0);
+        // Only the player has buttons now.
+        expect(find.byType(PlayerBarControls), findsNothing);
+
+        await tester.pageBack();
+        await tester.pump();
+        for (var i = 0; i < 14; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          expect(top(tester), greaterThan(last));
+          expect(tester.getRect(tile('A Book')), library);
+          last = top(tester);
+        }
+        expect(last, closeTo(bar.top, 3));
+        await tester.pumpAndSettle();
+        expect(find.byType(PlayerPage), findsNothing);
+        expect(tester.getRect(find.byType(PlayerBarControls)), bar);
+      });
+    }
+
+    testWidgets('goes on from where the listener stops swiping back', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      final cover = tester.getCenter(drawnCover()).dy;
+
+      Future<void> swipe() async {
+        await swipeBack(tester, 'startBackGesture', 0);
+        await tester.pump();
+        await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await swipe();
+      final held = (top(tester), tester.getCenter(drawnCover()).dy);
+      expect(held.$1, greaterThan(100));
+      expect(held.$2, greaterThan(cover));
+      final Size(:width, :height) = tester.getSize(
+        find.ancestor(of: drawnCover(), matching: find.byType(ClipRRect)).first,
+      );
+      expect(width, closeTo(height, 0.1));
+      await swipeBack(tester, 'cancelBackGesture');
+      await tester.pumpAndSettle();
+      expect((top(tester), tester.getCenter(drawnCover()).dy), (0, cover));
+      // The player still works.
+      await tester.tap(find.byTooltip('Resume'));
+      expect(player.calls, isNotEmpty);
+
+      await swipe();
+      await swipeBack(tester, 'commitBackGesture');
+      await tester.pump();
+      var last = held;
+      for (var i = 0; i < 14; i++) {
+        final now = (top(tester), tester.getCenter(drawnCover()).dy);
+        expect(now.$1, greaterThanOrEqualTo(last.$1));
+        expect(now.$2, greaterThanOrEqualTo(last.$2));
+        last = now;
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+
+      // Swiping is over, so it can be opened again.
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      expect(top(tester), 0);
+    });
+
+    testWidgets('closes when there is no bar anymore', (tester) async {
+      showBooks([book(const Downloaded())]);
+      await pumpApp(tester);
+      player.tell(playback(isPlaying: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      player.tell(null);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(PlayerBarControls), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(tile('A Book'), findsOne);
     });
 
     testWidgets('has only one bar while a page closes', (tester) async {
