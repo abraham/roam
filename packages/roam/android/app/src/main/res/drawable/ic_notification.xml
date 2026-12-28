@@ -7,11 +7,14 @@
     android:viewportHeight="60">
     <group
         android:translateX="-24"
-        android:translateY="-27">
+        android:translateY="-24">
         <path
-            android:pathData="M29,40V66M37,34V70M45,43V73M54,53V80M63,43V73M71,34V70M79,40V66"
+            android:pathData="M29,54V64M37,45V68M45,35V72M54,44V77M63,54V72M71,50V68M79,56V64"
             android:strokeColor="#FFFFFF"
             android:strokeLineCap="round"
             android:strokeWidth="5.4" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M63,35a7,7 0 1,0 14,0a7,7 0 1,0 -14,0z" />
     </group>
 </vector>
