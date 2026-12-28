@@ -992,6 +992,69 @@ void main() {
         row.book.value.isbn,
     };
 
+    testWidgets('only opens the keyboard on the page that is on the screen', (
+      tester,
+    ) async {
+      showBooks([one('1'), one('2')]);
+      await pumpApp(tester);
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      final keyboard = tester.testTextInput;
+      expect(keyboard.isVisible, isTrue);
+      await tester.enterText(find.byType(TextField), 'title');
+      await tester.pump();
+      await tester.tap(find.text('Title 1'));
+      await tester.pumpAndSettle();
+
+      Future<void> swipe(String end) async {
+        await swipeBack(tester, 'startBackGesture', 0);
+        await tester.pump();
+        await swipeBack(tester, 'updateBackGestureProgress', 0.5);
+        await tester.pump();
+        expect(keyboard.isVisible, isFalse);
+        await swipeBack(tester, end);
+        await tester.pumpAndSettle();
+        expect(keyboard.isVisible, isFalse);
+      }
+
+      await swipe('cancelBackGesture');
+      await tester.tap(find.text('An Author'));
+      await tester.pump();
+      store.handle(
+        const GroupOpened(
+          GroupId.author('An Author'),
+          GroupView([
+            GroupSection([GroupEntry('1')]),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await swipe('commitBackGesture');
+      expect(find.byType(BookPage), findsOne);
+      await swipe('commitBackGesture');
+
+      // The results are still there, and the text can be changed.
+      expect(find.text('Title 2'), findsOne);
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(keyboard.isVisible, isTrue);
+    });
+
+    testWidgets('goes back to the button that had the focus', (tester) async {
+      showBooks([one('1')]);
+      await pumpApp(tester);
+      final button = Focus.of(
+        tester.element(find.byIcon(Icons.settings_outlined)),
+      )..requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(button.hasPrimaryFocus, isFalse);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(button.hasPrimaryFocus, isTrue);
+    });
+
     testWidgets('filters the library, also while books change', (tester) async {
       showBooks(library(), '1');
       await pumpApp(tester);

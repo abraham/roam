@@ -25,8 +25,18 @@ class AppPageRoute<T> extends MaterialPageRoute<T> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _hasHeroes = false);
   }
 
+  /// While someone swipes back, Flutter takes the focus from that page, and gives it to
+  /// what had it before. The keyboard would open for a text field on a covered page.
+  static void _leaveTextField() {
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus?.context?.findAncestorStateOfType<EditableTextState>() != null) {
+      focus!.unfocus();
+    }
+  }
+
   @override
   TickerFuture didPush() {
+    _leaveTextField();
     _waitForHeroes();
     return super.didPush();
   }

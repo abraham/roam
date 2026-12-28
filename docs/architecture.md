@@ -499,6 +499,9 @@ time with up to 60 waiting.
   [page_route.dart](../packages/roam/lib/ui/page_route.dart). Flutter moves pictures of
   the pages, and the usual route takes them while the heroes are still on the page. The bar
   would be there twice, and one of them would move away.
+- That route also takes the focus from a text field when a page opens on top of it. While
+  someone swipes back, Flutter gives the focus to what had it before, which would open the
+  keyboard for a page that is covered.
 - While a book plays, only what depends on the position is built every second.
 - The design is in [theme.dart](../packages/roam/lib/ui/theme.dart). It is always
   dark and nearly neutral, so covers have the strongest colors. There is one accent
