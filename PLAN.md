@@ -23,12 +23,13 @@ dropped. Listeners on a dropped version keep their last compatible release.
 
 ## Workspace
 
-Use a Dart workspace with two packages and a shared, compatible Dart SDK:
+Use a Dart workspace with a shared, compatible Dart SDK:
 
 ```text
 packages/
-  librofm/   # Dart client for Libro.fm
-  roam/   # Flutter application (Android only)
+  hardcover/   # Dart client for the catalog of Hardcover, for V2
+  librofm/     # Dart client for Libro.fm
+  roam/        # Flutter application (Android only)
 ```
 
 - **librofm** owns service authentication and API requests, response models,

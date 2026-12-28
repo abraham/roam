@@ -1,0 +1,17 @@
+name: hardcover
+description: An independent, read-only Dart client for the book catalog of Hardcover.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.3
+
+resolution: workspace
+
+dependencies:
+  crypto: ^3.0.8
+  dio: ^5.11.1
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.32.0
