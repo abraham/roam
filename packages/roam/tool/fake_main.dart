@@ -1,0 +1,90 @@
+// Runs the app with a made-up Libro.fm, to try it without an account:
+//
+//     flutter run -t tool/fake_main.dart
+//
+// It is an app of its own, named `Roam fake`, so the real one is left alone. It
+// signs in by itself. To do that by hand, use any email and `password`. Books take
+// about half a minute to download, and are three hours of beeps.
+//
+// --dart-define=BOOKS=1000  how many books there are
+// --dart-define=BUSY=true   downloads and plays by itself, to measure while it does
+import 'dart:async';
+
+import 'package:roam/engine/run_engine.dart';
+import 'package:roam/engine_client.dart';
+import 'package:roam/model/book_view.dart';
+import 'package:roam/model/download_state.dart';
+import 'package:roam/model/messages.dart';
+import 'package:roam/model/remote_data.dart';
+import 'package:roam/start.dart';
+import 'package:roam/ui/stores/app_store.dart';
+
+import '../test/fake_libro_fm.dart';
+
+const _bookCount = int.fromEnvironment('BOOKS', defaultValue: 50);
+const _isBusy = bool.fromEnvironment('BUSY');
+
+void main() {
+  final store = start(
+    startEngine: (onEvent) => EngineClient(onEvent, run: _runFakeEngine),
+  );
+  if (_isBusy) unawaited(_keepBusy(store));
+}
+
+void _runFakeEngine(EngineArguments arguments) => runEngineWith(
+  arguments,
+  adapter: _fakeLibroFm(),
+  signIn: const SignIn('listener@example.com', FakeLibroFm.password),
+);
+
+FakeLibroFm _fakeLibroFm() {
+  final now = DateTime.now();
+  final libroFm =
+      FakeLibroFm(
+        bookCount: _bookCount,
+        trackCount: 36,
+        bytesPerSecond: 6000000,
+        coverSize: 1120,
+      )..bookmarkElsewhere(
+        FakeLibroFm.isbn(1),
+        '00000000-0000-4000-8000-000000000000',
+        track: 6,
+        seconds: 7,
+        at: now.subtract(const Duration(days: 3)),
+        note: 'From an app of Libro.fm',
+      );
+  // The listener finished some books, and archived half of those. They are in others, but
+  // not in the first one.
+  for (var i = 4; i <= _bookCount; i++) {
+    if (i % 4 > 1) continue;
+    libroFm.listenElsewhere(
+      FakeLibroFm.isbn(i),
+      at: now.subtract(Duration(days: i)),
+      track: i % 36,
+      finished: i % 4 == 0,
+      hidden: i % 8 == 0,
+    );
+  }
+  return libroFm;
+}
+
+/// Plays one book, and downloads others for as long as there are any.
+Future<void> _keepBusy(AppStore store) async {
+  final library = store.library;
+  while (library.state.value is! Success<List<String>, EngineFailed>) {
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+  // From the end, where nobody looks.
+  final isbns = (library.state.value as Success<List<String>, EngineFailed>)
+      .data
+      .reversed
+      .take(20)
+      .toList();
+  BookView first() => library.book(isbns.first).value;
+  library.download(isbns.first);
+  while (first().download is! Downloaded) {
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+  store.play(isbns.first);
+  isbns.skip(1).forEach(library.download);
+}
