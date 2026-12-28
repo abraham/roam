@@ -1,8 +1,21 @@
 # Architecture
 
-Where code goes and what it may use. [PLAN.md](../PLAN.md#architecture) has the
-reasoning, targets, and limits. Record rules, limits, and measurements here as
+Where code goes, what it may use, and why. Record rules, limits, and measurements here as
 they are implemented.
+
+The goal is that scrolling stays smooth and everything opens right away:
+
+1. **One isolate draws, another does everything else.** Drawing has about 8 ms per frame.
+   Requests, JSON, the database, and files are up to the engine, which has its own
+   isolate.
+2. **Everything arrives ready to draw.** The engine works out ahead of time whatever it
+   can, once.
+3. **What is already there shows first.** Libro.fm is asked after that.
+4. **A change rebuilds what changed.** Progress on one book rebuilds one row, not the
+   library.
+5. **Everything has a limit**, such as downloads and covers.
+6. **The database is the source of truth.** It has progress and bookmarks that can exist
+   nowhere else, so nothing deletes it to recover from an error.
 
 ## Packages
 
@@ -536,8 +549,8 @@ alone:
   plays at the same time.
 - `tool/cold_start.sh` prints how long the stored library takes to appear.
 
-Both on a Pixel 11 Pro XL with Android 17 at 120 Hz, once each, in December 2026. The
-targets are in [PLAN.md](../PLAN.md#targets):
+Both on a Pixel 11 Pro XL with Android 17 at 120 Hz, once each, in December 2026. A cold
+start is measured in release mode, and everything else in profile mode:
 
 | Measure | Result | With `--busy` | Target |
 |---|---|---|---|
@@ -554,7 +567,6 @@ targets are in [PLAN.md](../PLAN.md#targets):
 - 99% of the events took up to 0.09 ms, and up to 0.83 ms with `--busy`.
 - There is no target for the frames while a page opens or closes. The slowest one of each
   took 2 to 10 ms, and 11 to 21 ms with `--busy`, where 8.3 ms is the time for one.
-
 - Playing was measured right after a cold start, where the player has to start too.
 
 Not measured yet: an older phone.
