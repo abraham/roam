@@ -25,7 +25,7 @@ The base URL is `https://libro.fm`. Bodies and answers are JSON.
 | Header | Value |
 |---|---|
 | `Authorization` | `Bearer <access_token>`. Not needed for `/oauth/token`, `/oauth/revoke`, and store details |
-| `X-LibroFm-AppVer` | A version of Libro.fm's Android app, such as `7.38.2`. Sign-in is blocked without it |
+| `X-LibroFm-AppVer` | A version of Libro.fm's Android app, such as `7.38.2`. Without it, sign-in is blocked, and store details are a 404 for every book |
 | `User-Agent` | Doesn't have to be that of Libro.fm's app |
 
 ### Data types
@@ -305,7 +305,26 @@ and when the link expires.
 ```
 
 `audiobook` has the same fields as [in the library](#book), except for `user_metadata`.
-`purchase_info` has more fields, about prices and availability.
+
+For an ISBN that Libro.fm doesn't have, the answer is a 404 where `audiobook` and the
+others are null.
+
+`purchase_info` has more fields, such as:
+
+| Field | Type | Notes |
+|---|---|---|
+| `purchase_available`, `for_sale` | boolean | |
+| `preorder_available` | boolean | |
+| `price` | string | Such as `22.5`, without a currency |
+| `publication_date` | string | Such as `February 20, 2018` |
+| `credit_restricted` | boolean | |
+
+### Pages for the browser
+
+- `https://libro.fm/audiobooks/{isbn}` is the page of a book.
+- `https://libro.fm/search?q={text}` finds books by title and author.
+
+These refuse scripts, so only open them in a browser.
 
 ## Errors
 

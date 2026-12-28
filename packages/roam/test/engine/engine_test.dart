@@ -13,6 +13,7 @@ import 'package:roam/engine/engine.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/bookmark_view.dart';
+import 'package:roam/model/catalog_book.dart';
 import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/download_state.dart';
 import 'package:roam/model/group_view.dart';
@@ -21,6 +22,7 @@ import 'package:roam/model/messages.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/model/settings.dart';
+import 'package:roam/model/store_link.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../fake_libro_fm.dart';
@@ -906,6 +908,307 @@ void main() {
           reason: 'after $steps',
         );
       }
+    });
+
+    test('leads to the books that Libro.fm sells', () async {
+      final libroFm = device.libroFm;
+      addSeries();
+      String number(int id, int index) => '979${id}00000000$index';
+      for (final (id, title, count) in const [
+        (30, 'Sold', 7),
+        (31, 'Translated', 2),
+        (32, 'Announced', 1),
+        (33, 'Elsewhere', 3),
+        (34, 'Popular', 20),
+      ]) {
+        libroFm.addToCatalog(
+          id,
+          title,
+          author: 'Author 2',
+          otherIsbns: [for (var i = 0; i < count; i++) number(id, i)],
+          series: [(4, 'The Tales Series', id.toDouble())],
+        );
+      }
+      libroFm
+        // A translation comes first, but isn't the best one.
+        ..addToStore(number(30, 1), 'Verkauft', author: 'Author 2')
+        ..addToStore(number(30, 5), 'Sold: A Novel', author: 'Author 2')
+        ..addToStore(number(31, 1), 'Traducido', author: 'Author 2')
+        ..addToStore(
+          number(32, 0),
+          'Announced',
+          author: 'Author 2',
+          canBuy: false,
+          canPreorder: true,
+        )
+        // It has the wrong ISBN, or isn't sold here.
+        ..addToStore(number(33, 0), 'Elsewhere', author: 'Someone Else')
+        ..addToStore(
+          number(33, 1),
+          'Elsewhere',
+          author: 'Author 2',
+          canBuy: false,
+        );
+      await device.signIn();
+      await connect();
+      await device.until(() => matches().length == 1);
+      final view = await openSeries('Tales');
+      final missing = [
+        for (final section in view.sections)
+          ...section.entries.whereType<MissingBook>(),
+      ];
+      expect(
+        missing.firstWhere((book) => book.id == 21).storeSearch,
+        'https://libro.fm/search?q=Tale+1+Author+2',
+      );
+
+      Future<StoreLink?> find(int id) async {
+        final found = device.next<StoreSearched>();
+        device.engine.handle(FindInStore(id));
+        return (await found).link;
+      }
+
+      const page = 'https://libro.fm/audiobooks/';
+      final sold = (await find(30))!;
+      expect(sold.page, '$page${number(30, 5)}');
+      expect((sold.isPreorder, sold.otherTitle), (false, null));
+      final translated = (await find(31))!;
+      expect(translated.page, '$page${number(31, 1)}');
+      expect(translated.otherTitle, 'Traducido');
+      expect((await find(32))!.isPreorder, isTrue);
+      expect(await find(33), isNull);
+
+      // Not all of them, and only once.
+      final before = libroFm.storeQueries.length;
+      expect(await find(34), isNull);
+      expect(await find(34), isNull);
+      expect(libroFm.storeQueries.skip(before), hasLength(12));
+      // Libro.fm doesn't have to know who looks at which books.
+      expect(
+        libroFm.requests.where(
+          (request) =>
+              request.uri.path.contains('explore') &&
+              request.headers.containsKey('Authorization'),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('looks for a book in the store again after that failed', () async {
+      addSeries();
+      device.libroFm
+        ..addToCatalog(
+          30,
+          'Sold',
+          author: 'Author 2',
+          isbn: '9790000000030',
+          series: const [(4, 'The Tales Series', 30)],
+        )
+        ..addToStore('9790000000030', 'Sold', author: 'Author 2');
+      await device.signIn();
+      await connect();
+      await device.until(() => matches().length == 1);
+      await openSeries('Tales');
+      device.libroFm.isReachable = false;
+      final failed = device.next<CommandFailed>();
+      device.engine.handle(const FindInStore(30));
+      expect((await failed).command, isA<FindInStore>());
+      device.libroFm.isReachable = true;
+      final found = device.next<StoreSearched>();
+      device.engine.handle(const FindInStore(30));
+      expect((await found).link, isNotNull);
+    });
+
+    group('corrected by the listener,', () {
+      const first = '9780000000001';
+      const second = '9780000000002';
+
+      /// The third one is no part of the series, and not found either.
+      Future<void> endLookup() async {
+        while (device.events
+                .whereType<CatalogCounted>()
+                .lastOrNull
+                ?.isRunning ??
+            true) {
+          await pumpEventQueue();
+          device.pass(const Duration(seconds: 3));
+        }
+      }
+
+      /// The listener has two books of a series, but Hardcover has the second one with
+      /// another title.
+      Future<void> settle() async {
+        addSeries();
+        for (final (index, title) in const ['Tale 1', 'Zwei'].indexed) {
+          device.libroFm.books[index].addAll({
+            'title': title,
+            'authors': ['Author 2'],
+            'series': 'Tales',
+            'series_num': null,
+          });
+        }
+        await device.signIn();
+        await connect();
+        await endLookup();
+        expect(matches()[second], isNull);
+        expect(booksOf(await openSeries('Tales')), [
+          first,
+          'Book 2',
+          'Tale 3',
+          second,
+        ]);
+      }
+
+      const corrected = [first, second, 'Tale 3'];
+
+      Future<void> refresh() async {
+        final before = device.events.whereType<CatalogCounted>().length;
+        await device.refresh();
+        await device.until(
+          () => device.events.whereType<CatalogCounted>().length > before,
+        );
+        await endLookup();
+      }
+
+      test('a book is another one right away, and stays that', () async {
+        await settle();
+        device.libroFm.isReachable = false;
+        device.engine.handle(const ChooseMatch(second, 22));
+        expect(counted().missing, [FakeLibroFm.isbn(3)]);
+        expect(booksOf(await openSeries('Tales')), corrected);
+        await pumpEventQueue();
+
+        // Also when everything is looked up again.
+        device.libroFm.isReachable = true;
+        device
+          ..restart()
+          ..pass(const Duration(days: 31));
+        await refresh();
+        expect(device.libroFm.catalogQueries, contains('BooksNow'));
+        expect(matches()[second], 22);
+
+        // And in another account of Hardcover.
+        device.engine.handle(const DisconnectCatalog());
+        await device.until(() => matches().isEmpty);
+        await connect();
+        await device.until(() {
+          device.pass(const Duration(seconds: 3));
+          return matches().length == 3;
+        });
+        expect(matches()[second], 22);
+        expect(booksOf(await openSeries('Tales')), corrected);
+
+        device.engine.handle(const ForgetMatch(second));
+        await device.until(() {
+          device.pass(const Duration(seconds: 3));
+          return matches().containsKey(second);
+        });
+        expect(matches()[second], isNull);
+      });
+
+      test('a book can be none of them', () async {
+        await settle();
+        device.engine.handle(const ChooseMatch(first, null));
+        await pumpEventQueue();
+        device.pass(const Duration(days: 31));
+        await refresh();
+        expect(matches()[first], isNull);
+        expect(counted().missing, contains(first));
+      });
+
+      test('a book follows the one at Hardcover, or is found again', () async {
+        await settle();
+        device.engine.handle(const ChooseMatch(second, 22));
+        await device.until(() => !counted().isRunning);
+        device.libroFm.removeFromCatalog(22, into: 23);
+        device.pass(const Duration(days: 31));
+        await refresh();
+        expect(matches()[second], 23);
+        expect(device.database.readChoices(), {second: 23});
+
+        device.libroFm
+          ..removeFromCatalog(23)
+          ..addToCatalog(50, 'Zwei', author: 'Author 2');
+        device.pass(const Duration(days: 31));
+        await refresh();
+        expect(matches()[second], 50);
+        expect(device.database.readChoices(), isEmpty);
+      });
+
+      test('a book is never replaced by what is looked up then', () async {
+        await settle();
+        for (var steps = 0; steps < 40; steps++) {
+          device
+            ..engine.handle(const ForgetMatch(first))
+            ..engine.handle(const ForgetMatch(second));
+          await pumpEventQueue(times: steps);
+          device.engine
+            ..handle(const ChooseMatch(first, 23))
+            ..handle(const ChooseMatch(second, 22));
+          await pumpEventQueue(times: 50);
+          await endLookup();
+          await pumpEventQueue(times: 50);
+          expect(matches()[first], 23, reason: 'after $steps');
+          expect(matches()[second], 22, reason: 'after $steps');
+          // It was looked up after that, even if something else was before.
+          await device.until(
+            () => device.database.readMatches()[first]!.checkedAt.year > 2000,
+          );
+        }
+      });
+
+      MatchChoices choices(CatalogSearched event) =>
+          (event.result as Success<MatchChoices, LoadProblem>).data;
+
+      test('a book can be searched for', () async {
+        await settle();
+        Future<CatalogSearched> search(String text) {
+          final searched = device.next<CatalogSearched>();
+          device.engine.handle(SearchCatalog(first, text));
+          return searched;
+        }
+
+        final found = choices(await search('Tale 3'));
+        // The one that it is now is first, also if the search didn't find it.
+        expect([for (final book in found.books) book.id], [21, 23]);
+        expect((found.current, found.isChosen), (21, false));
+        expect(found.books.last.title, 'Tale 3');
+        expect(found.books.last.authors, 'Author 2');
+        expect(
+          found.books.last.about,
+          '2020, The Tales Series, book 3, 10 readers',
+        );
+
+        // What was found is enough to know its series.
+        device.libroFm.isReachable = false;
+        device.engine.handle(const ChooseMatch(first, 23));
+        expect(device.database.readPlaces()[first]?.single.position, 3);
+        expect(
+          (await search('Tale 3')).result,
+          const Failure<MatchChoices, LoadProblem>(LoadProblem.unreachable),
+        );
+        device.libroFm.isReachable = true;
+        final after = choices(await search('nothing'));
+        expect([for (final book in after.books) book.id], [23]);
+        expect((after.current, after.isChosen), (23, true));
+
+        // Only the latest is answered.
+        final before = device.events.length;
+        device.engine
+          ..handle(const SearchCatalog(first, 'Tale 1'))
+          ..handle(const SearchCatalog(first, 'Tale 3'));
+        await device.next<CatalogSearched>(since: before);
+        await pumpEventQueue();
+        final answers = device.events.skip(before).whereType<CatalogSearched>();
+        expect(answers.single.text, 'Tale 3');
+
+        device.engine.handle(const DisconnectCatalog());
+        await device.next<CatalogChanged>();
+        expect(
+          (await search('Tale 3')).result,
+          const Failure<MatchChoices, LoadProblem>(LoadProblem.signedOut),
+        );
+      });
     });
 
     test('is not there in a build without its ID', () async {

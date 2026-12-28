@@ -106,9 +106,9 @@ BookDetails bookDetails(
   narrators: details.narrators,
   genres: details.genres,
   series: switch ((details.series, place)) {
-    (final series?, _) => _inSeries(series, details.seriesNumber),
+    (final series?, _) => inSeries(series, details.seriesNumber),
     (null, (:final name, :final position, seriesId: _, isCompilation: _)?) =>
-      _inSeries(name, position),
+      inSeries(name, position),
     (null, null) => null,
   },
   seriesName: details.series ?? place?.name,
@@ -123,9 +123,6 @@ BookDetails bookDetails(
     final text => text,
   },
 );
-
-String _inSeries(String series, num? number) =>
-    number == null ? series : '$series, book ${formatNumber(number)}';
 
 /// The text of HTML, with an empty line between paragraphs.
 String plainText(String html) {

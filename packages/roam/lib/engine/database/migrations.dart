@@ -204,4 +204,12 @@ const _migrations = [
       PRIMARY KEY (series_id, place)
     ) STRICT, WITHOUT ROWID;
     ''',
+  '''
+    -- Which book of Hardcover the listener said that one is, or null for none of them.
+    -- Nothing else knows this.
+    CREATE TABLE catalog_choices (
+      isbn TEXT PRIMARY KEY REFERENCES books,
+      book_id INTEGER
+    ) STRICT;
+    ''',
 ];

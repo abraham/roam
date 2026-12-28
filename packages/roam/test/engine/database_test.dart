@@ -388,6 +388,7 @@ void main() {
     database
       ..writeBookmarks([bookmark])
       ..writeMatches({'1': match}, time)
+      ..writeChoice('1', 7, time)
       ..writeSeries(4, const HardcoverSeries(id: 4, name: 'A Series'), time);
     database
       ..deleteAccount()

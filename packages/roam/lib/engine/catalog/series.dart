@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:hardcover/hardcover.dart';
+import 'package:librofm/librofm.dart' show LibroFmStore;
 import 'package:roam/engine/catalog/match.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/model/fold.dart';
@@ -101,7 +102,8 @@ List<GroupSection> seriesSections(
   final ownCollections = <SeriesEntry>[];
   final isInGroup = {for (final book in group) book.isbn};
   for (final book in library) {
-    final id = matches[book.isbn]?.bookId;
+    final match = matches[book.isbn];
+    final id = match?.bookId;
     final place = places[book.isbn]?.firstWhereOrNull(
       (place) => place.seriesId == seriesId,
     );
@@ -124,13 +126,16 @@ List<GroupSection> seriesSections(
           (entry) =>
               entry.position != null && entry.position == place?.position,
         ) ??
-        entries[matchBook(
-          title: book.title,
-          subtitle: book.subtitle,
-          authors: book.authors,
-          byIsbn: null,
-          candidates: entries.values.map((entry) => entry.book),
-        )?.id];
+        // Unless the listener said that it is another one.
+        (match != null && match.isChosen
+            ? null
+            : entries[matchBook(
+                title: book.title,
+                subtitle: book.subtitle,
+                authors: book.authors,
+                byIsbn: null,
+                candidates: entries.values.map((entry) => entry.book),
+              )?.id]);
     if (entry != null) {
       (own[entry.book.id] ??= []).add(book);
       continue;
@@ -186,6 +191,8 @@ List<GroupSection> seriesSections(
         release: release,
         coverUrl: book.coverUrl?.toString(),
         page: '${book.page}',
+        storeSearch:
+            '${LibroFmStore.searchPage([book.title, ?book.authors.firstOrNull?.name].join(' '))}',
       ),
     ));
   }

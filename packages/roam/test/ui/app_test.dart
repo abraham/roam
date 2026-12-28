@@ -14,6 +14,7 @@ import 'package:roam/jobs/refresh_jobs.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/bookmark_view.dart';
+import 'package:roam/model/catalog_book.dart';
 import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/download_state.dart';
@@ -24,6 +25,7 @@ import 'package:roam/model/messages.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/model/settings.dart';
+import 'package:roam/model/store_link.dart';
 import 'package:roam/playback/player.dart';
 import 'package:roam/ui/app.dart';
 import 'package:roam/ui/book_row.dart';
@@ -2848,6 +2850,7 @@ void main() {
         number: 'Book 2',
         coverUrl: 'https://a.test/2.jpg',
         page: 'https://hardcover.test/2',
+        storeSearch: 'https://libro.test/search?q=2',
       ),
       MissingBook(
         id: 3,
@@ -2855,11 +2858,17 @@ void main() {
         number: 'Book 3',
         status: MissingStatus.inCollection,
         page: 'https://hardcover.test/3',
+        storeSearch: 'https://libro.test/search?q=3',
       ),
     ], part: SeriesPart.main),
     GroupSection([
       GroupEntry('4', number: 'Book 1.5'),
-      MissingBook(id: 5, title: 'A Story', page: 'https://hardcover.test/5'),
+      MissingBook(
+        id: 5,
+        title: 'A Story',
+        page: 'https://hardcover.test/5',
+        storeSearch: 'https://libro.test/search?q=5',
+      ),
     ], part: SeriesPart.others),
     GroupSection([
       MissingBook(
@@ -2869,6 +2878,7 @@ void main() {
         status: MissingStatus.upcoming,
         release: 'Mar 2, 2031',
         page: 'https://hardcover.test/6',
+        storeSearch: 'https://libro.test/search?q=6',
       ),
       MissingBook(
         id: 7,
@@ -2876,6 +2886,7 @@ void main() {
         number: 'Book 5',
         status: MissingStatus.upcoming,
         page: 'https://hardcover.test/7',
+        storeSearch: 'https://libro.test/search?q=7',
       ),
     ], part: SeriesPart.upcoming),
   ], whole: Success((name: 'The Tales', page: 'https://hardcover.test/s')));
@@ -2884,7 +2895,12 @@ void main() {
   Future<void> openTales(WidgetTester tester, GroupView view) async {
     showBooks([
       book(const NotDownloaded(), progress: started),
-      const BookView(isbn: '4', title: 'A Novella', authors: 'An Author'),
+      const BookView(
+        isbn: '4',
+        title: 'A Novella',
+        authors: 'An Author',
+        searchText: 'a novella',
+      ),
     ]);
     await tester.pump();
     openGroup(tester.element(find.byType(LibraryPage)), store, tales);
@@ -2976,6 +2992,248 @@ void main() {
       final before = sent.length;
       store.handle(const CatalogCounted(found: 1, total: 1, isRunning: false));
       expect((sent.skip(before).single as OpenGroup).group, tales);
+    });
+  });
+
+  const matchChoices = MatchChoices(
+    [
+      CatalogBook(
+        id: 7,
+        title: 'The Right One',
+        authors: 'An Author',
+        about: '2006, Tales, book 1, 9120 readers',
+        page: 'https://hardcover.test/7',
+      ),
+      CatalogBook(
+        id: 8,
+        title: 'A Study Guide',
+        about: '1 reader',
+        page: 'https://hardcover.test/8',
+      ),
+    ],
+    current: 8,
+    isChosen: true,
+  );
+
+  /// Not until everything stops, since it searches.
+  Future<void> pumpPage(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  Future<void> chooseMatch(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('More for this book'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Book on Hardcover'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Book on Hardcover'));
+    await pumpPage(tester);
+  }
+
+  /// The page to correct a book, from its menu.
+  Future<void> openMatchPage(WidgetTester tester) async {
+    showBooks();
+    store.handle(const CatalogChanged(CatalogState.connected));
+    await tester.pump();
+    await openPage(tester);
+    await chooseMatch(tester);
+  }
+
+  void answerSearch(MatchSearch result) {
+    final SearchCatalog(:isbn, :text) = sent.last as SearchCatalog;
+    store.handle(CatalogSearched(isbn, text, result));
+  }
+
+  group('getting a book that is missing', () {
+    Future<void> open(WidgetTester tester, String title) async {
+      await pumpApp(tester);
+      await openTales(tester, wholeSeries);
+      await scrollTo(tester, find.text(title));
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('leads to its page, or else to a search', (tester) async {
+      await open(tester, 'The Second');
+      expect((sent.last as FindInStore).bookId, 2);
+      // Nobody has to wait for the answer.
+      await tester.tap(find.text('Search Libro.fm'));
+      expect(browser.opened, ['https://libro.test/search?q=2']);
+
+      store.handle(const StoreSearched(2, null));
+      await tester.pump();
+      expect(find.text('Search Libro.fm'), findsOne);
+
+      store.handle(
+        const StoreSearched(
+          2,
+          StoreLink('https://libro.test/2', otherTitle: 'La segunda'),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('“La segunda”'), findsOne);
+      await tester.tap(find.text('Get it on Libro.fm'));
+      expect(browser.opened.last, 'https://libro.test/2');
+
+      // It can be in the library now.
+      store.resume();
+      bool onlyIfStale() => sent.whereType<RefreshLibrary>().last.onlyIfStale;
+      expect(onlyIfStale(), isFalse);
+      store.resume();
+      expect(onlyIfStale(), isTrue);
+    });
+
+    testWidgets('can be done before it is out', (tester) async {
+      await open(tester, 'The Fourth');
+      store.handle(
+        const StoreSearched(
+          6,
+          StoreLink('https://libro.test/6', isPreorder: true),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Preorder on Libro.fm'), findsOne);
+    });
+
+    testWidgets('works without an answer', (tester) async {
+      await open(tester, 'The Second');
+      store.handle(const CommandFailed(FindInStore(2), 'Offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search Libro.fm'), findsOne);
+      // It isn't something that has to be saved.
+      expect(find.text('Retry'), findsNothing);
+    });
+  });
+
+  group('correcting a book of Hardcover', () {
+    testWidgets('is only offered with an account there', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      await openPage(tester);
+      await tester.tap(find.byTooltip('More for this book'));
+      await tester.pumpAndSettle();
+      expect(find.text('Archive'), findsOne);
+      expect(find.text('Book on Hardcover'), findsNothing);
+    });
+
+    testWidgets('finds others, and takes the one that is chosen', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await openMatchPage(tester);
+      expect((sent.last as SearchCatalog).text, 'A Book An Author');
+      expect(find.bySemanticsLabel('Searching Hardcover'), findsOne);
+      answerSearch(const Failure(LoadProblem.unreachable));
+      await tester.pump();
+      expect(find.text("Hardcover can't be reached"), findsOne);
+      await tester.tap(find.text('Try again'));
+
+      // Another search since then. The answer to the first one is late.
+      final first = sent.last as SearchCatalog;
+      await tester.enterText(find.byType(TextField), 'right');
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pump();
+      expect((sent.last as SearchCatalog).text, 'right');
+      store.handle(
+        CatalogSearched(first.isbn, first.text, const Success(matchChoices)),
+      );
+      await tester.pump();
+      expect(find.text('The Right One'), findsNothing);
+      answerSearch(const Success(matchChoices));
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel(RegExp(r'^A Study Guide\n1 reader\nChosen now$')),
+        findsOne,
+      );
+      await tester.tap(find.byTooltip('See The Right One on Hardcover'));
+      expect(browser.opened, ['https://hardcover.test/7']);
+
+      await tester.tap(find.text('The Right One'));
+      await tester.pumpAndSettle();
+      final ChooseMatch(:isbn, :bookId) = sent.whereType<ChooseMatch>().last;
+      expect((isbn, bookId), ('1', 7));
+      // Back on the page of the book.
+      expect(find.byTooltip('More for this book'), findsOne);
+      expect(find.text('Saved'), findsOne);
+
+      store.handle(const CommandFailed(ChooseMatch('1', 7), 'Full'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      expect(sent.last, isA<ChooseMatch>());
+    });
+
+    testWidgets('can say that it is none, and let Roam find it', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await openMatchPage(tester);
+      answerSearch(const Success(matchChoices));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('None of these'));
+      await tester.pumpAndSettle();
+      expect(sent.whereType<ChooseMatch>().single.bookId, isNull);
+
+      await chooseMatch(tester);
+      // Nothing was chosen yet.
+      answerSearch(const Success(MatchChoices([])));
+      await tester.pumpAndSettle();
+      expect(find.text('No books found'), findsOne);
+      expect(find.text('Let Roam find it'), findsNothing);
+      answerSearch(const Success(matchChoices));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Let Roam find it'));
+      await tester.pumpAndSettle();
+      expect(sent.whereType<ForgetMatch>().single.isbn, '1');
+    });
+
+    testWidgets('starts from a book that seems to be missing', (tester) async {
+      await pumpApp(tester);
+      await openTales(tester, wholeSeries);
+      await tester.tap(find.text('The Second'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('I have this book'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('“The Second”'), findsOne);
+      expect(find.text('A Book'), findsOne);
+      await tester.enterText(find.byType(TextField), 'novella');
+      await tester.pump();
+      expect(find.text('A Book'), findsNothing);
+      await tester.tap(find.text('A Novella'));
+      await tester.pumpAndSettle();
+      final ChooseMatch(:isbn, :bookId) = sent.whereType<ChooseMatch>().single;
+      expect((isbn, bookId), ('4', 2));
+      // Back on the page of the series.
+      expect(find.text('Book 2, not owned'), findsOne);
+      expect(find.textContaining('Saved.'), findsOne);
+    });
+
+    testWidgets('has the books that were not found', (tester) async {
+      await pumpApp(tester);
+      showBooks();
+      store
+        ..handle(const CatalogChanged(CatalogState.connected))
+        ..handle(
+          const CatalogCounted(
+            found: 4,
+            total: 5,
+            missing: ['1'],
+            isRunning: false,
+          ),
+        );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await scrollTo(tester, find.textContaining('It knows 4 of 5 books'));
+      await tester.tap(find.textContaining('It knows 4 of 5 books'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('A Book'));
+      await pumpPage(tester);
+      expect((sent.last as SearchCatalog).isbn, '1');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      store.handle(const CatalogCounted(found: 5, total: 5, isRunning: false));
+      await tester.pumpAndSettle();
+      expect(find.text('No books left'), findsOne);
     });
   });
 
@@ -3292,6 +3550,29 @@ void main() {
         await openTales(tester, wholeSeries);
         await scrollTo(tester, find.text('The Second'));
         await tester.tap(find.text('The Second'));
+        store.handle(
+          const StoreSearched(
+            2,
+            StoreLink('https://libro.test/2', otherTitle: 'La segunda'),
+          ),
+        );
+      },
+      'a book to correct': (tester) async {
+        await openMatchPage(tester);
+        answerSearch(const Success(matchChoices));
+      },
+      'a book to correct without a network': (tester) async {
+        await openMatchPage(tester);
+        answerSearch(const Failure(LoadProblem.unreachable));
+      },
+      'the book that seemed to be missing': (tester) async {
+        await openTales(tester, wholeSeries);
+        await scrollTo(tester, find.text('The Second'));
+        await tester.tap(find.text('The Second'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('I have this book'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('I have this book'));
       },
       'a series without the other books': (tester) => openTales(
         tester,

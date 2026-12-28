@@ -89,6 +89,8 @@ final class FakeLibroFm implements HttpClientAdapter {
 
   final _spent = <String>{};
   final _catalog = <({String? isbn, Map<String, Object?> json})>[];
+  final _merged = <int, int>{};
+  final _store = <String, Map<String, Object?>>{};
   var _expired = 0;
 
   /// Refreshing doesn't work, but everything else does.
@@ -221,6 +223,13 @@ final class FakeLibroFm implements HttpClientAdapter {
         return _json({});
     }
 
+    if (path.startsWith(_storePath)) {
+      final book = _store[path.substring(_storePath.length)];
+      return _json({
+        'data': book ?? {'audiobook': null},
+      }, status: book == null ? 404 : 200);
+    }
+
     // Also those from before the app was restarted.
     final token = '${options.headers['Authorization']}'.split(' ').last;
     if (!token.startsWith('token-') || _revoked.contains(token)) {
@@ -260,12 +269,41 @@ final class FakeLibroFm implements HttpClientAdapter {
     };
   }
 
+  /// A book that Libro.fm sells.
+  void addToStore(
+    String isbn,
+    String title, {
+    required String author,
+    bool canBuy = true,
+    bool canPreorder = false,
+  }) => _store[isbn] = {
+    'audiobook': {
+      'isbn': int.parse(isbn),
+      'title': title,
+      'authors': [author],
+    },
+    'purchase_info': {
+      'purchase_available': canBuy,
+      'preorder_available': canPreorder,
+    },
+  };
+
+  /// The ISBNs that the store was asked for.
+  List<String> get storeQueries => [
+    for (final request in requests)
+      if (request.uri.path.startsWith(_storePath))
+        request.uri.pathSegments.last,
+  ];
+
+  static const _storePath = '/api/v12/explore/audiobook_details/';
+
   /// A book that Hardcover knows.
   void addToCatalog(
     int id,
     String title, {
     required String author,
     String? isbn,
+    List<String> otherIsbns = const [],
     int readers = 1,
     String? released = '2020-06-15',
     String? cover,
@@ -279,7 +317,7 @@ final class FakeLibroFm implements HttpClientAdapter {
       'release_date': released,
       'image': cover == null ? null : {'url': cover},
       'audiobooks': [
-        if (isbn != null) {'isbn_13': isbn},
+        for (final isbn in [?isbn, ...otherIsbns]) {'isbn_13': isbn},
       ],
       'audio_covers': <Object?>[],
       'contributions': [
@@ -297,6 +335,19 @@ final class FakeLibroFm implements HttpClientAdapter {
       ],
     },
   ));
+
+  /// Someone removes a book there, or merges it into the one with the ID [into].
+  void removeFromCatalog(int id, {int? into}) {
+    _catalog.removeWhere((book) => book.json['id'] == id);
+    if (into != null) _merged[id] = into;
+  }
+
+  Map<String, Object?>? _now(int id) {
+    Map<String, Object?>? find(int? id) =>
+        _catalog.where((book) => book.json['id'] == id).firstOrNull?.json;
+    final other = find(_merged[id]);
+    return other == null ? find(id) : {...other, 'id': id, 'canonical': other};
+  }
 
   /// Makes the access tokens of Hardcover unusable, but not the refresh tokens.
   void expireHardcover() => _expired = requests.length;
@@ -391,6 +442,9 @@ final class FakeLibroFm implements HttpClientAdapter {
             for (final (isbn: _, :json) in _catalog)
               if (list('ids').contains(json['id'])) json,
           ],
+        },
+        'BooksNow' => {
+          'books': [for (final id in list('ids')) ?_now(id! as int)],
         },
         'Series' => {'series_by_pk': _series(variables['id']! as int)},
         final name => throw StateError('No answer for $name'),

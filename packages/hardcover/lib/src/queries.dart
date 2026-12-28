@@ -80,6 +80,16 @@ query BooksById(\$ids: [Int!]!) {
 }
 $_book''';
 
+/// Also those that were merged into another, with that one.
+const booksNow = '''
+query BooksNow(\$ids: [Int!]!) {
+  books(where: {id: {_in: \$ids}}) {
+    ...Book
+    canonical { ...Book }
+  }
+}
+$_book''';
+
 /// Only exactly these titles, since Hardcover allows nothing else but [search].
 const booksByTitle =
     '''

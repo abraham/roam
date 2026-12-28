@@ -123,7 +123,8 @@ void main() {
       List<SeriesEntry> entries, {
       List<StoredBook> group = const [],
       List<StoredBook> others = const [],
-      Map<String, int> matches = const {},
+      Map<String, int?> matches = const {},
+      bool isChosen = false,
       Map<String, StoredPlace> places = const {},
     }) => [
       for (final GroupSection(:part, :entries) in seriesSections(
@@ -138,7 +139,7 @@ void main() {
         library: [...others, ...group],
         matches: {
           for (final MapEntry(key: isbn, value: id) in matches.entries)
-            isbn: (bookId: id, checkedAt: DateTime(2026)),
+            isbn: (bookId: id, checkedAt: DateTime(2026), isChosen: isChosen),
         },
         places: {
           for (final MapEntry(key: isbn, value: place) in places.entries)
@@ -221,6 +222,24 @@ void main() {
           'others: none=null',
         ],
       );
+    });
+
+    test('believes the listener more than a title', () {
+      List<String> showChosen(int? id) => show(
+        [entry(1, 1, title: 'One'), entry(2, 2, title: 'Two')],
+        group: [
+          storedBook(isbn: 'a', title: 'One', authors: ['Ann Author']),
+        ],
+        matches: {'a': id},
+        isChosen: true,
+      );
+      expect(showChosen(2), ['main: [1=Book 1 notOwned], a=Book 2']);
+      const none = [
+        'main: [1=Book 1 notOwned], [2=Book 2 notOwned]',
+        'others: a=null',
+      ];
+      expect(showChosen(null), none);
+      expect(showChosen(99), none);
     });
 
     test('has what is not out yet on its own, and says when it will be', () {

@@ -6,7 +6,7 @@ import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/ui/book_grid.dart';
 import 'package:roam/ui/loading.dart';
-import 'package:roam/ui/missing_book.dart';
+import 'package:roam/ui/match_page.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/search_page.dart';
 import 'package:roam/ui/stores/app_store.dart';

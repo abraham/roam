@@ -158,6 +158,15 @@ Hardcover each one in the library is, and which series that is in.
 - When there were too many requests, it waits once for up to a minute. Otherwise it
   goes on after the next update of the library.
 - Disconnecting deletes the answers. They stay if Hardcover ended the connection.
+- The listener can correct a book from its menu, from the list of those that weren't found
+  in the settings, or by saying that they have one that a series page has as missing.
+  [match_page.dart](../packages/roam/lib/ui/match_page.dart) has the pages for that.
+- What they chose is in `catalog_choices`, since nothing else knows it. `writeMatches`
+  never replaces it, whatever a lookup finds, and disconnecting keeps it. Only removing the
+  account deletes it. A choice can also be that Hardcover doesn't have the book.
+- A choice works right away and without a network, with what is known from the search or
+  the series. After that, the book is looked up by its ID. If it was merged into another at
+  Hardcover, the choice follows. If it was deleted, Roam finds the book by itself again.
 
 ### Whole series
 
@@ -171,13 +180,28 @@ it. [series.dart](../packages/roam/lib/engine/catalog/series.dart) decides what 
   saved is shown until then, also without a network. `GroupOpened` comes first with the
   books in the library, and again with the others.
 - A book in the library must never be there as missing too. If its book at Hardcover isn't
-  in the series, the one at the same place or with the same title and author counts. What
-  only Libro.fm has in the series is added by its number.
+  in the series, the one at the same place or with the same title and author counts. The
+  title doesn't if the listener chose another book. What only Libro.fm has in the series is
+  added by its number.
 - All main books are shown. Side stories that the listener doesn't have are left out if
   there is no audiobook, or if they have less than 1 reader for every 200 of the most
   popular book. So are collections, but the books in one that the listener has say so.
 - What isn't out yet is in a section of its own, and doesn't count as missing.
 - If Libro.fm doesn't say which series a book is in, its page has the one from Hardcover.
+
+### Getting a missing book
+
+[Store](../packages/roam/lib/engine/catalog/store.dart) finds the books that the listener
+doesn't have on Libro.fm, when they open one.
+
+- It asks for the ISBNs of the audiobooks that Hardcover knows, 4 at a time and up to 12.
+  The best one has the same title and author. If only the author is the same, such as for a
+  translation, the sheet says what it is called. Any other is a mistake.
+- Hardcover doesn't know all ISBNs, so not finding one says nothing. The button then leads
+  to a search on Libro.fm. It does that while Roam is still looking too, so nobody waits.
+- The requests don't have the login, so Libro.fm doesn't learn who looks at which books.
+- The answers aren't saved, since what is for sale changes.
+- The library is updated as soon as the listener is back from the store.
 
 ### Refreshing
 

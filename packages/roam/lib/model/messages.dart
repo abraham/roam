@@ -1,6 +1,7 @@
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/bookmark_view.dart';
+import 'package:roam/model/catalog_book.dart';
 import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/download_view.dart';
@@ -8,6 +9,7 @@ import 'package:roam/model/group_view.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/settings.dart';
+import 'package:roam/model/store_link.dart';
 
 /// Sent from the UI isolate to the engine isolate.
 sealed class Command {
@@ -88,6 +90,39 @@ final class FinishCatalogSignIn extends Command {
 /// Forgets the account of Hardcover.
 final class DisconnectCatalog extends Command {
   const DisconnectCatalog();
+}
+
+/// Asks which books of Hardcover match [text], to choose which one a book is. Answered by
+/// [CatalogSearched], unless another search came after it.
+final class SearchCatalog extends Command {
+  const SearchCatalog(this.isbn, this.text);
+
+  final String isbn;
+  final String text;
+}
+
+/// Asks whether Libro.fm sells a book of Hardcover that is in a series.
+final class FindInStore extends Command {
+  const FindInStore(this.bookId);
+
+  final int bookId;
+}
+
+/// The listener knows which book of Hardcover one in the library is.
+final class ChooseMatch extends Command {
+  const ChooseMatch(this.isbn, this.bookId);
+
+  final String isbn;
+
+  /// Null if it is none of them.
+  final int? bookId;
+}
+
+/// Forgets what the listener chose, and finds the book again.
+final class ForgetMatch extends Command {
+  const ForgetMatch(this.isbn);
+
+  final String isbn;
 }
 
 final class DownloadBook extends Command {
@@ -271,20 +306,45 @@ final class CatalogChanged extends EngineEvent {
   final CatalogState state;
 }
 
-/// How many books of the library Hardcover knows. Comes while they are looked up, and
-/// after that.
+/// How many books of the library Hardcover knows. Comes while they are looked up, after
+/// that, and when the listener corrected one.
 final class CatalogCounted extends EngineEvent {
   const CatalogCounted({
     required this.found,
     required this.total,
     required this.isRunning,
+    this.missing = const [],
   });
 
   final int found;
   final int total;
 
+  /// The ISBNs of those that weren't found, or not yet.
+  final List<String> missing;
+
   /// Whether some are still looked up.
   final bool isRunning;
+}
+
+/// Answers [FindInStore].
+final class StoreSearched extends EngineEvent {
+  const StoreSearched(this.bookId, this.link);
+
+  final int bookId;
+
+  /// Null if it wasn't found.
+  final StoreLink? link;
+}
+
+/// Answers [SearchCatalog].
+final class CatalogSearched extends EngineEvent {
+  const CatalogSearched(this.isbn, this.text, this.result);
+
+  final String isbn;
+  final String text;
+
+  /// Never pending.
+  final MatchSearch result;
 }
 
 /// Answers [ConnectCatalog] with the page to open in the browser.

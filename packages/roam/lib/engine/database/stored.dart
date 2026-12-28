@@ -294,7 +294,13 @@ final class StoredBookmark {
 }
 
 /// The book of Hardcover that one in the library is, or null if it wasn't found.
-typedef StoredMatch = ({int? bookId, DateTime checkedAt});
+typedef StoredMatch = ({
+  int? bookId,
+  DateTime checkedAt,
+
+  /// Whether the listener said so.
+  bool isChosen,
+});
 
 /// Where a book is in a series of Hardcover.
 typedef StoredPlace = ({

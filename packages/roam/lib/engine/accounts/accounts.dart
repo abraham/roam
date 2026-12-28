@@ -25,7 +25,8 @@ final class Accounts {
     required this._onSignedOut,
   });
 
-  static const _config = LibroFmConfig(
+  /// How to talk to Libro.fm.
+  static const config = LibroFmConfig(
     userAgent:
         'Roam/${appBuildName ?? 'dev'} (+https://github.com/abraham/roam)',
   );
@@ -91,7 +92,7 @@ final class Accounts {
   }
 
   ({LibroFmClient client, String token}) _loginWith(String token) => (
-    client: LibroFmClient(_dio, accessToken: token, config: _config),
+    client: LibroFmClient(_dio, accessToken: token, config: config),
     token: token,
   );
 
@@ -144,7 +145,7 @@ final class Accounts {
 
   Future<void> _revoke(String token) async {
     try {
-      await LibroFmAuth(_dio, config: _config).revoke(token);
+      await LibroFmAuth(_dio, config: config).revoke(token);
     } on LibroFmException {
       // Nothing on this device has the token anymore, so it only stays valid.
     }
@@ -178,7 +179,7 @@ final class Accounts {
     await _tokenRead;
     final token = await LibroFmAuth(
       _dio,
-      config: _config,
+      config: config,
     ).signIn(email: email, password: password, cancelToken: cancelToken);
     final login = _loginWith(token);
     final id = await login.client.accountId(cancelToken: cancelToken);

@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/book_view.dart';
+import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/download_state.dart';
 import 'package:roam/ui/confirm.dart';
+import 'package:roam/ui/match_page.dart';
 import 'package:roam/ui/sheet.dart';
 import 'package:roam/ui/sign_in_form.dart';
 import 'package:roam/ui/start_builder.dart';
@@ -156,6 +158,12 @@ void openActions(
                 isArchived: !book.isArchived,
               ),
             ),
+            if (store.catalog.state.value == CatalogState.connected)
+              action(
+                Icons.auto_stories_outlined,
+                'Book on Hardcover',
+                () => openMatch(page, store, book.isbn),
+              ),
             if (book.download is Downloaded)
               action(
                 Icons.delete_outline_rounded,
