@@ -55,6 +55,7 @@ final class Engine {
     );
     _catalog = Catalog(
       _emit,
+      database: _database,
       clientId: hardcoverId,
       tokens: hardcoverTokens,
       signIn: hardcoverSignIn,
@@ -99,6 +100,7 @@ final class Engine {
       sync: _sync,
       bookmarks: _bookmarks,
       percentOf: _downloads.percentOf,
+      onUpdated: () => unawaited(_catalog.lookUp()),
     );
     _progress = Progress(
       _emit,

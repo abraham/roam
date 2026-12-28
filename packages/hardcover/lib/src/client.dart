@@ -29,6 +29,9 @@ class HardcoverClient {
   /// So a query doesn't get too slow for Hardcover.
   static const _isbnsAtOnce = 100;
 
+  /// There are several books with most titles, and this takes about 3 seconds.
+  static const _titlesAtOnce = 50;
+
   /// Hardcover returns no more, and doesn't say if there are.
   static const _authorBooksAtOnce = 100;
 
@@ -72,6 +75,23 @@ class HardcoverClient {
       }
     }
     return books;
+  }
+
+  /// All books with exactly one of these titles, with the most popular first. Many
+  /// different books have the same one, so compare the authors.
+  ///
+  /// One request for every 50 titles.
+  Future<List<HardcoverBook>> booksByTitle(
+    Iterable<String> titles, {
+    CancelToken? cancelToken,
+  }) async {
+    final all = titles.toSet().toList();
+    return [
+      for (var i = 0; i < all.length; i += _titlesAtOnce)
+        ...(await _query(queries.booksByTitle, {
+          'titles': all.skip(i).take(_titlesAtOnce).toList(),
+        }, cancelToken)).objects('books').map(HardcoverBook.fromJson),
+    ];
   }
 
   /// Books that match [text], such as a title and an author, in Hardcover's order.

@@ -73,6 +73,17 @@ query BooksById(\$ids: [Int!]!) {
 }
 $_book''';
 
+/// Only exactly these titles, since Hardcover allows nothing else but [search].
+const booksByTitle =
+    '''
+query BooksByTitle(\$titles: [String!]!) {
+  books(
+    where: {title: {_in: \$titles} $_isWhole}
+    order_by: [{users_count: desc}, {id: asc}]
+  ) { ...Book }
+}
+$_book''';
+
 /// Hardcover's own page also has only the most popular book of each position, since not
 /// all duplicates are merged.
 const series =

@@ -87,6 +87,16 @@ final class FakeLibroFm implements HttpClientAdapter {
   /// The accounts of Hardcover that are connected, by refresh token.
   final connected = <String>{};
 
+  final _spent = <String>{};
+  final _catalog = <({String? isbn, Map<String, Object?> json})>[];
+  var _expired = 0;
+
+  /// Refreshing doesn't work, but everything else does.
+  var isRefreshDown = false;
+
+  /// Hardcover says once that there were too many requests, and how long to wait.
+  Duration? hardcoverWait;
+
   /// Hardcover answers with this instead, such as `invalid_client`.
   String? hardcoverError;
 
@@ -250,14 +260,71 @@ final class FakeLibroFm implements HttpClientAdapter {
     };
   }
 
+  /// A book that Hardcover knows.
+  void addToCatalog(
+    int id,
+    String title, {
+    required String author,
+    String? isbn,
+    int readers = 1,
+    List<(int id, String name, double? position)> series = const [],
+  }) => _catalog.add((
+    isbn: isbn,
+    json: {
+      'id': id,
+      'title': title,
+      'users_count': readers,
+      'audiobooks': <Object?>[],
+      'contributions': [
+        {
+          'author': {'id': 1, 'name': author},
+        },
+      ],
+      'book_series': [
+        for (final (id, name, position) in series)
+          {
+            'position': position,
+            'compilation': false,
+            'series': {'id': id, 'name': name},
+          },
+      ],
+    },
+  ));
+
+  /// Makes the access tokens of Hardcover unusable, but not the refresh tokens.
+  void expireHardcover() => _expired = requests.length;
+
+  /// What it was asked for, such as `BooksByIsbn`.
+  List<String> get catalogQueries => [
+    for (final request in requests)
+      if (request.uri.path == '/v1/graphql') _nameOf(request),
+  ];
+
+  static String _nameOf(RequestOptions options) {
+    final query = (options.data as Map<String, Object?>)['query']! as String;
+    return RegExp(r'^query (\w+)').firstMatch(query)![1]!;
+  }
+
   ResponseBody _hardcover(RequestOptions options) {
     if (hardcoverError case final error?) {
       return _json({'error': error}, status: 401);
     }
+    if (options.uri.path == '/v1/graphql') return _query(options);
     final form = options.data as Map<String, String>;
     if (options.uri.path == '/oauth2/revoke') {
       connected.remove(form['token']);
       return _json({});
+    }
+    if (form['grant_type'] == 'refresh_token') {
+      if (isRefreshDown) return _json({}, status: 503);
+      final token = form['refresh_token']!;
+      if (_spent.contains(token)) {
+        // It could have been stolen.
+        connected.clear();
+        return _json({'error': 'invalid_grant'}, status: 400);
+      }
+      connected.remove(token);
+      _spent.add(token);
     }
     final token = 'hc_rt_${requests.length}';
     connected.add(token);
@@ -265,6 +332,61 @@ final class FakeLibroFm implements HttpClientAdapter {
       'access_token': 'hc_at_${requests.length}',
       'refresh_token': token,
       'expires_in': 604800,
+    });
+  }
+
+  ResponseBody _query(RequestOptions options) {
+    // Also those from before the app was restarted.
+    final token = '${options.headers['Authorization']}'.split('_').last;
+    if ((int.tryParse(token) ?? 0) <= _expired) {
+      return _json({'error': 'invalid_token'}, status: 401);
+    }
+    if (hardcoverWait case final wait?) {
+      hardcoverWait = null;
+      return _json(
+        {'error': 'Too Many Requests'},
+        status: 429,
+        headers: {'retry-after': '${wait.inSeconds}'},
+      );
+    }
+    final variables =
+        (options.data as Map<String, Object?>)['variables']!
+            as Map<String, Object?>;
+    List<Object?> list(String key) => variables[key]! as List<Object?>;
+    return _json({
+      'data': switch (_nameOf(options)) {
+        'BooksByIsbn' => {
+          'editions': [
+            for (final (:isbn, :json) in _catalog)
+              if (list('isbns').contains(isbn)) {'isbn_13': isbn, 'book': json},
+          ],
+        },
+        'BooksByTitle' => {
+          'books': [
+            for (final (isbn: _, :json) in _catalog)
+              if (list('titles').contains(json['title'])) json,
+          ],
+        },
+        'Search' => {
+          'search': {
+            'error': null,
+            'ids': [
+              for (final (isbn: _, :json) in _catalog)
+                if ('${variables['text']}'.startsWith(
+                  '${json['title']}'.split(':').first,
+                ))
+                  json['id'],
+            ],
+          },
+        },
+        'BooksById' => {
+          'books': [
+            for (final (isbn: _, :json) in _catalog)
+              if (list('ids').contains(json['id'])) json,
+          ],
+        },
+        final name => throw StateError('No answer for $name'),
+      },
     });
   }
 

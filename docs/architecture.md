@@ -113,8 +113,8 @@ The Kotlin code is in
 
 ### Connecting Hardcover
 
-[Catalog](../packages/roam/lib/engine/catalog/catalog.dart) connects an account of
-Hardcover, which is separate from the one of Libro.fm. Nothing uses it yet.
+[Connection](../packages/roam/lib/engine/catalog/connection.dart) connects an account of
+Hardcover, which is separate from the one of Libro.fm.
 
 - Only builds with `HARDCOVER_CLIENT_ID` have it in the settings, so releases don't until
   there is something to use it for. The ID is the GitHub variable of that name.
@@ -127,6 +127,33 @@ Hardcover, which is separate from the one of Libro.fm. Nothing uses it yet.
   Removing the account deletes them too, and signing out doesn't.
 - Someone can disconnect while Hardcover answers. The answer is still waited for, to revoke
   its tokens. The account would stay connected there otherwise.
+- Ask Hardcover only through `Connection.ask`. It replaces the access token a day before
+  it ends, or when it is rejected, and never twice at the same time. The new tokens are
+  saved right away. If Android stops the app between Hardcover's answer and that, the
+  account has to be connected again.
+- If Hardcover refuses to replace it, the settings offer to connect again. Without a
+  network, the account stays connected.
+- `--dart-define=HARDCOVER_EXPIRED=true` treats the access token and all answers as too
+  old at each start. It logs `CATALOG_REFRESHED` when there are new tokens.
+
+### Looking up books
+
+[Catalog](../packages/roam/lib/engine/catalog/catalog.dart) finds out which book of
+Hardcover each one in the library is, and which series that is in. So far, only the
+settings show how many it found.
+
+- It runs after connecting, and after each update of the library, for books that are new
+  or were looked up more than 30 days ago. That includes those that weren't found.
+- First it asks for all of them by ISBN and by title, in a few requests. The rest are
+  searched for one by one, with a pause, since other apps share the limit.
+- [match.dart](../packages/roam/lib/engine/catalog/match.dart) decides which one it is.
+  The main title and the last name of an author have to be the same, and subtitles can't
+  contradict each other. An ISBN alone is enough too, unless it is at a book with another
+  title and one with the right title exists. Of several, the one with the most readers
+  wins. This found 194 of 197 books of Libro.fm's store, without a wrong one.
+- When there were too many requests, it waits once for up to a minute. Otherwise it
+  goes on after the next update of the library.
+- Disconnecting deletes the answers. They stay if Hardcover ended the connection.
 
 ### Refreshing
 

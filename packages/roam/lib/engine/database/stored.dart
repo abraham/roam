@@ -292,6 +292,12 @@ final class StoredBookmark {
   );
 }
 
+/// The book of Hardcover that one in the library is, or null if it wasn't found.
+typedef StoredMatch = ({int? bookId, DateTime checkedAt});
+
+/// Where a book is in a series of Hardcover.
+typedef StoredPlace = ({int seriesId, String name, double? position});
+
 typedef StoredTrack = ({Duration duration, String? chapterTitle});
 
 typedef StoredFile = ({String isbn, String? file, int? bytes});

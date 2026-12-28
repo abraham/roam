@@ -271,6 +271,22 @@ final class CatalogChanged extends EngineEvent {
   final CatalogState state;
 }
 
+/// How many books of the library Hardcover knows. Comes while they are looked up, and
+/// after that.
+final class CatalogCounted extends EngineEvent {
+  const CatalogCounted({
+    required this.found,
+    required this.total,
+    required this.isRunning,
+  });
+
+  final int found;
+  final int total;
+
+  /// Whether some are still looked up.
+  final bool isRunning;
+}
+
 /// Answers [ConnectCatalog] with the page to open in the browser.
 final class CatalogSignInReady extends EngineEvent {
   const CatalogSignInReady(this.url);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -6,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roam/engine/accounts/accounts.dart';
+import 'package:roam/engine/catalog/connection.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/engine/engine.dart';
 import 'package:roam/model/account_state.dart';
@@ -488,6 +490,268 @@ void main() {
       device.engine.handle(const RemoveAccount());
       await device.next<CatalogChanged>();
       expect(device.hardcoverTokens.token, isNull);
+    });
+
+    CatalogCounted counted() => device.events.whereType<CatalogCounted>().last;
+
+    Future<void> untilCounted() => device.until(
+      () =>
+          device.events.whereType<CatalogCounted>().lastOrNull?.isRunning ==
+          false,
+    );
+
+    /// The ID at Hardcover of each book.
+    Map<String, int?> matches() => {
+      for (final MapEntry(key: isbn, value: match)
+          in device.database.readMatches().entries)
+        isbn: match.bookId,
+    };
+
+    /// Hardcover has something new to do.
+    void buyBook(int number) => device.libroFm.books.add({
+      ...device.libroFm.books.first,
+      'isbn': 9780000000000 + number,
+      'title': 'Book $number',
+    });
+
+    test('finds the books by ISBN, title, and searching, once', () async {
+      final libroFm = device.libroFm;
+      libroFm
+        ..addToCatalog(
+          11,
+          'Another Title',
+          author: 'Author 1',
+          isbn: isbn,
+          series: const [(4, 'A Series', 1.5), (5, 'Another', null)],
+        )
+        ..addToCatalog(12, 'Book 2', author: 'Someone Else')
+        ..addToCatalog(22, 'Book 2', author: 'Author 2')
+        ..addToCatalog(13, 'Book 3: A Subtitle', author: 'Author 3');
+      await device.signIn();
+      expect(libroFm.catalogQueries, isEmpty);
+      await connect();
+      await device.until(() => matches().length == 2);
+      expect((counted().found, counted().isRunning), (2, true));
+      expect(libroFm.catalogQueries, ['BooksByIsbn', 'BooksByTitle']);
+      device.pass(const Duration(seconds: 3));
+      await untilCounted();
+      expect((counted().found, counted().total), (3, 3));
+      expect(matches(), {isbn: 11, otherIsbn: 22, FakeLibroFm.isbn(3): 13});
+      expect(device.database.readPlaces(isbn), [
+        (seriesId: 4, name: 'A Series', position: 1.5),
+        (seriesId: 5, name: 'Another', position: null),
+      ]);
+
+      // Nothing is asked again soon, also not after a restart.
+      final before = libroFm.catalogQueries.length;
+      device.restart();
+      await device.next<RefreshEnded>(since: 0);
+      await device.until(() => device.events.any((e) => e is CatalogCounted));
+      expect(counted().found, 3);
+      expect(libroFm.catalogQueries, hasLength(before));
+
+      buyBook(4);
+      await device.refresh();
+      await device.until(() => libroFm.catalogQueries.length == before + 2);
+      expect(
+        ((libroFm.requests.last.data as Map)['variables'] as Map)['titles'],
+        ['Book 4'],
+      );
+      await pumpEventQueue();
+      device.pass(const Duration(seconds: 3));
+      await untilCounted();
+      expect((counted().found, counted().total), (3, 4));
+      expect(matches()[FakeLibroFm.isbn(4)], isNull);
+
+      // Also not those that aren't there.
+      final after = libroFm.catalogQueries.length;
+      await device.refresh();
+      await pumpEventQueue();
+      expect(libroFm.catalogQueries, hasLength(after));
+    });
+
+    test(
+      'starts over when it is connected again between two searches',
+      () async {
+        device.libroFm.addToCatalog(
+          13,
+          'Book 3: A Subtitle',
+          author: 'Author 3',
+        );
+        await device.signIn();
+        await connect();
+        await device.until(() => device.libroFm.catalogQueries.length == 2);
+        await pumpEventQueue();
+        device.engine.handle(const DisconnectCatalog());
+        await device.next<CatalogChanged>();
+        await connect();
+        await device.until(() => device.libroFm.catalogQueries.length == 4);
+      },
+    );
+
+    test('uses each refresh token once, also for requests at the same '
+        'time', () async {
+      final libroFm = device.libroFm..connected.add('hc_rt_old');
+      final tokens = _MemoryTokens()
+        ..token = jsonEncode({
+          'access_token': 'hc_at_old',
+          'refresh_token': 'hc_rt_old',
+          'expires_at': 0,
+        });
+      final connection = Connection(
+        (_) {},
+        clientId: 'id',
+        tokens: tokens,
+        signIn: _MemoryTokens(),
+        dio: Dio()..httpClientAdapter = libroFm,
+        onConnected: () {},
+      )..start();
+      await Future.wait([
+        for (var i = 0; i < 3; i++)
+          connection.ask((client) => client.booksByIsbn([isbn])),
+      ]);
+      expect(libroFm.requestsTo('/oauth2/token'), hasLength(1));
+      expect(tokens.token, contains(libroFm.connected.single));
+    });
+
+    test('asks again after a month', () async {
+      await device.signIn();
+      device.libroFm
+        ..addToCatalog(11, 'Book 1', author: 'Author 1')
+        ..addToCatalog(12, 'Book 2', author: 'Author 2')
+        ..addToCatalog(13, 'Book 3', author: 'Author 3');
+      await connect();
+      await untilCounted();
+      expect(device.libroFm.catalogQueries, hasLength(2));
+      device.pass(const Duration(days: 29));
+      await device.refresh();
+      await pumpEventQueue();
+      expect(device.libroFm.catalogQueries, hasLength(2));
+      device.pass(const Duration(days: 2));
+      await device.refresh();
+      await device.until(() => device.libroFm.catalogQueries.length == 4);
+    });
+
+    /// Connected, with all books looked up.
+    Future<void> settle() async {
+      for (var i = 1; i <= 9; i++) {
+        device.libroFm.addToCatalog(i, 'Book $i', author: 'Author 1');
+      }
+      for (final book in device.libroFm.books) {
+        book['authors'] = ['Author 1'];
+      }
+      await device.signIn();
+      await connect();
+      await device.until(() => matches().length == 3);
+      await untilCounted();
+    }
+
+    test('gets new tokens before the old ones end, and keeps them', () async {
+      await settle();
+      final before = device.libroFm.connected.single;
+      device.pass(const Duration(days: 6, hours: 1));
+      buyBook(4);
+      await device.refresh();
+      await device.until(() => matches().length == 4);
+      final after = device.libroFm.connected.single;
+      expect(after, isNot(before));
+      expect(device.hardcoverTokens.token, contains(after));
+
+      // The new one is what is used next.
+      device
+        ..restart()
+        ..pass(const Duration(days: 6, hours: 1));
+      buyBook(5);
+      await device.refresh();
+      await device.until(() => matches().length == 5);
+      expect(device.libroFm.connected.single, isNot(after));
+    });
+
+    test('goes on with the old tokens while there are no new ones', () async {
+      await settle();
+      device.libroFm.isRefreshDown = true;
+      device.pass(const Duration(days: 6, hours: 1));
+      buyBook(4);
+      await device.refresh();
+      await device.until(() => matches().length == 4);
+      expect(device.libroFm.connected, hasLength(1));
+
+      // But not after their end. It isn't disconnected for that.
+      device.pass(const Duration(days: 1));
+      buyBook(5);
+      await device.refresh();
+      await pumpEventQueue();
+      expect(matches(), hasLength(4));
+      device.libroFm.isRefreshDown = false;
+      await device.refresh();
+      await device.until(() => matches().length == 5);
+    });
+
+    test('gets new tokens when Hardcover rejects the old ones early', () async {
+      await settle();
+      device.libroFm.expireHardcover();
+      buyBook(4);
+      await device.refresh();
+      await device.until(() => matches().length == 4);
+      expect(device.libroFm.connected, hasLength(1));
+    });
+
+    test('has to be connected again when that is refused', () async {
+      await settle();
+      device.libroFm
+        ..expireHardcover()
+        ..hardcoverError = 'invalid_grant';
+      buyBook(4);
+      final changed = device.next<CatalogChanged>();
+      await device.refresh();
+      expect((await changed).state, CatalogState.disconnected);
+      await device.until(() => device.hardcoverTokens.token == null);
+      // What is known is still right.
+      expect(matches(), hasLength(3));
+      device.libroFm.hardcoverError = null;
+      await connect();
+      await device.until(() => matches().length == 4);
+    });
+
+    test('waits when there were too many requests, but not all day', () async {
+      await settle();
+      device.libroFm.hardcoverWait = const Duration(seconds: 40);
+      buyBook(4);
+      await device.refresh();
+      await device.until(() => device.libroFm.hardcoverWait == null);
+      await pumpEventQueue();
+      expect(matches(), hasLength(3));
+      device.pass(const Duration(seconds: 40));
+      await device.until(() => matches().length == 4);
+
+      device.libroFm.hardcoverWait = const Duration(hours: 5);
+      buyBook(5);
+      await device.refresh();
+      await device.until(() => device.libroFm.hardcoverWait == null);
+      await untilCounted();
+      expect(matches(), hasLength(4));
+      await device.refresh();
+      await device.until(() => matches().length == 5);
+    });
+
+    test('forgets the books when it is disconnected, also while they are '
+        'looked up', () async {
+      await settle();
+      device.engine.handle(const DisconnectCatalog());
+      await device.until(() => matches().isEmpty);
+
+      for (var steps = 0; steps < 40; steps++) {
+        await connect();
+        await pumpEventQueue(times: steps);
+        device.engine.handle(const DisconnectCatalog());
+        await pumpEventQueue(times: 100);
+        device.pass(const Duration(seconds: 3));
+        await pumpEventQueue(times: 100);
+        expect(matches(), isEmpty, reason: 'after $steps');
+      }
+      // The one before doesn't get in the way.
+      await connect();
+      await device.until(() => matches().length == 3);
     });
 
     test('is not there in a build without its ID', () async {

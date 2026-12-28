@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hardcover/hardcover.dart' show HardcoverBook, SeriesPlace;
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/model/load_problem.dart';
@@ -41,6 +42,12 @@ void main() {
     addTearDown(database.close);
     return database;
   }
+
+  const match = HardcoverBook(
+    id: 7,
+    title: 'One',
+    series: [SeriesPlace(seriesId: 4, name: 'A Series', position: 1.5)],
+  );
 
   test('keeps everything when it is opened again', () {
     final before = AppDatabase.open(path)
@@ -330,8 +337,15 @@ void main() {
     );
     database
       ..writeBookmarks([bookmark])
+      ..writeMatches({'1': match}, time);
+    expect(database.readPlaces('1'), [
+      (seriesId: 4, name: 'A Series', position: 1.5),
+    ]);
+    database
       ..deleteAccount()
-      ..writeBookmarks([bookmark]);
+      ..writeBookmarks([bookmark])
+      // Hardcover can still have been asked.
+      ..writeMatches({'1': null}, time);
 
     final db = sqlite3.open(path);
     addTearDown(db.close);

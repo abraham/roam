@@ -382,6 +382,8 @@ final class AppStore {
         account.failSignIn(event);
       case CatalogChanged():
         catalog.show(event);
+      case CatalogCounted():
+        catalog.showCount(event);
       case CatalogSignInReady(:final url):
         unawaited(_openCatalog(url));
       case CatalogConnectFailed(:final problem):

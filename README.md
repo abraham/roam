@@ -51,6 +51,9 @@ its ID there:
   --dart-define=HARDCOVER_CLIENT_ID=$(gh variable get HARDCOVER_CLIENT_ID))
 ```
 
+Add `--dart-define=HARDCOVER_EXPIRED=true` to try whether it stays connected after its
+tokens expire.
+
 To measure how fast it is, connect a phone and run `tool/fling.sh` and
 `tool/cold_start.sh` in `packages/roam`.
 

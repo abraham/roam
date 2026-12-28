@@ -1,3 +1,4 @@
+import 'package:hardcover/hardcover.dart' show HardcoverBook;
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/database/stored.dart';
 import 'package:roam/model/download_state.dart';
@@ -10,6 +11,7 @@ export 'package:roam/engine/database/stored.dart';
 part 'accounts.dart';
 part 'bookmarks.dart';
 part 'books.dart';
+part 'catalog.dart';
 part 'columns.dart';
 part 'covers.dart';
 part 'downloads.dart';

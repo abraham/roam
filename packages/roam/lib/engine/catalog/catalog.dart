@@ -1,190 +1,173 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart' show appBuildName;
 import 'package:hardcover/hardcover.dart';
 import 'package:roam/engine/accounts/accounts.dart' show TokenStore;
+import 'package:roam/engine/catalog/connection.dart';
+import 'package:roam/engine/catalog/match.dart';
+import 'package:roam/engine/database/database.dart';
 import 'package:roam/engine/report.dart';
-import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/messages.dart';
 
-/// The connection to the listener's account of Hardcover, which is separate from the one
-/// of Libro.fm. It only lets Roam read what everyone can see there.
+/// What Hardcover knows about the books in the library, if the listener connected an
+/// account there.
+///
+/// Libro.fm decides which books there are. This only finds out which ones of Hardcover
+/// those are, and keeps that for when there is no network.
 final class Catalog {
-  /// Can't connect anything if [_clientId] is empty.
+  /// Can't connect anything if [clientId] is empty.
   Catalog(
     this._emit, {
-    required this._clientId,
-    required this._tokens,
-    required this._signIn,
-    required this._dio,
-  });
+    required this._database,
+    required String clientId,
+    required TokenStore tokens,
+    required TokenStore signIn,
+    required Dio dio,
+  }) {
+    _connection = Connection(
+      _emit,
+      clientId: clientId,
+      tokens: tokens,
+      signIn: signIn,
+      dio: dio,
+      onConnected: () => unawaited(lookUp()),
+    );
+  }
 
-  /// Opens `RedirectActivity`. Hardcover only accepts exactly this.
-  static final _redirectUri = Uri.parse('dev.abraham.roam:/hardcover');
+  /// How long an answer is good enough. New books can take a while to be there.
+  static const _fresh = Connection.isExpired
+      ? Duration.zero
+      : Duration(days: 30);
 
-  static const _config = HardcoverConfig(
-    userAgent:
-        'Roam/${appBuildName ?? 'dev'} (+https://github.com/abraham/roam)',
-  );
+  /// Between two searches, which are two requests each. The limit is 60 per minute, and
+  /// the other apps of the listener need some of it too.
+  static const _pause = Duration(seconds: 3);
 
   final void Function(EngineEvent) _emit;
-  final String _clientId;
-  final TokenStore _tokens;
+  final AppDatabase _database;
+  late final Connection _connection;
 
-  /// The sign-in that waits for the listener to come back from the browser. Android can
-  /// stop the app while they are there.
-  final TokenStore _signIn;
-  final Dio _dio;
+  /// Of what is running, if anything.
+  CancelToken? _running;
 
-  /// Belongs to the access token too. Null without an account.
-  String? _refreshToken;
-  Future<void>? _tokensRead;
-  var _isFinishing = false;
+  void start() => _connection.start();
 
-  /// Whether that isn't wanted anymore. It still goes on until Hardcover has answered,
-  /// since the account would stay connected there otherwise.
-  var _isStopped = false;
+  Future<void> connect() => _connection.connect();
 
-  late final _auth = HardcoverAuth(
-    _dio,
-    clientId: _clientId,
-    redirectUri: _redirectUri,
-    config: _config,
-  );
+  Future<void> finish(String redirect) => _connection.finish(redirect);
 
-  void start() {
-    if (_clientId.isEmpty) return;
-    _tokensRead = _readTokens().whenComplete(() => _tokensRead = null);
+  /// Also forgets what came from there.
+  Future<void> disconnect() async {
+    _running?.cancel();
+    _running = null;
+    await _connection.disconnect();
+    _database.deleteCatalog();
   }
 
-  Future<void> _readTokens() async {
+  /// Finds the books that are new, or were looked up long ago. Does nothing without an
+  /// account, or while this runs already.
+  Future<void> lookUp() async {
+    if (!await _connection.isConnected || _running != null) return;
+    final cancelToken = _running = CancelToken();
     try {
-      if (await _tokens.read() case final saved?) {
-        final json = jsonDecode(saved) as Map<String, Object?>;
-        _refreshToken = json['refresh_token'] as String?;
+      final books = _outdated();
+      if (books.isNotEmpty) {
+        _emitCount(isRunning: true);
+        await _lookUp(books, cancelToken);
+      }
+    } on HardcoverException catch (error, stack) {
+      switch (error) {
+        // The rest is looked up after the next update of the library.
+        case HardcoverCancelledException() ||
+            HardcoverNetworkException() ||
+            HardcoverRateLimitException() ||
+            HardcoverUnauthorizedException():
+          log('CATALOG_STOPPED ${error.runtimeType}');
+        default:
+          report(error, stack);
       }
     } catch (error, stack) {
-      // Android can lose the key. Connecting again makes a new one.
       report(error, stack);
     }
-    _emitState();
+    if (_running != cancelToken) return;
+    _running = null;
+    _emitCount(isRunning: false);
   }
 
-  void _emitState() => _emit(
-    CatalogChanged(
-      _refreshToken == null
-          ? CatalogState.disconnected
-          : CatalogState.connected,
-    ),
+  List<StoredBook> _outdated() {
+    final matches = _database.readMatches();
+    final now = clock.now();
+    return [
+      for (final book in _database.readBooks())
+        if (matches[book.isbn] case final match
+            when match == null ||
+                // Also if the clock was changed.
+                now.difference(match.checkedAt).abs() > _fresh)
+          book,
+    ];
+  }
+
+  Future<void> _lookUp(List<StoredBook> books, CancelToken cancelToken) async {
+    final byIsbn = await _connection.ask(
+      (client) => client.booksByIsbn([
+        for (final book in books) book.isbn,
+      ], cancelToken: cancelToken),
+    );
+    final byTitle = await _connection.ask(
+      (client) => client.booksByTitle([
+        for (final book in books) ...titlesOf(book.title),
+      ], cancelToken: cancelToken),
+    );
+    final matches = {
+      for (final book in books)
+        book.isbn: ?_match(book, byTitle, byIsbn: byIsbn[book.isbn]),
+    };
+    _save(matches, cancelToken);
+    _emitCount(isRunning: true);
+
+    // These have another title there, such as one with a subtitle.
+    for (final book in books) {
+      if (matches.containsKey(book.isbn)) continue;
+      await Future<void>.delayed(_pause);
+      if (cancelToken.isCancelled) return;
+      final found = await _connection.ask(
+        (client) => client.search(
+          [book.title, ?book.authors.firstOrNull].join(' '),
+          cancelToken: cancelToken,
+        ),
+      );
+      _save({book.isbn: _match(book, found)}, cancelToken);
+    }
+  }
+
+  static HardcoverBook? _match(
+    StoredBook book,
+    Iterable<HardcoverBook> candidates, {
+    HardcoverBook? byIsbn,
+  }) => matchBook(
+    title: book.title,
+    subtitle: book.subtitle,
+    authors: book.authors,
+    byIsbn: byIsbn,
+    candidates: candidates,
   );
 
-  /// Starts a sign-in, which goes on in the browser.
-  Future<void> connect() async {
-    if (_clientId.isEmpty) {
-      return _emit(const CatalogConnectFailed(ConnectProblem.failed));
-    }
-    final HardcoverSignIn(:url, :state, :codeVerifier) = _auth.start();
-    await _signIn.write(jsonEncode({'state': state, 'verifier': codeVerifier}));
-    _emit(CatalogSignInReady('$url'));
+  void _save(Map<String, HardcoverBook?> matches, CancelToken cancelToken) {
+    // It was disconnected, and the rest is deleted already.
+    if (cancelToken.isCancelled) throw const HardcoverCancelledException();
+    _database.writeMatches(matches, clock.now());
   }
 
-  /// Goes on with the sign-in after the browser opened [redirect].
-  Future<void> finish(String redirect) async {
-    // Its answer is on the way.
-    if (_isFinishing) return;
-    _isFinishing = true;
-    _isStopped = false;
-    ConnectProblem? problem = ConnectProblem.failed;
-    try {
-      problem = await _finish(redirect);
-    } on HardcoverException catch (error, stack) {
-      problem = switch (error) {
-        HardcoverDeniedException() => ConnectProblem.cancelled,
-        HardcoverNetworkException() => ConnectProblem.unreachable,
-        _ => ConnectProblem.failed,
-      };
-      if (problem == ConnectProblem.failed) report(error, stack);
-    } catch (error, stack) {
-      report(error, stack);
-    } finally {
-      _isFinishing = false;
-      if (problem != null) _emit(CatalogConnectFailed(problem));
-    }
-  }
-
-  Future<ConnectProblem?> _finish(String redirect) async {
-    await _tokensRead;
-    final saved = await _signIn.read();
-    final url = Uri.tryParse(redirect);
-    // Every app and website can open the redirect URI.
-    if (_clientId.isEmpty || saved == null || url == null) {
-      return ConnectProblem.cancelled;
-    }
-    final signIn = jsonDecode(saved) as Map<String, Object?>;
-    final HardcoverTokens tokens;
-    try {
-      tokens = await _auth.finish(
-        url,
-        state: signIn['state']! as String,
-        codeVerifier: signIn['verifier']! as String,
-      );
-    } on HardcoverRedirectException {
-      // It wasn't Hardcover, so the sign-in still waits.
-      return ConnectProblem.cancelled;
-    } on HardcoverException {
-      await _signIn.delete();
-      rethrow;
-    }
-    final HardcoverTokens(:accessToken, :refreshToken, :expiresIn) = tokens;
-    if (_isStopped) {
-      unawaited(_revoke(refreshToken));
-      return ConnectProblem.cancelled;
-    }
-    try {
-      await _signIn.delete();
-      await _tokens.write(
-        jsonEncode({
-          'access_token': accessToken,
-          'refresh_token': refreshToken,
-          'expires_at': clock.now().add(expiresIn).millisecondsSinceEpoch,
-        }),
-      );
-    } catch (_) {
-      unawaited(_revoke(refreshToken));
-      rethrow;
-    }
-    // While the tokens were written.
-    if (_isStopped) {
-      await _tokens.delete();
-      unawaited(_revoke(refreshToken));
-      return ConnectProblem.cancelled;
-    }
-    _refreshToken = refreshToken;
-    _emitState();
-    return null;
-  }
-
-  /// Works without a network. Hardcover hears about it if it can be reached.
-  Future<void> disconnect() async {
-    _isStopped = true;
-    await _tokensRead;
-    await _signIn.delete();
-    await _tokens.delete();
-    final refreshToken = _refreshToken;
-    _refreshToken = null;
-    if (_clientId.isNotEmpty) _emitState();
-    if (refreshToken != null) unawaited(_revoke(refreshToken));
-  }
-
-  Future<void> _revoke(String token) async {
-    try {
-      await _auth.revoke(token);
-    } on HardcoverException {
-      // Nothing on this device has the token anymore, so it only stays valid. The
-      // listener can also disconnect Roam on Hardcover's website.
-    }
+  void _emitCount({required bool isRunning}) {
+    final matches = _database.readMatches();
+    final books = _database.readBooks();
+    _emit(
+      CatalogCounted(
+        found: books.where((b) => matches[b.isbn]?.bookId != null).length,
+        total: books.length,
+        isRunning: isRunning,
+      ),
+    );
   }
 }

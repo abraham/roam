@@ -1663,6 +1663,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hardcover is connected.'), findsOne);
       expect(find.text('Connected'), findsOne);
+      CatalogCounted count({required bool isRunning}) =>
+          CatalogCounted(found: 5, total: 8, isRunning: isRunning);
+      store.handle(count(isRunning: true));
+      await tester.pump();
+      expect(find.textContaining('Looking up your books'), findsOne);
+      store.handle(count(isRunning: false));
+      await tester.pump();
+      expect(find.text('Connected. It knows 5 of 8 books.'), findsOne);
 
       await scrollTo(tester, find.text('Disconnect Hardcover'));
       await tester.tap(find.text('Disconnect Hardcover'));

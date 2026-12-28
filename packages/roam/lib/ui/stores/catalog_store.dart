@@ -13,7 +13,12 @@ final class CatalogStore {
   final _state = ValueNotifier(CatalogState.unavailable);
   final _connect = ValueNotifier<ConnectState>(const Initial());
 
+  final _count = ValueNotifier<CatalogCounted?>(null);
+
   ValueListenable<CatalogState> get state => _state;
+
+  /// Null until the engine says so.
+  ValueListenable<CatalogCounted?> get count => _count;
 
   /// Not pending while the listener is in the browser, since they can stay there.
   ValueListenable<ConnectState> get connectState => _connect;
@@ -37,8 +42,11 @@ final class CatalogStore {
 
   void disconnect() => _send(const DisconnectCatalog());
 
+  void showCount(CatalogCounted event) => _count.value = event;
+
   void show(CatalogChanged event) {
     _state.value = event.state;
+    if (event.state != CatalogState.connected) _count.value = null;
     if (event.state == CatalogState.connected && _connect.value is Pending) {
       _connect.value = const Success(null);
     }

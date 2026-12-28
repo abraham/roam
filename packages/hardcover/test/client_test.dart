@@ -156,6 +156,23 @@ void main() {
     });
   });
 
+  test('books by title are asked for 50 at once', () async {
+    hardcover
+      ..data({
+        'books': [book(1), book(2)],
+      })
+      ..data({
+        'books': [book(3)],
+      });
+    final titles = [for (var i = 0; i < 60; i++) 'Title $i'];
+    final books = await client.booksByTitle([...titles, ...titles]);
+    expect([for (final book in books) book.id], [1, 2, 3]);
+    expect(hardcover.variables, [
+      {'titles': titles.sublist(0, 50)},
+      {'titles': titles.sublist(50)},
+    ]);
+  });
+
   group('search', () {
     test('keeps the order of the matches', () async {
       hardcover
