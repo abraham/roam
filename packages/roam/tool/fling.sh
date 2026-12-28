@@ -19,6 +19,9 @@ if [ $# -gt 0 ]; then export ANDROID_SERIAL="$1"; fi
 flutter build apk --profile -t tool/fake_main.dart \
   --dart-define=RECORD_FRAMES=true --dart-define=BOOKS=1000 "--dart-define=BUSY=$busy"
 adb install -r build/app/outputs/flutter-apk/app-profile.apk
+# Otherwise the books are there after a few times, and nothing is downloaded anymore. That
+# changes the frame times by more than a millisecond.
+if [ "$busy" = true ]; then adb shell pm clear "$package" >/dev/null; fi
 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 # Android reopens the app if it was open. Let that finish before stopping it.
 sleep 3
