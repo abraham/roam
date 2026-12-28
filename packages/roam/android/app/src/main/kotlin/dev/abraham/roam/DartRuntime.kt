@@ -24,6 +24,9 @@ object DartRuntime {
     lateinit var refreshes: RefreshChannel
         private set
 
+    lateinit var browser: BrowserChannel
+        private set
+
     /** Starts Dart if nothing did yet. */
     fun start(context: Context): FlutterEngine {
         engine?.let { return it }
@@ -34,6 +37,7 @@ object DartRuntime {
         player = PlayerChannel(app, messenger)
         downloads = DownloadChannel(app, messenger)
         refreshes = RefreshChannel(app, messenger)
+        browser = BrowserChannel(messenger)
         MethodChannel(messenger, "dev.abraham.roam/storage")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

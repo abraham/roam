@@ -42,7 +42,7 @@ Future<void> _check(HardcoverClient client, List<String> isbns) async {
   print('booksByIsbn: ${books.length} of ${isbns.length}');
   if (books.isEmpty) return;
   final book = books.values.first;
-  print('  ${_describe(book)}, audiobook ${book.audioIsbn}');
+  print('  ${_describe(book)}, audiobooks ${book.audioIsbns}');
 
   final author = book.authors.firstOrNull;
   final found = await client.search('${book.title} ${author?.name ?? ''}');

@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
+import 'package:roam/browser/browser.dart';
 import 'package:roam/jobs/download_jobs.dart';
 import 'package:roam/jobs/refresh_jobs.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/bookmark_view.dart';
+import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/messages.dart';
@@ -15,6 +17,7 @@ import 'package:roam/model/settings.dart';
 import 'package:roam/playback/player.dart';
 import 'package:roam/ui/stores/account_store.dart';
 import 'package:roam/ui/stores/bookmark_store.dart';
+import 'package:roam/ui/stores/catalog_store.dart';
 import 'package:roam/ui/stores/cover_store.dart';
 import 'package:roam/ui/stores/library_store.dart';
 import 'package:roam/ui/stores/playback_store.dart';
@@ -30,6 +33,7 @@ final class AppStore {
     required this.player,
     required this._jobs,
     required this._refreshJobs,
+    required this._browser,
     required this._restartEngine,
   });
 
@@ -46,10 +50,12 @@ final class AppStore {
   final Player player;
   final DownloadJobs _jobs;
   final RefreshJobs _refreshJobs;
+  final Browser _browser;
   final void Function() _restartEngine;
 
   late final account = AccountStore(_send);
   late final bookmarks = BookmarkStore(_send);
+  late final catalog = CatalogStore(_send);
   late final covers = CoverStore(_send);
   late final library = LibraryStore(_send);
   final playback = PlaybackStore();
@@ -84,6 +90,7 @@ final class AppStore {
   void start() {
     library.open();
     _attach();
+    _browser.attach((redirect) => retry(() => catalog.finish(redirect)));
   }
 
   void _attach() {
@@ -199,6 +206,7 @@ final class AppStore {
     EditBookmark(:final id) || DeleteBookmark(:final id) => ('bookmark', id),
     ChangeSettings() => 'settings',
     SignOut() || RemoveAccount() => 'account',
+    DisconnectCatalog() => 'catalog',
     _ => null,
   };
 
@@ -372,6 +380,12 @@ final class AppStore {
         }
       case SignInFailed():
         account.failSignIn(event);
+      case CatalogChanged():
+        catalog.show(event);
+      case CatalogSignInReady(:final url):
+        unawaited(_openCatalog(url));
+      case CatalogConnectFailed(:final problem):
+        catalog.fail(problem);
       case LibraryLoaded():
         library.show(event);
       case LibraryChanged():
@@ -449,6 +463,7 @@ final class AppStore {
       case EngineFailed():
         library.fail(event);
         account.reset();
+        catalog.fail(ConnectProblem.failed);
         _jobs.abandon();
         bookmarks.fail(EngineProblem(event.reason));
         if (playback.starting case final isbn?) {
@@ -459,6 +474,9 @@ final class AppStore {
         _answer(_waitingForCount, null);
     }
   }
+
+  Future<void> _openCatalog(String url) async =>
+      catalog.leave(isOpen: await _browser.open(url));
 
   void _fail(CommandFailed event) {
     final problem = EngineProblem(event.reason);
@@ -479,6 +497,8 @@ final class AppStore {
         bookmarks.failToAdd(id);
       case SignIn():
         account.failSignIn(const SignInFailed(SignInProblem.failed));
+      case ConnectCatalog() || FinishCatalogSignIn():
+        catalog.fail(ConnectProblem.failed);
       case FindLastPlayed():
         _answer(_waitingForLastPlayed, null);
       case CountUnsynced():
@@ -497,7 +517,8 @@ final class AppStore {
           EditBookmark() ||
           DeleteBookmark() ||
           SignOut() ||
-          RemoveAccount():
+          RemoveAccount() ||
+          DisconnectCatalog():
         _dropFailed(_changedBy(event.command)!);
         _failed.value = [..._failed.value, event.command];
       // Nobody waits for these. The engine tries again to save positions.

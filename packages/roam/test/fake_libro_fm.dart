@@ -6,7 +6,8 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:image/image.dart' show Image, encodeJpg;
 
-/// Answers like Libro.fm, for tests and for `tool/fake_main.dart`.
+/// Answers like Libro.fm, for tests and for `tool/fake_main.dart`. Also like Hardcover,
+/// for connecting an account.
 ///
 /// The audio is a WAV file, since that can be generated from any byte on. Android
 /// looks at the content, so it plays despite its name.
@@ -82,6 +83,12 @@ final class FakeLibroFm implements HttpClientAdapter {
 
   /// The bookmarks of Libro.fm's own apps, by ISBN.
   final bookmarks = <String, List<Map<String, Object?>>>{};
+
+  /// The accounts of Hardcover that are connected, by refresh token.
+  final connected = <String>{};
+
+  /// Hardcover answers with this instead, such as `invalid_client`.
+  String? hardcoverError;
 
   final requests = <RequestOptions>[];
   final _issued = <String>{};
@@ -183,6 +190,7 @@ final class FakeLibroFm implements HttpClientAdapter {
     final path = options.uri.path;
     if (options.uri.host == 'files.test') return _file(options);
     if (options.uri.host == 'covers.test') return _cover(options);
+    if (options.uri.host == 'api.hardcover.app') return _hardcover(options);
     switch (path) {
       case '/oauth/token':
         final body = options.data as Map<String, Object?>;
@@ -240,6 +248,24 @@ final class FakeLibroFm implements HttpClientAdapter {
       '/api/v10/download-manifest' when hasM4b => _json(_manifest()),
       _ => _json({}, status: 404),
     };
+  }
+
+  ResponseBody _hardcover(RequestOptions options) {
+    if (hardcoverError case final error?) {
+      return _json({'error': error}, status: 401);
+    }
+    final form = options.data as Map<String, String>;
+    if (options.uri.path == '/oauth2/revoke') {
+      connected.remove(form['token']);
+      return _json({});
+    }
+    final token = 'hc_rt_${requests.length}';
+    connected.add(token);
+    return _json({
+      'access_token': 'hc_at_${requests.length}',
+      'refresh_token': token,
+      'expires_in': 604800,
+    });
   }
 
   Map<String, Object?> _manifest() {

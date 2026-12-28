@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:roam/engine/accounts/accounts.dart';
 import 'package:roam/engine/artwork/artwork.dart';
 import 'package:roam/engine/bookmarks/bookmarks.dart';
+import 'package:roam/engine/catalog/catalog.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/engine/downloads/downloads.dart';
 import 'package:roam/engine/library/library.dart';
@@ -18,12 +19,16 @@ import 'package:roam/model/messages.dart';
 /// of them.
 final class Engine {
   /// Keeps audio and its covers in [folder], and other covers in [coverCache].
-  /// Uses [dio] for Libro.fm, and [fileDio] for files on other servers.
+  /// Uses [dio] for Libro.fm, and [fileDio] for everything else.
+  /// [hardcoverId] can be empty, and then no account of Hardcover can be connected.
   /// [freeSpace] says how many bytes are free, or null.
   Engine(
     this._emit, {
     required this._database,
     required TokenStore tokens,
+    required String hardcoverId,
+    required TokenStore hardcoverTokens,
+    required TokenStore hardcoverSignIn,
     required Dio dio,
     required Dio fileDio,
     required Directory folder,
@@ -47,6 +52,13 @@ final class Engine {
           ..cancelRefresh()
           ..sendChanges();
       },
+    );
+    _catalog = Catalog(
+      _emit,
+      clientId: hardcoverId,
+      tokens: hardcoverTokens,
+      signIn: hardcoverSignIn,
+      dio: fileDio,
     );
     _artwork = Artwork(
       _emit,
@@ -102,6 +114,7 @@ final class Engine {
   final AppDatabase _database;
   late final Accounts _accounts;
   late final Artwork _artwork;
+  late final Catalog _catalog;
   late final Library _library;
   late final Downloads _downloads;
   late final Progress _progress;
@@ -111,6 +124,7 @@ final class Engine {
   void start() {
     _emit(SettingsChanged(_database.readSettings()));
     _accounts.start();
+    _catalog.start();
     unawaited(_library.refresh());
     _downloads.start();
     unawaited(_artwork.open());
@@ -128,6 +142,7 @@ final class Engine {
     } on FileSystemException catch (error, stack) {
       report(error, stack);
     }
+    await _catalog.disconnect();
   }
 
   /// Every command is done or fails, so the UI never waits for an answer in vain.
@@ -161,6 +176,12 @@ final class Engine {
         return _accounts.signOut();
       case RemoveAccount():
         return _removeAccount();
+      case ConnectCatalog():
+        return _catalog.connect();
+      case FinishCatalogSignIn(:final redirect):
+        return _catalog.finish(redirect);
+      case DisconnectCatalog():
+        return _catalog.disconnect();
       case DownloadBook(:final isbn):
         _downloads.add(isbn);
       case RemoveDownload(:final isbn):

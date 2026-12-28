@@ -16,7 +16,12 @@ fragment Book on books {
   release_year
   users_count
   image { url }
-  default_audio_edition { isbn_13 }
+  audiobooks: editions(
+    where: {reading_format_id: {_eq: 2}, isbn_13: {_is_null: false}}
+    order_by: [{users_count: desc}, {id: asc}]
+  ) {
+    isbn_13
+  }
   contributions(
     where: {contributor_role: {slug: {_eq: "author"}}}
     order_by: {id: asc}

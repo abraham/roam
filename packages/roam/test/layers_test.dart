@@ -43,6 +43,7 @@ void main() {
         'dart:io',
         engine,
         ui,
+        'package:roam/browser/',
         'package:roam/jobs/',
         'package:roam/playback/',
         ...requestsAndStorage,
@@ -55,6 +56,7 @@ void main() {
     expect(
       breaking('lib/engine/', [
         ui,
+        'package:roam/browser/',
         'package:roam/jobs/',
         'package:roam/playback/',
       ]),
@@ -71,9 +73,10 @@ void main() {
     );
   });
 
-  test('librofm is used only in the engine', () {
+  test('the clients of services are used only in the engine', () {
     expect(
       breaking('lib/', [
+        'package:hardcover/',
         'package:librofm/',
       ]).where((line) => !line.startsWith('lib/engine/')),
       isEmpty,

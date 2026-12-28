@@ -24,17 +24,23 @@ void runEngine(EngineArguments arguments) => runEngineWith(arguments);
 /// end the isolate otherwise.
 ///
 /// [adapter] answers requests in place of the network. [signIn] is done if there is
-/// no account.
+/// no account. [hardcoverId] is what Hardcover knows this app by, which isn't secret.
+/// Without it, no account of Hardcover can be connected.
 void runEngineWith(
   EngineArguments arguments, {
   HttpClientAdapter? adapter,
   SignIn? signIn,
-}) => runZonedGuarded(() => _run(arguments, adapter, signIn), report);
+  String hardcoverId = const String.fromEnvironment('HARDCOVER_CLIENT_ID'),
+}) => runZonedGuarded(
+  () => _run(arguments, adapter, signIn, hardcoverId),
+  report,
+);
 
 Future<void> _run(
   EngineArguments arguments,
   HttpClientAdapter? adapter,
   SignIn? signIn,
+  String hardcoverId,
 ) async {
   final (events, token) = arguments;
   try {
@@ -47,7 +53,10 @@ Future<void> _run(
     final engine = Engine(
       events.send,
       database: database,
-      tokens: const SecureTokenStore(),
+      tokens: const SecureTokenStore('access_token'),
+      hardcoverId: hardcoverId,
+      hardcoverTokens: const SecureTokenStore('hardcover_tokens'),
+      hardcoverSignIn: const SecureTokenStore('hardcover_sign_in'),
       dio: _dio(adapter),
       fileDio: _dio(adapter),
       folder: Directory('${folder.path}/books'),

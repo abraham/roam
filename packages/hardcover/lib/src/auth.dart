@@ -113,7 +113,10 @@ class HardcoverAuth {
     }
     if (answer['error'] case final error?) {
       if (error == 'access_denied') throw const HardcoverDeniedException();
-      throw const HardcoverRedirectException('the sign-in failed');
+      throw HardcoverServerException(
+        400,
+        error: RegExp(r'^[a-z_]+$').hasMatch(error) ? error : null,
+      );
     }
     final code = answer['code'] ?? '';
     if (code.isEmpty) {

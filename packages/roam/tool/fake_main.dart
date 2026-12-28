@@ -6,6 +6,12 @@
 // signs in by itself. To do that by hand, use any email and `password`. Books take
 // about half a minute to download, and are three hours of beeps.
 //
+// To connect Hardcover, let its page open, and then act as if it was approved, with the
+// `state` from the address of the page:
+//
+//     adb shell am start -a android.intent.action.VIEW -d \
+//       "'dev.abraham.roam.fake:/hardcover?code=a&iss=https://api.hardcover.app&state=…'"
+//
 // --dart-define=BOOKS=1000  how many books there are
 // --dart-define=BUSY=true   downloads and plays by itself, to measure while it does
 import 'dart:async';
@@ -35,6 +41,7 @@ void _runFakeEngine(EngineArguments arguments) => runEngineWith(
   arguments,
   adapter: _fakeLibroFm(),
   signIn: const SignIn('listener@example.com', FakeLibroFm.password),
+  hardcoverId: 'fake',
 );
 
 FakeLibroFm _fakeLibroFm() {

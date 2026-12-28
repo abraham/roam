@@ -1,6 +1,7 @@
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/bookmark_view.dart';
+import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/download_view.dart';
 import 'package:roam/model/group_view.dart';
@@ -68,6 +69,25 @@ final class SignOut extends Command {
 /// Deletes the account and everything that belongs to it from this device.
 final class RemoveAccount extends Command {
   const RemoveAccount();
+}
+
+/// Starts connecting an account of Hardcover. Answered by [CatalogSignInReady] or
+/// [CatalogConnectFailed].
+final class ConnectCatalog extends Command {
+  const ConnectCatalog();
+}
+
+/// The browser came back from Hardcover, or something else opened the same URI. Answered
+/// by [CatalogChanged] or [CatalogConnectFailed].
+final class FinishCatalogSignIn extends Command {
+  const FinishCatalogSignIn(this.redirect);
+
+  final String redirect;
+}
+
+/// Forgets the account of Hardcover.
+final class DisconnectCatalog extends Command {
+  const DisconnectCatalog();
 }
 
 final class DownloadBook extends Command {
@@ -242,6 +262,27 @@ final class SignInFailed extends EngineEvent {
   const SignInFailed(this.problem);
 
   final SignInProblem problem;
+}
+
+/// Doesn't come if this build can't connect an account of Hardcover.
+final class CatalogChanged extends EngineEvent {
+  const CatalogChanged(this.state);
+
+  final CatalogState state;
+}
+
+/// Answers [ConnectCatalog] with the page to open in the browser.
+final class CatalogSignInReady extends EngineEvent {
+  const CatalogSignInReady(this.url);
+
+  final String url;
+}
+
+/// Answers [ConnectCatalog] and [FinishCatalogSignIn] when they didn't work.
+final class CatalogConnectFailed extends EngineEvent {
+  const CatalogConnectFailed(this.problem);
+
+  final ConnectProblem problem;
 }
 
 /// Answers [OpenLibrary] with all books. Only [LibraryChanged] and [BookChanged] come

@@ -12,10 +12,12 @@ class MainActivity : FlutterActivity() {
     override fun onStart() {
         super.onStart()
         DartRuntime.downloads.askForNotifications = ::askForNotifications
+        DartRuntime.browser.activity = this
     }
 
     override fun onStop() {
         DartRuntime.downloads.askForNotifications = null
+        DartRuntime.browser.activity = null
         super.onStop()
     }
 

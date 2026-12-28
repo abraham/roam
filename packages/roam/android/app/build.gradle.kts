@@ -70,6 +70,7 @@ flutter {
 
 dependencies {
     val media3 = "1.11.2"
+    implementation("androidx.browser:browser:1.10.0")
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.work:work-runtime:2.12.0")

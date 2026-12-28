@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/services.dart' show appBuildName;
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/account_state.dart';
+import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/messages.dart';
 import 'package:roam/model/remote_data.dart';
 import 'package:roam/model/settings.dart';
@@ -29,11 +30,14 @@ class SettingsPage extends StatelessWidget {
         store.library.refreshState,
         store.library.updatedAt,
         store.settings,
+        store.catalog.state,
+        store.catalog.connectState,
       ]),
       builder: (context, _) => ListView(
         children: [
           if (store.account.account.value case final HasAccount account)
             ..._account(context, account),
+          if (store.account.account.value is HasAccount) ..._catalog(context),
           const _Header('Listening'),
           ..._listening(context, store.settings.value),
           const _Header('About'),
@@ -95,6 +99,57 @@ class SettingsPage extends StatelessWidget {
       onTap: () => _removeAccount(context),
     ),
   ];
+
+  List<Widget> _catalog(BuildContext context) =>
+      switch (store.catalog.state.value) {
+        CatalogState.unavailable => const [],
+        CatalogState.disconnected => [
+          const _Header('Series and authors'),
+          _connect(context),
+        ],
+        CatalogState.connected => [
+          const _Header('Series and authors'),
+          const ListTile(
+            leading: Icon(Icons.auto_stories_outlined),
+            title: Text('Hardcover'),
+            subtitle: Text('Connected'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.link_off_rounded),
+            title: const Text('Disconnect Hardcover'),
+            subtitle: const Text('Your books and progress stay as they are.'),
+            onTap: store.catalog.disconnect,
+          ),
+        ],
+      };
+
+  Widget _connect(BuildContext context) {
+    final isConnecting = store.catalog.connectState.value is Pending;
+    return ListTile(
+      leading: const Icon(Icons.auto_stories_outlined),
+      title: const Text('Connect Hardcover'),
+      subtitle: Text(
+        isConnecting
+            ? 'Connecting…'
+            : 'For the books of a series that you don\'t have.',
+      ),
+      enabled: !isConnecting,
+      onTap: () async {
+        final isSure = await confirm(
+          context,
+          title: 'Connect Hardcover?',
+          text:
+              'Hardcover is a website that knows which books belong to a '
+              'series, and who wrote them. To look up yours, Roam sends their '
+              'ISBNs, titles, and authors to it.\n\n'
+              'You need an account there, which is free. Roam can only read '
+              'what everyone can see, and not your own books or reviews.',
+          action: 'Continue',
+        );
+        if (isSure) store.retry(store.catalog.connect);
+      },
+    );
+  }
 
   List<Widget> _listening(BuildContext context, Settings settings) => [
     ListTile(

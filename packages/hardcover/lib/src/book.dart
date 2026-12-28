@@ -80,7 +80,7 @@ final class HardcoverBook {
     this.releaseDate,
     this.releaseYear,
     this.coverUrl,
-    this.audioIsbn,
+    this.audioIsbns = const [],
     this.readerCount = 0,
   });
 
@@ -101,9 +101,10 @@ final class HardcoverBook {
     releaseDate: json.optionalDay('release_date'),
     releaseYear: json.optionalInt('release_year'),
     coverUrl: json.optionalObject('image')?.optionalSecureUrl('url'),
-    audioIsbn: json
-        .optionalObject('default_audio_edition')
-        ?.optionalString('isbn_13'),
+    audioIsbns: List.unmodifiable({
+      for (final edition in json.objects('audiobooks'))
+        edition.string('isbn_13'),
+    }),
     readerCount: json.optionalInt('users_count') ?? 0,
   );
 
@@ -132,8 +133,9 @@ final class HardcoverBook {
   /// Uploaded by the people who use Hardcover.
   final Uri? coverUrl;
 
-  /// The ISBN-13 of its usual audiobook, if that is known.
-  final String? audioIsbn;
+  /// The ISBN-13s of its audiobooks, with the most popular first. There can be several,
+  /// such as for other countries, languages, and CDs. Hardcover doesn't know all of them.
+  final List<String> audioIsbns;
 
   /// How many people have it in their library on Hardcover. Of two books that look the
   /// same, the one with more is usually the right one.
