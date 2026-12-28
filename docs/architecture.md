@@ -501,18 +501,40 @@ enforces, so that the test recognizes them.
 
 ## Measurements
 
-**Nothing has been measured on a phone yet.** Both scripts install an app of their own
-with 1,000 made-up books, so the real one is left alone:
+Both scripts install an app of their own with 1,000 made-up books, so the real one is left
+alone:
 
 - `tool/fling.sh` prints frame times while flinging, events that took longer than a
   millisecond, and how long pages and filters take. With `--busy`, it downloads and
   plays at the same time.
 - `tool/cold_start.sh` prints how long the stored library takes to appear.
 
-They were only tried on an emulator, which says nothing about a phone. It can compare
-two versions, though: author and series pages, search, and filters didn't change its
-frame times. A filter took 9 to 22 ms there. Making 1,000 books searchable takes 3.5 ms
-in the engine, and a search 0.4 ms, on an M-series Mac.
+Both on a Pixel 11 Pro XL with Android 17 at 120 Hz, once each, in December 2026. The
+targets are in [PLAN.md](../PLAN.md#targets):
+
+| Measure | Result | With `--busy` | Target |
+|---|---|---|---|
+| Cold start to the stored library | 150 to 216 ms | | under 500 ms |
+| UI time per frame while flinging, p99 | 5.35 ms | 5.69 ms | under 8 ms |
+| Raster time per frame while flinging, p99 | 6.47 ms | 7.83 ms | under 8 ms |
+| Frames over 16 ms in 30 seconds of flinging | **1** | **1** | 0 |
+| Longest time to apply an event | **2.61 ms** | **3.58 ms** | under 1 ms |
+| Book tap to its details, and back | 12 to 46 ms | 15 to 33 ms | under 50 ms |
+| Filter tap to its results | 22 to 32 ms | 16 to 37 ms | under 50 ms |
+| Play tap to the player saying that it plays | | 158 ms | under 300 ms |
+
+- The frames over 16 ms took 23.72 and 20.41 ms to raster, and less than 1 ms in Dart.
+- 99% of the events took up to 0.09 ms, and up to 0.83 ms with `--busy`.
+- There is no target for the frames while a page opens or closes. The slowest one of each
+  took 2 to 10 ms, and 11 to 21 ms with `--busy`, where 8.3 ms is the time for one.
+
+- Playing was measured right after a cold start, where the player has to start too.
+
+Not measured yet: an older phone.
+
+An emulator says nothing about a phone, but can compare two versions: author and series
+pages, search, and filters didn't change its frame times. Making 1,000 books searchable
+takes 3.5 ms in the engine, and a search 0.4 ms, on an M-series Mac.
 
 What was tried on an emulator with Android API 37, with generated audio unless noted:
 
