@@ -55,6 +55,11 @@ there. Releases do, and others need it as an option:
 Add `--dart-define=HARDCOVER_EXPIRED=true` to try whether it stays connected after its
 tokens expire.
 
+To use the app on a phone like a release, connect it and run `tool/install.sh` in
+`packages/roam`. That builds it with the ID for Hardcover, and updates the app that is there
+without losing anything. An app from a [GitHub release](#releases) has another key, which
+the script says how to use.
+
 To measure how fast it is, connect a phone and run `tool/fling.sh` and
 `tool/cold_start.sh` in `packages/roam`.
 
