@@ -259,6 +259,12 @@ class WholePage extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) =>
-      SliverFillRemaining(hasScrollBody: false, child: child);
+  Widget build(BuildContext context) => SliverFillRemaining(
+    hasScrollBody: false,
+    child: Padding(
+      // The player is over the end of the page.
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+      child: child,
+    ),
+  );
 }

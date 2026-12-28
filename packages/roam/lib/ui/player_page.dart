@@ -135,14 +135,9 @@ class PlayerPage extends StatelessWidget {
           textAlign: TextAlign.center,
         ),
       if (state.hasFailed)
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            "This book can't be played. Remove its download, and download it "
-            'again.',
-            style: TextStyle(color: colors.error),
-            textAlign: TextAlign.center,
-          ),
+        DefaultTextStyle.merge(
+          style: TextStyle(color: colors.error),
+          child: const PlaybackFailed(),
         ),
     ];
   }
@@ -153,15 +148,17 @@ class PlayerPage extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       spacing: 16,
       children: [
-        _SkipButton(
+        SkipButton(
           settings.skipBack,
           isForward: false,
+          isLarge: true,
           onPressed: store.skipBack,
         ),
         PlayButton(store, state, size: ButtonSizeVariant.large),
-        _SkipButton(
+        SkipButton(
           settings.skipForward,
           isForward: true,
+          isLarge: true,
           onPressed: store.skipForward,
         ),
       ],
@@ -272,12 +269,7 @@ class _PlaceState extends State<_Place> {
             child: Tooltip(
               message: 'All chapters',
               child: TextButton(
-                onPressed: () => openChapters(
-                  context,
-                  chapters,
-                  current: index,
-                  onChosen: (start) => _store.playFrom(state.isbn, start),
-                ),
+                onPressed: () => openPlayingChapters(context, _store),
                 child: Text(
                   chapters[index].title,
                   textAlign: TextAlign.center,
@@ -403,44 +395,4 @@ class _SeekSteps extends StatelessWidget {
       ),
     );
   }
-}
-
-/// An arrow around how many seconds it skips.
-class _SkipButton extends StatelessWidget {
-  const _SkipButton(
-    this.time, {
-    required this.isForward,
-    required this.onPressed,
-  });
-
-  final Duration time;
-  final bool isForward;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => IconButton.filledTonal(
-    style: const ButtonStyle(sizeVariant: ButtonSizeVariant.medium),
-    icon: Stack(
-      alignment: Alignment.center,
-      children: [
-        Transform.flip(
-          flipX: isForward,
-          child: const Icon(Icons.replay_rounded, size: 36),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          // Part of the icon, so it doesn't grow with the text.
-          child: ExcludeSemantics(
-            child: Text(
-              '${time.inSeconds}',
-              textScaler: TextScaler.noScaling,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-            ),
-          ),
-        ),
-      ],
-    ),
-    tooltip: '${isForward ? 'Forward' : 'Back'} ${time.inSeconds} seconds',
-    onPressed: onPressed,
-  );
 }

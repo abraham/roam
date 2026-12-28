@@ -2,127 +2,181 @@ import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/length.dart';
 import 'package:roam/model/playback.dart';
 import 'package:roam/model/settings.dart';
+import 'package:roam/ui/chapters_sheet.dart';
 import 'package:roam/ui/cover.dart';
 import 'package:roam/ui/player_page.dart';
 import 'package:roam/ui/position_builder.dart';
 import 'package:roam/ui/save_problem.dart';
 import 'package:roam/ui/start_builder.dart';
 import 'package:roam/ui/stores/app_store.dart';
+import 'package:roam/ui/theme.dart';
 
-/// What is playing, at the bottom of every page. Opens the player. Takes no space
-/// until a book is played.
+/// What is playing, floating over the bottom of a page. Takes no space until a book is
+/// played.
+///
+/// The `Scaffold` needs `extendBody`, so that the page goes on behind it. What is in the
+/// page then gets the height of this as the padding at the bottom.
 class PlayerBar extends StatelessWidget {
   const PlayerBar(this.store, {super.key});
 
   static const coverTag = 'player';
 
+  /// Wider, the buttons would be far apart.
+  static const _maxWidth = 480.0;
+  static const _radius = BorderRadius.all(Radius.circular(28));
+
   final AppStore store;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _maxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SaveProblem(store, builder: (context, text) => _Problem(text)),
+            ValueListenableBuilder(
+              valueListenable: store.playback.state,
+              builder: (context, state, _) => state == null
+                  ? const SizedBox.shrink()
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (state.hasFailed) const _Problem(PlaybackFailed()),
+                        _floating(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh,
+                          edge: Theme.of(context).colorScheme.outlineVariant,
+                          child: _player(context, state),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  static Widget _floating({
+    required Color color,
+    required Color edge,
+    required Widget child,
+  }) => Padding(
+    padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 8),
+    child: Material(
+      color: color,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        // The page behind is almost black.
+        side: BorderSide(color: edge),
+        borderRadius: _radius,
+      ),
+      child: child,
+    ),
+  );
+
+  Widget _player(BuildContext context, PlaybackState state) => Stack(
     children: [
-      SaveProblem(
-        store,
-        builder: (context, text) {
-          final colors = Theme.of(context).colorScheme;
-          return ValueListenableBuilder(
-            valueListenable: store.playback.state,
-            builder: (context, state, text) => Material(
-              color: colors.errorContainer,
-              textStyle: TextStyle(color: colors.onErrorContainer),
-              child: SafeArea(
-                top: false,
-                // The player is below it.
-                bottom: state == null,
-                child: Padding(padding: const EdgeInsets.all(12), child: text),
+      Positioned.fill(
+        // Only this and what is said about it change every second.
+        child: PositionBuilder(
+          store.playback,
+          builder: (context, state, position) => FractionallySizedBox(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: _part(state, position),
+            child: ColoredBox(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            ),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(
+          children: [
+            _cover(context, state),
+            Expanded(
+              child: ValueListenableBuilder(
+                valueListenable: store.settings,
+                builder: (context, settings, _) => Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 8,
+                  children: [
+                    SkipButton(
+                      settings.skipBack,
+                      isForward: false,
+                      onPressed: store.skipBack,
+                    ),
+                    PlayButton(store, state),
+                    SkipButton(
+                      settings.skipForward,
+                      isForward: true,
+                      onPressed: store.skipForward,
+                    ),
+                  ],
+                ),
               ),
             ),
-            child: text,
-          );
-        },
+            IconButton(
+              icon: const Icon(Icons.format_list_bulleted_rounded),
+              tooltip: 'Chapters',
+              // Not every book has them.
+              onPressed: store.playback.chapters.length > 1
+                  ? () => openPlayingChapters(context, store)
+                  : null,
+            ),
+          ],
+        ),
       ),
-      _player(),
     ],
   );
 
-  Widget _player() => PositionBuilder(
-    store.playback,
-    builder: (context, state, position) {
-      final ThemeData(:textTheme, colorScheme: colors) = Theme.of(context);
-      return Material(
-        color: colors.surfaceContainerHigh,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ExcludeSemantics(
-                child: LinearProgressIndicator(value: _part(state, position)),
+  /// Says what is playing, since there is no space for the title.
+  Widget _cover(BuildContext context, PlaybackState state) {
+    final book = store.library.find(state.isbn)?.value;
+    void open() => openPlayer(context, store);
+    final cover = ExcludeSemantics(
+      child: Tooltip(
+        message: state.title,
+        child: Stack(
+          children: [
+            if (book == null)
+              Cover.other(store.covers, null, size: 48)
+            else
+              Cover(store.covers, book, size: 48, heroTag: coverTag),
+            // On top, since the cover would hide it.
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: open,
+                  borderRadius: BorderRadius.circular(coverRadius(48)),
+                ),
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: MergeSemantics(
-                      child: Semantics(
-                        hint: 'Opens the player',
-                        child: InkWell(
-                          onTap: () => openPlayer(context, store),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-                            child: Row(
-                              spacing: 12,
-                              children: [
-                                if (store.library.find(state.isbn)
-                                    case final book?)
-                                  Cover(
-                                    store.covers,
-                                    book.value,
-                                    size: 48,
-                                    heroTag: coverTag,
-                                  ),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        state.title,
-                                        style: textTheme.titleMedium,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      if (_status(state, position)
-                                          case final status?)
-                                        Text(
-                                          status,
-                                          style: textTheme.bodySmall?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: PlayButton(store, state),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
-      );
-    },
-  );
+      ),
+    );
+    return PositionBuilder(
+      store.playback,
+      builder: (context, state, position) => Semantics(
+        container: true,
+        button: true,
+        label: [state.title, ?_describeTime(state, position)].join(', '),
+        hint: 'Opens the player',
+        onTap: open,
+        child: cover,
+      ),
+    );
+  }
 
   static double _part(PlaybackState state, Duration position) =>
       switch (state.duration) {
@@ -131,14 +185,49 @@ class PlayerBar extends StatelessWidget {
         _ => 0,
       };
 
-  static String? _status(PlaybackState state, Duration position) {
-    if (state.hasFailed) return "This book can't be played";
-    return switch (state.duration) {
-      final duration? =>
-        '${formatLength(atSpeed(duration - position, state.speed))} left',
-      null => null,
-    };
+  static String? _describeTime(PlaybackState state, Duration position) =>
+      switch (state.duration) {
+        final duration? =>
+          '${formatLength(atSpeed(duration - position, state.speed))} left',
+        null => null,
+      };
+}
+
+/// Something that the listener has to know, above the player.
+class _Problem extends StatelessWidget {
+  const _Problem(this.text);
+
+  final Widget text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return PlayerBar._floating(
+      color: colors.errorContainer,
+      edge: colors.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(color: colors.onErrorContainer),
+          child: text,
+        ),
+      ),
+    );
   }
+}
+
+/// Says why nothing plays.
+class PlaybackFailed extends StatelessWidget {
+  const PlaybackFailed({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: const Text(
+      "This book can't be played. Remove its download, and download it again.",
+      textAlign: TextAlign.center,
+    ),
+  );
 }
 
 /// Pauses or resumes.
@@ -185,4 +274,57 @@ class PlayButton extends StatelessWidget {
         ? store.player.pause
         : () => store.play(state.isbn),
   );
+}
+
+/// An arrow around how many seconds it skips.
+class SkipButton extends StatelessWidget {
+  const SkipButton(
+    this.time, {
+    required this.isForward,
+    required this.onPressed,
+    this.isLarge = false,
+    super.key,
+  });
+
+  final Duration time;
+  final bool isForward;
+  final VoidCallback onPressed;
+  final bool isLarge;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Stack(
+      alignment: Alignment.center,
+      children: [
+        Transform.flip(
+          flipX: isForward,
+          child: Icon(Icons.replay_rounded, size: isLarge ? 36 : 32),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          // Part of the icon, so it doesn't grow with the text.
+          child: ExcludeSemantics(
+            child: Text(
+              '${time.inSeconds}',
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
+                fontSize: isLarge ? 11 : 10,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    final tooltip =
+        '${isForward ? 'Forward' : 'Back'} ${time.inSeconds} seconds';
+    return isLarge
+        ? IconButton.filledTonal(
+            style: const ButtonStyle(sizeVariant: ButtonSizeVariant.medium),
+            icon: icon,
+            tooltip: tooltip,
+            onPressed: onPressed,
+          )
+        : IconButton(icon: icon, tooltip: tooltip, onPressed: onPressed);
+  }
 }

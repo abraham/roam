@@ -1,8 +1,10 @@
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/ui/sheet.dart';
+import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 import 'package:roam/ui/time.dart';
 
@@ -17,6 +19,19 @@ void openChapters(
   builder: (context) =>
       ChapterList(chapters, current: current, onChosen: onChosen),
 );
+
+/// The chapters of the book in the player.
+void openPlayingChapters(BuildContext context, AppStore store) {
+  final state = store.playback.state.value;
+  if (state == null) return;
+  final chapters = store.playback.chapters;
+  openChapters(
+    context,
+    chapters,
+    current: chapterAt(chapters, state.positionAt(clock.now())),
+    onChosen: (start) => store.playFrom(state.isbn, start),
+  );
+}
 
 /// All chapters of a book, starting at the one that plays. Closes when one is
 /// chosen.

@@ -117,6 +117,7 @@ class _BookPageState extends State<BookPage> {
             ],
           ),
         ),
+        extendBody: true,
         bottomNavigationBar: PlayerBar(widget.store),
       );
     },

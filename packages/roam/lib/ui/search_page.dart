@@ -65,6 +65,7 @@ class _SearchPageState extends State<SearchPage> {
         builder: (context, _) => _results(context),
       ),
     ),
+    extendBody: true,
     bottomNavigationBar: PlayerBar(widget.store),
   );
 
