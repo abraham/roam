@@ -2557,7 +2557,12 @@ void main() {
         const BookOpened(BookDetails(isbn: '1', chapters: chapters)),
       );
       await tester.pump();
-      await tester.tap(find.text('3 chapters'));
+      final chaptersButton = find.byTooltip('3 chapters');
+      final play = tester.getRect(find.text('Play'));
+      final chaptersAt = tester.getRect(chaptersButton);
+      expect(chaptersAt.center.dy, closeTo(play.center.dy, 1));
+      expect(chaptersAt.left, greaterThan(play.right));
+      await tester.tap(chaptersButton);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Track 3'));
       await tester.pumpAndSettle();
