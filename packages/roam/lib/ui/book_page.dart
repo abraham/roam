@@ -277,56 +277,57 @@ class _BookPageState extends State<BookPage> {
     ].join(', ');
     final hasStarted = progress != null && !progress.isFinished;
     void startDownloading() => startDownload(context, widget.store, isbn);
-    final places = [
-      if (chapters.length > 1)
-        FilledButton.tonalIcon(
-          onPressed: () => _openChapters(context, book, chapters),
-          icon: const Icon(Icons.list_rounded),
-          label: Text('${chapters.length} chapters'),
+    final main = switch (download) {
+      NotDownloaded() => _MainButton(
+        Icons.download_rounded,
+        'Download',
+        startDownloading,
+      ),
+      DownloadFailed() => _MainButton(
+        Icons.refresh_rounded,
+        'Download again',
+        startDownloading,
+      ),
+      Downloaded() => StartBuilder(
+        widget.store.playback,
+        isbn,
+        builder: (context, isStarting) => _MainButton(
+          isStarting ? startingIcon : Icons.play_arrow_rounded,
+          isStarting
+              ? 'Starting…'
+              : hasStarted
+              ? 'Resume'
+              : 'Play',
+          () => widget.store.play(isbn),
         ),
-      if (bookmarks != null)
-        FilledButton.tonalIcon(
-          onPressed: () => openBookmarks(context, widget.store, isbn),
-          icon: const Icon(Icons.bookmarks_outlined),
-          label: Text(bookmarks),
-        ),
-    ];
+      ),
+      DownloadWaiting() || Downloading() => _MainButton(
+        Icons.close_rounded,
+        'Cancel download',
+        () => widget.store.removeDownload(isbn),
+        isTonal: true,
+      ),
+    };
     return [
-      switch (download) {
-        NotDownloaded() => _MainButton(
-          Icons.download_rounded,
-          'Download',
-          startDownloading,
-        ),
-        DownloadFailed() => _MainButton(
-          Icons.refresh_rounded,
-          'Download again',
-          startDownloading,
-        ),
-        Downloaded() => StartBuilder(
-          widget.store.playback,
-          isbn,
-          builder: (context, isStarting) => _MainButton(
-            isStarting ? startingIcon : Icons.play_arrow_rounded,
-            isStarting
-                ? 'Starting…'
-                : hasStarted
-                ? 'Resume'
-                : 'Play',
-            () => widget.store.play(isbn),
-          ),
-        ),
-        DownloadWaiting() || Downloading() => _MainButton(
-          Icons.close_rounded,
-          'Cancel download',
-          () => widget.store.removeDownload(isbn),
-          isTonal: true,
-        ),
-      },
+      if (chapters.length > 1)
+        Row(
+          spacing: 8,
+          children: [
+            Expanded(child: main),
+            IconButton.filledTonal(
+              style: const ButtonStyle(sizeVariant: ButtonSizeVariant.medium),
+              icon: const Icon(Icons.format_list_bulleted_rounded),
+              tooltip: '${chapters.length} chapters',
+              onPressed: () => _openChapters(context, book, chapters),
+            ),
+          ],
+        )
+      else
+        main,
       if (download case DownloadWaiting() || Downloading())
         ExcludeSemantics(
           child: Padding(
-            padding: const EdgeInsets.only(top: 16),
+            padding: const EdgeInsets.only(top: 24),
             child: LinearProgressIndicator(
               value: switch (download) {
                 Downloading(:final percent) => percent / 100,
@@ -337,7 +338,7 @@ class _BookPageState extends State<BookPage> {
         )
       else if (progress case BookProgress(:final percent?) when hasStarted)
         Padding(
-          padding: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.only(top: 18),
           child: ListeningProgress(percent),
         ),
       if (status.isNotEmpty)
@@ -345,21 +346,13 @@ class _BookPageState extends State<BookPage> {
           padding: const EdgeInsets.only(top: 8),
           child: Text(status, textAlign: TextAlign.center),
         ),
-      if (places.isNotEmpty)
+      if (bookmarks != null)
         Padding(
           padding: const EdgeInsets.only(top: 12),
-          child: LayoutBuilder(
-            builder: (context, constraints) => _isNarrow(context, constraints)
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: places,
-                  )
-                : Row(
-                    spacing: 8,
-                    children: [
-                      for (final place in places) Expanded(child: place),
-                    ],
-                  ),
+          child: FilledButton.tonalIcon(
+            onPressed: () => openBookmarks(context, widget.store, isbn),
+            icon: const Icon(Icons.bookmarks_outlined),
+            label: Text(bookmarks),
           ),
         ),
     ];
