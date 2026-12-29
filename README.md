@@ -44,6 +44,10 @@ To try the app without an account, run it with a made-up Libro.fm. It installs a
 (cd packages/roam && flutter run -t tool/fake_main.dart)
 ```
 
+In VS Code, `Roam fake (emulator)` under Run and Debug does the same, and starts the emulator
+first. If yours isn't named `Pixel_10_Pro`, change `emulatorId` in
+[launch.json](.vscode/launch.json) to one that `flutter emulators` lists.
+
 An account of Hardcover can only be connected in builds that have the ID of the app
 there. Releases do, and others need it as an option:
 
