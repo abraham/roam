@@ -13,6 +13,12 @@ shows the books of an author, narrator, series, genre, or publisher. With an acc
 have, with links to get them. Your progress is the same as in Libro.fm's own apps.
 [docs/architecture.md](docs/architecture.md) describes how the code is organized.
 
+| Library | Book | Player |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/library.webp" width="240" alt="The library, with books in progress above all books, and the player bar at the bottom"> | <img src="docs/screenshots/book.webp" width="240" alt="The page of a book, with buttons to resume it and to see its chapters"> | <img src="docs/screenshots/player.webp" width="240" alt="The player, with the cover, the chapter, the seek bar, and the controls"> |
+
+The covers and the progress in these are examples.
+
 ## Packages
 
 - [packages/librofm](packages/librofm): Dart client for Libro.fm, based on
