@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Roam fake (emulator)",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/packages/roam",
+      "program": "tool/fake_main.dart",
+      // Anything in `tool` would be run as a script otherwise.
+      "debuggerType": "flutter",
+      // Is started if it isn't running, and used even if a phone is connected.
+      // `flutter emulators` lists the others.
+      "emulatorId": "Pixel_10_Pro"
+    }
+  ]
+}
