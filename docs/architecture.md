@@ -547,6 +547,8 @@ time with up to 60 waiting.
   the library with only those books. It opens on top, so going back leads to the book, and
   has filters of its own. It shares the grid in
   [book_grid.dart](../packages/roam/lib/ui/book_grid.dart) with the library.
+- The page of a series can download all of its books that the listener has, in the order of
+  the series. It leaves out the archived ones, and those that Roam can't download.
 - Books that the listener doesn't have are darker, say so, and open a sheet that leads to
   Hardcover. Any filter hides them. All of their cover is visible, since many are higher
   than wide.

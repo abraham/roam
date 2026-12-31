@@ -12,8 +12,11 @@ import 'package:roam/ui/sign_in_form.dart';
 import 'package:roam/ui/start_builder.dart';
 import 'package:roam/ui/stores/app_store.dart';
 
-/// Downloads a book, or says that this needs a login.
-void startDownload(BuildContext context, AppStore store, String isbn) {
+void startDownload(BuildContext context, AppStore store, String isbn) =>
+    startDownloads(context, store, [isbn]);
+
+/// Downloads books in this order, or says that this needs a login.
+void startDownloads(BuildContext context, AppStore store, List<String> isbns) {
   if (store.account.account.value case HasAccount(isSignedIn: false)) {
     final navigator = Navigator.of(context);
     ScaffoldMessenger.of(context)
@@ -29,7 +32,7 @@ void startDownload(BuildContext context, AppStore store, String isbn) {
       );
     return;
   }
-  store.library.download(isbn);
+  isbns.forEach(store.library.download);
 }
 
 void openSignIn(NavigatorState navigator, AppStore store) {
