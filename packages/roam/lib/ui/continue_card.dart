@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/ui/book_route.dart';
@@ -8,60 +9,40 @@ import 'package:roam/ui/start_builder.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 
-/// The book to continue with, until something is played.
+/// The book to continue with.
 class ContinueCard extends StatelessWidget {
-  const ContinueCard(this.store, {super.key});
+  const ContinueCard(this.store, this.book, {super.key});
 
-  /// Of the card, without the space around it.
   static const shapeKey = ValueKey('continue');
   static const corners = BorderRadius.all(Radius.circular(28));
 
   final AppStore store;
+  final ValueListenable<BookView> book;
 
   static String coverTagOf(String isbn) => 'continue-$isbn';
 
-  /// The book that it shows, or null if there is none now.
-  static String? isbnOf(AppStore store) =>
-      store.playback.continuing.value ??
-      (store.playback.state.value == null
-          ? store.library.lastPlayed.value
-          : null);
-
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      store.library.lastPlayed,
-      store.playback.state,
-      store.playback.continuing,
-    ]),
-    builder: (context, _) {
-      final isbn = isbnOf(store);
-      final book = isbn == null ? null : store.library.find(isbn);
-      if (book == null) return const SizedBox.shrink();
-      final heroTag = coverTagOf(isbn!);
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 16),
-        child: ValueListenableBuilder(
-          valueListenable: book,
-          builder: (context, value, _) => Material(
-            key: shapeKey,
-            borderRadius: corners,
-            clipBehavior: Clip.antiAlias,
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
-            child: Ink(
-              decoration: _background(context, value.color),
-              child: InkWell(
-                onTap: () => openBook(context, store, book, heroTag: heroTag),
-                child: _Content(
-                  store,
-                  value,
-                  cover: Cover(
-                    store.covers,
-                    value,
-                    size: _coverSize,
-                    heroTag: heroTag,
-                  ),
-                ),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: book,
+    builder: (context, value, _) {
+      final heroTag = coverTagOf(value.isbn);
+      return Material(
+        key: shapeKey,
+        borderRadius: corners,
+        clipBehavior: Clip.antiAlias,
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        child: Ink(
+          decoration: _background(context, value.color),
+          child: InkWell(
+            onTap: () => openBook(context, store, book, heroTag: heroTag),
+            child: _Content(
+              store,
+              value,
+              cover: Cover(
+                store.covers,
+                value,
+                size: _coverSize,
+                heroTag: heroTag,
               ),
             ),
           ),
@@ -93,13 +74,14 @@ class ContinueCard extends StatelessWidget {
 
 /// The look of the card while it turns into the player. The cover moves on its own.
 class ContinueCardPicture extends StatelessWidget {
-  const ContinueCardPicture(this.store, {super.key});
+  const ContinueCardPicture(this.store, this.isbn, {super.key});
 
   final AppStore store;
+  final String isbn;
 
   @override
   Widget build(BuildContext context) {
-    final book = store.library.find(ContinueCard.isbnOf(store) ?? '')?.value;
+    final book = store.library.find(isbn)?.value;
     if (book == null) return const SizedBox.shrink();
     return Ink(
       decoration: ContinueCard._background(context, book.color),

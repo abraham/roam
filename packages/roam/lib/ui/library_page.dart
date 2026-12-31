@@ -7,8 +7,8 @@ import 'package:roam/model/remote_data.dart';
 import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/book_grid.dart';
 import 'package:roam/ui/book_tile.dart';
-import 'package:roam/ui/continue_card.dart';
 import 'package:roam/ui/message.dart';
+import 'package:roam/ui/next_action.dart';
 import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/search_page.dart';
@@ -144,7 +144,7 @@ class LibraryPage extends StatelessWidget {
         ),
       ),
       if (!isFiltered) ...[
-        SliverToBoxAdapter(child: ContinueCard(store)),
+        SliverToBoxAdapter(child: NextActionSection(store)),
         SliverToBoxAdapter(child: _InProgress(store)),
       ],
       if (isFiltered || isbns.isNotEmpty)
@@ -257,13 +257,14 @@ class _InProgress extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
       store.library.inProgress,
-      store.library.lastPlayed,
-      store.playback.state,
-      store.playback.continuing,
+      NextAction.changesOf(store),
     ]),
     builder: (context, _) {
       // That one is right above.
-      final shown = ContinueCard.isbnOf(store);
+      final shown = switch (NextAction.of(store)) {
+        ContinueBook(:final book) => book.value.isbn,
+        null => null,
+      };
       final isbns = [
         for (final isbn in store.library.inProgress.value)
           if (isbn != shown && store.library.find(isbn) != null) isbn,

@@ -526,6 +526,10 @@ time with up to 60 waiting.
 - The library is a grid of covers, with the state of each book drawn on it. Text is what
   matters in search, so that has rows. So does the library with large text, since there is
   no space for it below a cover.
+- Above the books in progress, the library suggests at most one thing to do, the most
+  important one. [NextAction](../packages/roam/lib/ui/next_action.dart) decides which.
+  For now, that is only to continue with the last book. Whatever is added, the card of a
+  book has to stay while it turns into the player.
 - The page of a book is in the order of what it is for: which book it is, listening to it,
   what it is about, and what it has in common with others. What is done once per book, such
   as archiving it, is in the menu at the top.
