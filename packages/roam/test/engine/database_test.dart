@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hardcover/hardcover.dart';
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/database/database.dart';
+import 'package:roam/model/download_state.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/settings.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -397,6 +398,25 @@ void main() {
       ..writeAuthor(author, null, time);
     expect(database.readAuthor(3)?.found, isNull);
     expect(database.readSeries(4)?.series?.books.single.book.title, 'Book 1');
+  });
+
+  test('downloads books in the order they were asked for', () {
+    final database = open()
+      ..writeLibrary([
+        for (final isbn in ['1', '2', '3']) Book(isbn: isbn, title: isbn),
+      ], time);
+    // At the same time, and with a clock that was changed.
+    database
+      ..queueDownload('3', time)
+      ..queueDownload('1', time)
+      ..queueDownload('2', time.subtract(const Duration(days: 1)));
+    final order = <String>[];
+    for (var i = 0; i < 3; i++) {
+      final isbn = database.nextDownload()!;
+      order.add(isbn);
+      database.failDownload(isbn, DownloadProblem.failed);
+    }
+    expect(order, ['3', '1', '2']);
   });
 
   test('leaves nothing of an account that is removed', () {

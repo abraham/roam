@@ -3973,6 +3973,72 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('downloads all of its books that are not there yet', (
+      tester,
+    ) async {
+      BookView one(
+        String isbn,
+        DownloadState download, {
+        bool isArchived = false,
+      }) => BookView(
+        isbn: isbn,
+        title: 'Title $isbn',
+        authors: 'An Author',
+        download: download,
+        isArchived: isArchived,
+      );
+      final books = [
+        one('1', const NotDownloaded()),
+        one('2', const Downloaded()),
+        one('3', const DownloadFailed(DownloadProblem.failed)),
+        one('4', const DownloadFailed(DownloadProblem.noM4b)),
+        one('5', const NotDownloaded(), isArchived: true),
+        one('6', const Downloading(42)),
+      ];
+      showBooks(books);
+      await pumpApp(tester);
+      Future<void> open(GroupId group) async {
+        openGroup(tester.element(find.byType(LibraryPage)), store, group);
+        await tester.pump();
+        store.handle(
+          GroupOpened(
+            group,
+            GroupView([
+              GroupSection([
+                for (final book in books.reversed) GroupEntry(book.isbn),
+              ]),
+            ]),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open(const GroupId.author('An Author'));
+      expect(find.text('Download all'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await open(tales);
+      store.handle(signedOut);
+      await tester.pump();
+      await tester.tap(find.text('Download all'));
+      await tester.pumpAndSettle();
+      expect(sent.whereType<DownloadBook>(), isEmpty);
+      expect(find.text('Sign in to Libro.fm to download books.'), findsOne);
+
+      store.handle(signedIn);
+      await tester.tap(find.text('Download all'));
+      expect(
+        [for (final command in sent.whereType<DownloadBook>()) command.isbn],
+        ['3', '1'],
+      );
+      for (final isbn in ['1', '3']) {
+        store.handle(BookChanged(one(isbn, const DownloadWaiting())));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Download all'), findsNothing);
+    });
+
     testWidgets('only has the books of the listener with a filter', (
       tester,
     ) async {
@@ -4689,6 +4755,20 @@ void main() {
       'a whole series': (tester) => openTales(tester, wholeSeries),
       'the end of a whole series': (tester) async {
         await openTales(tester, wholeSeries);
+        // Without the button for that, which would be cut off by the bar here.
+        for (final isbn in ['1', '4']) {
+          store.handle(
+            BookChanged(
+              BookView(
+                isbn: isbn,
+                title: 'Title $isbn',
+                authors: 'An Author',
+                download: const DownloadWaiting(),
+              ),
+            ),
+          );
+        }
+        await tester.pump();
         await scrollTo(tester, find.text('From Hardcover'));
       },
       'all books of an author': openAuthor,

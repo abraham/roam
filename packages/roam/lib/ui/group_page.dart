@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/book_view.dart';
+import 'package:roam/model/download_state.dart';
 import 'package:roam/model/group_view.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/remote_data.dart';
+import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/book_grid.dart';
 import 'package:roam/ui/loading.dart';
 import 'package:roam/ui/match_page.dart';
@@ -141,6 +143,10 @@ class _GroupPageState extends State<GroupPage> {
         view.sections.every((section) => section.series == null);
     return [
       SliverToBoxAdapter(child: _Summary(widget.group.kind, view, all)),
+      if (widget.group.kind == GroupKind.series)
+        if (all.where(_canDownload).toList() case final missing
+            when missing.isNotEmpty)
+          SliverToBoxAdapter(child: _downloadAll(context, missing)),
       // A series on the page of an author can be one without any of their books.
       if (all.isNotEmpty)
         SliverToBoxAdapter(
@@ -175,6 +181,31 @@ class _GroupPageState extends State<GroupPage> {
         SliverToBoxAdapter(child: _source(context, source)),
     ];
   }
+
+  /// Not what is archived, since the listener is done with that, and not what would only
+  /// fail again.
+  static bool _canDownload(BookView book) =>
+      !book.isArchived &&
+      switch (book.download) {
+        NotDownloaded() => true,
+        DownloadFailed(:final problem) => problem != DownloadProblem.noM4b,
+        DownloadWaiting() || Downloading() || Downloaded() => false,
+      };
+
+  /// Of the whole series, whatever the filter is.
+  Widget _downloadAll(BuildContext context, List<BookView> books) => Padding(
+    padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 12),
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FilledButton.tonalIcon(
+        onPressed: () => startDownloads(context, widget.store, [
+          for (final book in books) book.isbn,
+        ]),
+        icon: const Icon(Icons.download_rounded),
+        label: const Text('Download all'),
+      ),
+    ),
+  );
 
   /// How it is going with the books that the listener doesn't have.
   Widget _others(WholeGroup whole) => Padding(

@@ -2,11 +2,14 @@ part of 'database.dart';
 
 /// The queue of downloads, and what is known about the finished ones.
 extension DownloadTables on AppDatabase {
-  /// Does nothing for a book that is downloaded.
+  /// Does nothing for a book that is downloaded. It comes after all others, also if they
+  /// were queued in the same millisecond.
   void queueDownload(String isbn, DateTime time) => _db.execute(
     '''
-    INSERT INTO downloads (isbn, status, queued_at) VALUES (?1, 'queued', ?2)
-    ON CONFLICT DO UPDATE SET status = 'queued', queued_at = ?2, problem = NULL
+    INSERT INTO downloads (isbn, status, queued_at) VALUES (?1, 'queued', MAX(?2,
+      (SELECT COALESCE(MAX(queued_at) + 1, 0) FROM downloads WHERE status = 'queued')))
+    ON CONFLICT DO UPDATE
+      SET status = 'queued', queued_at = excluded.queued_at, problem = NULL
       WHERE status = 'failed'
     ''',
     [isbn, time.millisecondsSinceEpoch],
