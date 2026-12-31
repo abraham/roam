@@ -30,7 +30,7 @@ around.
 
 `librofm` gets its `Dio` from the engine, and waits at most 30 seconds at a time where
 that sets no timeouts. Its exceptions separate a rejected login from every other
-failure, for the signed-out banner. Its models compare by value, so the engine can tell
+failure, to ask for signing back in. Its models compare by value, so the engine can tell
 which books changed. See [libro-fm-api.md](libro-fm-api.md) for what it relies on.
 
 `hardcover` relies on the [documentation of its API](https://docs.hardcover.app/api/getting-started/),
@@ -528,8 +528,9 @@ time with up to 60 waiting.
   no space for it below a cover.
 - Above the books in progress, the library suggests at most one thing to do, the most
   important one. [NextAction](../packages/roam/lib/ui/next_action.dart) decides which.
-  For now, that is only to continue with the last book. Whatever is added, the card of a
-  book has to stay while it turns into the player.
+  Signing back in comes first, also while there is a filter. Then comes continuing with
+  the last book. Only a card that is turning into the player goes before everything, since
+  the player can close into it again.
 - The page of a book is in the order of what it is for: which book it is, listening to it,
   what it is about, and what it has in common with others. What is done once per book, such
   as archiving it, is in the menu at the top.

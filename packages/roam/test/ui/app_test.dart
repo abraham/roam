@@ -874,6 +874,33 @@ void main() {
       expect(find.text('Sign back in'), findsNothing);
     });
 
+    testWidgets('asks for that before continuing with a book', (tester) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      expect(find.text('Continue'), findsOne);
+
+      store.handle(signedOut);
+      await tester.pump();
+      expect(find.text('Sign back in'), findsOne);
+      expect(find.text('Continue'), findsNothing);
+      // Unlike continuing, it doesn't depend on what the library shows.
+      store.library.setFilter((
+        isDownloaded: true,
+        reading: null,
+        isArchived: false,
+      ));
+      await tester.pump();
+      expect(find.text('Sign back in'), findsOne);
+
+      store.handle(signedIn);
+      await tester.pump();
+      expect(find.text('Sign back in'), findsNothing);
+      expect(find.text('Continue'), findsNothing);
+      store.library.setFilter(LibraryStore.everything);
+      await tester.pump();
+      expect(find.text('Continue'), findsOne);
+    });
+
     testWidgets('forgets what was wrong with the account that is removed', (
       tester,
     ) async {
@@ -2240,6 +2267,22 @@ void main() {
       await tester.pageBack();
       await checkClosing(tester, Rect.fromLTWH(16, bar, 380, 96));
       expect(card, findsNothing);
+    });
+
+    testWidgets('stays when the login expires while the book starts', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      final before = tester.getRect(card);
+      await tapContinue(tester);
+      store.handle(signedOut);
+      await tester.pumpAndSettle();
+      store.handle(const AudioMissing('1'));
+      await tester.pump();
+      await checkClosing(tester, before);
+      expect(card, findsNothing);
+      expect(find.text('Sign back in'), findsOne);
     });
 
     testWidgets('is back if the book cannot be started', (tester) async {
