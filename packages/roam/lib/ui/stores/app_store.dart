@@ -309,6 +309,13 @@ final class AppStore {
     return (index: chapterAt(playback.chapters, position), position: position);
   }
 
+  /// The archived books whose downloads aren't needed. Not the one in the player, which
+  /// would stop.
+  List<String> get archivedDownloads => [
+    for (final isbn in library.archivedDownloads.value)
+      if (isbn != playback.state.value?.isbn) isbn,
+  ];
+
   void removeDownload(String isbn) {
     if (playback.state.value?.isbn == isbn) player.stop();
     _send(RemoveDownload(isbn));

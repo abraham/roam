@@ -54,6 +54,26 @@ Future<void> confirmRemoveDownload(
   if (isSure) store.removeDownload(isbn);
 }
 
+/// Removes the downloads of archived books.
+Future<void> confirmRemoveArchived(
+  BuildContext context,
+  AppStore store,
+  List<String> isbns,
+) async {
+  final isSure = await confirm(
+    context,
+    title: 'Remove downloads of archived books?',
+    text:
+        'The books and your place in them stay. To listen again, you have to '
+        'download them again.',
+    action: 'Remove',
+  );
+  if (!isSure) return;
+  // They can have changed while this was open, such as by playing one of them.
+  final left = store.archivedDownloads.toSet();
+  isbns.where(left.contains).forEach(store.removeDownload);
+}
+
 /// Archives a book and removes its download, or brings it back. It can be gone from the
 /// page then, so this can be undone, which downloads it again.
 void setArchived(

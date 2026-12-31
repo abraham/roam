@@ -30,7 +30,7 @@ around.
 
 `librofm` gets its `Dio` from the engine, and waits at most 30 seconds at a time where
 that sets no timeouts. Its exceptions separate a rejected login from every other
-failure, for the signed-out banner. Its models compare by value, so the engine can tell
+failure, to ask for signing back in. Its models compare by value, so the engine can tell
 which books changed. See [libro-fm-api.md](libro-fm-api.md) for what it relies on.
 
 `hardcover` relies on the [documentation of its API](https://docs.hardcover.app/api/getting-started/),
@@ -422,7 +422,8 @@ them when it starts, before anything can play.
   such as authors, have them too, since a series would look incomplete otherwise. Both
   show that they are archived.
 - Archiving a book here removes its download, or stops it. Undoing that right away
-  downloads it again. Archiving it on another device leaves the download here.
+  downloads it again. Archiving it on another device leaves the download here, until the
+  listener removes it. The library suggests that.
 - The engine sorts the library, by what the listener chose in
   [order.dart](../packages/roam/lib/engine/library/order.dart). Authors are sorted by
   the last word of their name, which is a guess. The books in progress come from the
@@ -526,6 +527,12 @@ time with up to 60 waiting.
 - The library is a grid of covers, with the state of each book drawn on it. Text is what
   matters in search, so that has rows. So does the library with large text, since there is
   no space for it below a cover.
+- Above the books in progress, the library suggests at most one thing to do, the most
+  important one. [NextAction](../packages/roam/lib/ui/next_action.dart) decides which.
+  Signing back in comes first, also while there is a filter. Then comes removing the
+  downloads of archived books, except for the one in the player, and then continuing with
+  the last book. Only a card that is turning into the player goes before everything, since
+  the player can close into it again.
 - The page of a book is in the order of what it is for: which book it is, listening to it,
   what it is about, and what it has in common with others. What is done once per book, such
   as archiving it, is in the menu at the top.

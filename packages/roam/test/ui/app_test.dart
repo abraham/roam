@@ -874,6 +874,33 @@ void main() {
       expect(find.text('Sign back in'), findsNothing);
     });
 
+    testWidgets('asks for that before continuing with a book', (tester) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      expect(find.text('Continue'), findsOne);
+
+      store.handle(signedOut);
+      await tester.pump();
+      expect(find.text('Sign back in'), findsOne);
+      expect(find.text('Continue'), findsNothing);
+      // Unlike continuing, it doesn't depend on what the library shows.
+      store.library.setFilter((
+        isDownloaded: true,
+        reading: null,
+        isArchived: false,
+      ));
+      await tester.pump();
+      expect(find.text('Sign back in'), findsOne);
+
+      store.handle(signedIn);
+      await tester.pump();
+      expect(find.text('Sign back in'), findsNothing);
+      expect(find.text('Continue'), findsNothing);
+      store.library.setFilter(LibraryStore.everything);
+      await tester.pump();
+      expect(find.text('Continue'), findsOne);
+    });
+
     testWidgets('forgets what was wrong with the account that is removed', (
       tester,
     ) async {
@@ -1142,6 +1169,75 @@ void main() {
       expect(shown(tester), {'1', '2', '3', '4'});
       expect(find.widgetWithText(FilterChip, 'Archived'), findsNothing);
     });
+
+    testWidgets('suggests removing the downloads of archived books before '
+        'continuing with one', (tester) async {
+      BookView archived(String isbn, DownloadState download) =>
+          one(isbn, isArchived: true, download: download);
+      showBooks([
+        one('1', progress: started, download: const Downloaded()),
+        archived('2', const Downloaded()),
+        archived('3', const Downloading(42)),
+        archived('4', const NotDownloaded()),
+      ], '1');
+      await pumpApp(tester);
+      expect(find.text('1 archived book is still downloaded.'), findsOne);
+      expect(find.text('Continue'), findsNothing);
+      store.handle(BookChanged(archived('3', const Downloaded())));
+      await tester.pump();
+      expect(find.text('2 archived books are still downloaded.'), findsOne);
+
+      store.handle(signedOut);
+      await tester.pump();
+      expect(find.text('Sign back in'), findsOne);
+      expect(find.text('Remove downloads'), findsNothing);
+      store.handle(signedIn);
+      await tester.pump();
+
+      await tester.tap(find.text('Remove downloads'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(sent.whereType<RemoveDownload>(), isEmpty);
+      await tester.tap(find.text('Remove downloads'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(
+        [for (final command in sent.whereType<RemoveDownload>()) command.isbn],
+        ['2', '3'],
+      );
+
+      for (final isbn in ['2', '3']) {
+        store.handle(BookChanged(archived(isbn, const NotDownloaded())));
+      }
+      await tester.pump();
+      expect(find.text('Continue'), findsOne);
+    });
+
+    testWidgets(
+      'never removes the download of an archived book in the player',
+      (tester) async {
+        showBooks([
+          for (final isbn in ['1', '2'])
+            one(isbn, isArchived: true, download: const Downloaded()),
+          one('3'),
+        ]);
+        await pumpApp(tester);
+        await tester.tap(find.text('Remove downloads'));
+        await tester.pumpAndSettle();
+        // Such as from a headset, while the question is open.
+        player.tell(playback(isPlaying: false));
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+        expect(sent.whereType<RemoveDownload>().single.isbn, '2');
+        expect(player.calls, isEmpty);
+        expect(find.text('1 archived book is still downloaded.'), findsOne);
+        store.handle(BookChanged(one('2', isArchived: true)));
+        await tester.pump();
+        expect(find.textContaining('still downloaded'), findsNothing);
+      },
+    );
 
     testWidgets('finds archived books after the others, and says so', (
       tester,
@@ -2240,6 +2336,22 @@ void main() {
       await tester.pageBack();
       await checkClosing(tester, Rect.fromLTWH(16, bar, 380, 96));
       expect(card, findsNothing);
+    });
+
+    testWidgets('stays when the login expires while the book starts', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded(), progress: started)], '1');
+      await pumpApp(tester);
+      final before = tester.getRect(card);
+      await tapContinue(tester);
+      store.handle(signedOut);
+      await tester.pumpAndSettle();
+      store.handle(const AudioMissing('1'));
+      await tester.pump();
+      await checkClosing(tester, before);
+      expect(card, findsNothing);
+      expect(find.text('Sign back in'), findsOne);
     });
 
     testWidgets('is back if the book cannot be started', (tester) async {
@@ -4321,6 +4433,15 @@ void main() {
           find.byWidgetPredicate((w) => w is BookTile || w is BookRow),
         );
       },
+      'downloads of archived books': (tester) async => showBooks([
+        const BookView(
+          isbn: '1',
+          title: 'A Book',
+          authors: 'An Author',
+          download: Downloaded(),
+          isArchived: true,
+        ),
+      ]),
       'a book to continue': (tester) async =>
           showBooks([book(const Downloaded(), progress: started)], '1'),
       'the page of a book': (tester) async {

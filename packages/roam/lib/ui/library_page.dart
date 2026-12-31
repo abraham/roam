@@ -1,14 +1,13 @@
-import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/group_view.dart';
 import 'package:roam/model/remote_data.dart';
-import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/book_grid.dart';
 import 'package:roam/ui/book_tile.dart';
-import 'package:roam/ui/continue_card.dart';
+import 'package:roam/ui/load_problem_card.dart';
 import 'package:roam/ui/message.dart';
+import 'package:roam/ui/next_action.dart';
 import 'package:roam/ui/page_bar.dart';
 import 'package:roam/ui/player_bar.dart';
 import 'package:roam/ui/search_page.dart';
@@ -17,7 +16,6 @@ import 'package:roam/ui/sign_in_form.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/stores/library_store.dart';
 import 'package:roam/ui/theme.dart';
-import 'package:roam/ui/time.dart';
 
 /// The home page.
 class LibraryPage extends StatelessWidget {
@@ -123,8 +121,8 @@ class LibraryPage extends StatelessWidget {
     Failure(:final error) => Message(
       Icons.cloud_off_outlined,
       'No books yet',
-      _describe(error),
-      action: _action(context, error),
+      describeLoadProblem(store, error),
+      action: loadProblemAction(context, store, error),
     ),
   };
 
@@ -132,9 +130,14 @@ class LibraryPage extends StatelessWidget {
     final isbns = store.library.shown.value;
     final isFiltered = store.library.filter.value != LibraryStore.everything;
     return [
-      if (_refreshState case Failure(:final error))
+      // Signing back in is a NextAction.
+      if (_refreshState case Failure(:final error)
+          when error != LoadProblem.signedOut)
         SliverToBoxAdapter(
-          child: _Banner(_describe(error), action: _action(context, error)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(pageMargin, 4, pageMargin, 12),
+            child: LoadProblemCard(store, error),
+          ),
         ),
       SliverToBoxAdapter(
         child: BookFilters(
@@ -143,10 +146,8 @@ class LibraryPage extends StatelessWidget {
           onChanged: store.library.setFilter,
         ),
       ),
-      if (!isFiltered) ...[
-        SliverToBoxAdapter(child: ContinueCard(store)),
-        SliverToBoxAdapter(child: _InProgress(store)),
-      ],
+      SliverToBoxAdapter(child: NextActionSection(store)),
+      if (!isFiltered) SliverToBoxAdapter(child: _InProgress(store)),
       if (isFiltered || isbns.isNotEmpty)
         SliverToBoxAdapter(
           child: BookGridHeader(
@@ -185,36 +186,6 @@ class LibraryPage extends StatelessWidget {
         ),
     ];
   }
-
-  String _describe(LoadProblem problem) {
-    final updatedAt = store.library.updatedAt.value;
-    return [
-      switch (problem) {
-        LoadProblem.unreachable => "Libro.fm can't be reached.",
-        LoadProblem.signedOut =>
-          'You are signed out of Libro.fm. Your library and progress '
-              'are not updated.',
-        LoadProblem.refused =>
-          "Libro.fm doesn't accept this version of Roam. Look for an "
-              'update.',
-        LoadProblem.failed => "The library couldn't be updated.",
-      },
-      if (updatedAt != null)
-        'Last updated ${formatAgo(clock.now().difference(updatedAt))}.',
-    ].join(' ');
-  }
-
-  Widget _action(BuildContext context, LoadProblem problem) =>
-      switch (problem) {
-        LoadProblem.signedOut => TextButton(
-          onPressed: () => openSignIn(Navigator.of(context), store),
-          child: const Text('Sign back in'),
-        ),
-        _ => TextButton(
-          onPressed: store.library.refresh,
-          child: const Text('Try again'),
-        ),
-      };
 }
 
 class _Loading extends StatelessWidget {
@@ -223,28 +194,6 @@ class _Loading extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       const Center(child: LoadingIndicator(semanticsLabel: 'Loading library'));
-}
-
-class _Banner extends StatelessWidget {
-  const _Banner(this.text, {required this.action});
-
-  final String text;
-  final Widget action;
-
-  @override
-  Widget build(BuildContext context) => _Card(
-    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(liveRegion: true, child: Text(text)),
-          Align(alignment: AlignmentDirectional.centerEnd, child: action),
-        ],
-      ),
-    ),
-  );
 }
 
 /// The books that the listener is likely to want, next to each other.
@@ -257,13 +206,14 @@ class _InProgress extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
       store.library.inProgress,
-      store.library.lastPlayed,
-      store.playback.state,
-      store.playback.continuing,
+      NextAction.changesOf(store),
     ]),
     builder: (context, _) {
       // That one is right above.
-      final shown = ContinueCard.isbnOf(store);
+      final shown = switch (NextAction.of(store)) {
+        ContinueBook(:final book) => book.value.isbn,
+        SignBackIn() || RemoveArchivedDownloads() || null => null,
+      };
       final isbns = [
         for (final isbn in store.library.inProgress.value)
           if (isbn != shown && store.library.find(isbn) != null) isbn,
@@ -302,23 +252,5 @@ class _InProgress extends StatelessWidget {
         ),
       );
     },
-  );
-}
-
-class _Card extends StatelessWidget {
-  const _Card({required this.color, required this.child});
-
-  final Color color;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(pageMargin, 4, pageMargin, 12),
-    child: Material(
-      color: color,
-      borderRadius: BorderRadius.circular(28),
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    ),
   );
 }

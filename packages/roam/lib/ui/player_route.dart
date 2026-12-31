@@ -102,5 +102,8 @@ class PlayerRoute extends GrowingRoute {
 
   @override
   Widget pictureOf(BuildContext context) =>
-      _isCard ? ContinueCardPicture(store) : PlayerBarControls(store);
+      switch (_playback.continuing.value) {
+        final isbn? => ContinueCardPicture(store, isbn),
+        null => PlayerBarControls(store),
+      };
 }
