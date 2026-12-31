@@ -2689,6 +2689,42 @@ void main() {
       expect(sent.last, isA<RemoveDownload>());
       expect(player.calls, ['stop']);
     });
+
+    testWidgets('removes the download when archiving, until that is undone', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded(), progress: started)]);
+      await pumpApp(tester);
+      await openPage(tester);
+      player.tell(playback(isPlaying: false));
+
+      await chooseOnPage(tester, 'Archive');
+      await tester.pumpAndSettle();
+      expect(sent.whereType<RemoveDownload>().single.isbn, '1');
+      expect((sent.last as SetArchived).isArchived, isTrue);
+      expect(player.calls, ['stop']);
+
+      await tester.tap(find.text('Undo'));
+      expect(sent.whereType<DownloadBook>().single.isbn, '1');
+      expect((sent.last as SetArchived).isArchived, isFalse);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+      'downloads nothing when a book without a download is archived',
+      (tester) async {
+        showBooks([book(const NotDownloaded())]);
+        await pumpApp(tester);
+        await openPage(tester);
+        await chooseOnPage(tester, 'Archive');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Undo'));
+        expect((sent.last as SetArchived).isArchived, isFalse);
+        expect(sent.whereType<RemoveDownload>(), isEmpty);
+        expect(sent.whereType<DownloadBook>(), isEmpty);
+        await tester.pumpAndSettle();
+      },
+    );
   });
 
   group('player:', () {

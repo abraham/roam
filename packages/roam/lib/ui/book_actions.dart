@@ -54,14 +54,17 @@ Future<void> confirmRemoveDownload(
   if (isSure) store.removeDownload(isbn);
 }
 
-/// Archives a book, or brings it back. It can be gone from the page then, so this can be
-/// undone.
+/// Archives a book and removes its download, or brings it back. It can be gone from the
+/// page then, so this can be undone, which downloads it again.
 void setArchived(
   BuildContext context,
   AppStore store,
-  String isbn, {
+  BookView book, {
   required bool isArchived,
 }) {
+  final isbn = book.isbn;
+  final removesDownload = isArchived && book.download is! NotDownloaded;
+  if (removesDownload) store.removeDownload(isbn);
   store.library.setArchived(isbn, isArchived: isArchived);
   ScaffoldMessenger.of(context)
     ..clearSnackBars()
@@ -71,8 +74,10 @@ void setArchived(
         content: Text(isArchived ? 'Book archived' : 'Back in your library'),
         action: SnackBarAction(
           label: 'Undo',
-          onPressed: () =>
-              store.library.setArchived(isbn, isArchived: !isArchived),
+          onPressed: () {
+            if (removesDownload) store.library.download(isbn);
+            store.library.setArchived(isbn, isArchived: !isArchived);
+          },
         ),
       ),
     );
@@ -150,12 +155,8 @@ void openActions(
                   ? Icons.unarchive_outlined
                   : Icons.archive_outlined,
               book.isArchived ? 'Unarchive' : 'Archive',
-              () => setArchived(
-                page,
-                store,
-                book.isbn,
-                isArchived: !book.isArchived,
-              ),
+              () =>
+                  setArchived(page, store, book, isArchived: !book.isArchived),
             ),
             if (store.catalog.state.value == CatalogState.connected)
               action(
