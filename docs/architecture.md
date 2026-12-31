@@ -420,7 +420,9 @@ them when it starts, before anything can play.
 - Archived books are only in the library with the filter for them. They are never offered
   to continue with, also not to a headset. Search has them last, and the pages of groups,
   such as authors, have them too, since a series would look incomplete otherwise. Both
-  show that they are archived. Their downloads stay.
+  show that they are archived.
+- Archiving a book here removes its download, or stops it. Undoing that right away
+  downloads it again. Archiving it on another device leaves the download here.
 - The engine sorts the library, by what the listener chose in
   [order.dart](../packages/roam/lib/engine/library/order.dart). Authors are sorted by
   the last word of their name, which is a guess. The books in progress come from the
