@@ -1,10 +1,12 @@
 name: librofm
-description: An independent Dart client for Libro.fm.
-publish_to: none
+description: >-
+  An unofficial Dart client for Libro.fm. Reads a listener's audiobook library, syncs
+  listening positions, and gets download links.
 version: 0.1.0
+repository: https://github.com/abraham/roam/tree/main/packages/librofm
 
 environment:
-  sdk: ^3.14.3
+  sdk: ^3.12.0
 
 resolution: workspace
 

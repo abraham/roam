@@ -1,0 +1,65 @@
+name: Publish
+
+on:
+  push:
+    # Has to match the tag pattern on pub.dev: librofm-v{{version}}
+    tags: ['librofm-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  librofm:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Proves to pub.dev which repository, tag, and environment this is.
+      id-token: write
+    environment:
+      name: pub.dev
+      url: https://pub.dev/packages/librofm/versions/${{ steps.version.outputs.version }}
+    concurrency:
+      group: deploy-pub.dev
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Also gets main, to compare with it.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag
+        id: version
+        working-directory: packages/librofm
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          if [ "$GITHUB_REF_NAME" != "librofm-v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the version in pubspec.yaml is $version."
+            exit 1
+          fi
+          if ! grep -qxF "## $version" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md doesn't say what is new in $version."
+            exit 1
+          fi
+          # Only what is there has passed CI.
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME isn't on main."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Not only Dart, since the workspace also has the app.
+      - id: flutter-version
+        uses: flutter-actions/setup-flutter/version-file@v5.0
+        with:
+          path: packages/roam/pubspec.yaml
+      # Without a cache, since other workflows can write to that.
+      - uses: flutter-actions/setup-flutter@v5.0
+        with:
+          version: ${{ steps.flutter-version.outputs.version }}
+          cache: false
+      - run: flutter pub get --enforce-lockfile
+      - run: dart test
+        working-directory: packages/librofm
+      # Every step after this one can publish.
+      - uses: flutter-actions/setup-pubdev-credentials@v1.1
+      - run: dart pub publish --force
+        working-directory: packages/librofm

@@ -10,7 +10,7 @@ void main() {
 
   setUp(() {
     libroFm = FakeLibroFm();
-    auth = LibroFmAuth(libroFm.dio);
+    auth = LibroFmAuth(libroFm.dio, config: config);
   });
 
   Future<String> signIn() => auth.signIn(email: 'a@b.test', password: 'secret');
@@ -28,7 +28,7 @@ void main() {
       'username': 'a@b.test',
       'password': 'secret',
     });
-    expect(request.headers['User-Agent'], startsWith('librofm '));
+    expect(request.headers['User-Agent'], 'test');
     expect(request.headers['X-LibroFm-AppVer'], isNotEmpty);
     expect(request.headers, isNot(contains('Authorization')));
   });

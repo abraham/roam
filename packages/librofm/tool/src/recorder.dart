@@ -46,8 +46,9 @@ class Recorder extends Interceptor {
       }
       _save('$name-${response.statusCode}.json', json);
     } on FormatException {
-      File.fromUri(directory.uri.resolve('$name-${response.statusCode}.txt'))
-          .writeAsStringSync(text);
+      File.fromUri(
+        directory.uri.resolve('$name-${response.statusCode}.txt'),
+      ).writeAsStringSync(text);
     }
     handler.next(response);
   }

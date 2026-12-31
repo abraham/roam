@@ -10,7 +10,7 @@ void main() {
 
   setUp(() {
     libroFm = FakeLibroFm();
-    store = LibroFmStore(libroFm.dio);
+    store = LibroFmStore(libroFm.dio, config: config);
   });
 
   test('says what is for sale, without an account', () async {
@@ -38,6 +38,18 @@ void main() {
     expect(request.headers, isNot(contains('Authorization')));
     // Every book is a 404 without this.
     expect(request.headers, contains('X-LibroFm-AppVer'));
+  });
+
+  test('is the same book until something about it changes', () {
+    StoreBook found({String title = 'A Book', bool canBuy = true}) => StoreBook(
+      Book(isbn: '1', title: title, authors: ['An Author']),
+      page: Uri.parse('https://libro.fm/audiobooks/1'),
+      canBuy: canBuy,
+    );
+    expect(found(), found());
+    expect(found().hashCode, found().hashCode);
+    expect(found(title: 'Another'), isNot(found()));
+    expect(found(canBuy: false), isNot(found()));
   });
 
   test('has no book for an ISBN that Libro.fm does not know', () async {

@@ -165,10 +165,8 @@ Marking a book as finished in Libro.fm's app sets `finished`, `last_touched_at`,
 
 Libro.fm's apps can archive a book.
 [Its help](https://support.libro.fm/support/solutions/articles/48001183071-how-do-i-delete-an-audiobook-)
-says that this hides it from the library, except for a page of its own. `hidden` and
-`hide` are taken for that because of their names. **Nobody has compared them with
-Libro.fm's app yet.** `check_account.dart` prints how many books are hidden, which should
-be as many as the app has archived.
+says that this hides it from the library, except for a page of its own. That is `hidden`:
+the books that have it are the ones that Libro.fm's app shows as archived.
 
 ### Bookmarks
 

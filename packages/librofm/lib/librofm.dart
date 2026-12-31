@@ -1,7 +1,8 @@
 /// An unofficial Dart client for Libro.fm.
 ///
 /// Sign in with [LibroFmAuth], then use [LibroFmClient] with the access token.
-/// [LibroFmStore] needs neither.
+/// [LibroFmStore] needs neither. All of them need a [LibroFmConfig], which says
+/// which app is asking.
 /// Everything that fails throws a [LibroFmException].
 library;
 

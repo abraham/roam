@@ -18,7 +18,7 @@ class LibroFmClient {
   LibroFmClient(
     Dio dio, {
     required this._accessToken,
-    LibroFmConfig config = const LibroFmConfig(),
+    required LibroFmConfig config,
   }) : _api = Api(dio, config);
 
   final Api _api;
@@ -147,8 +147,7 @@ class LibroFmClient {
         'audiobooks': [
           for (final update in updates)
             {
-              // A number, as in the library, unless it has other characters.
-              'isbn': int.tryParse(update.isbn) ?? update.isbn,
+              'isbn': _isbn(update.isbn),
               'hide': update.isHidden,
               // Has to be a string: Libro.fm takes the boolean true for false.
               'finished': update.isFinished?.toString(),
@@ -164,6 +163,13 @@ class LibroFmClient {
       return {for (final isbn in isbns) '$isbn'};
     }
     throw const LibroFmFormatException('"updated_isbns" is invalid');
+  }
+
+  /// A number, as in the library, unless that would be another ISBN, such as without
+  /// a zero at the start.
+  static Object _isbn(String isbn) {
+    final number = int.tryParse(isbn);
+    return number != null && '$number' == isbn ? number : isbn;
   }
 
   /// Libro.fm's format has exactly three decimals, and Dart's may have six.

@@ -29,6 +29,11 @@ final class DownloadManifest {
 
   @override
   int get hashCode => Object.hash(expiresAt, parts.length, tracks.length);
+
+  @override
+  String toString() =>
+      'DownloadManifest(${parts.length} parts, ${tracks.length} tracks, '
+      'expiresAt: $expiresAt)';
 }
 
 final class DownloadPart {
@@ -47,6 +52,10 @@ final class DownloadPart {
 
   @override
   int get hashCode => _values.hashCode;
+
+  /// Without [url], since this can end up in a log.
+  @override
+  String toString() => 'DownloadPart(sizeInBytes: $sizeInBytes)';
 }
 
 final class Track {
@@ -64,6 +73,9 @@ final class Track {
 
   @override
   int get hashCode => _values.hashCode;
+
+  @override
+  String toString() => 'Track($number, $chapterTitle, $duration)';
 }
 
 DownloadManifest parseDownloadManifest(Json json) => DownloadManifest(

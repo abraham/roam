@@ -10,7 +10,7 @@ import 'json.dart';
 /// [Dio] is the transport. Add no interceptor that logs requests: they contain
 /// the password and the token.
 class LibroFmAuth {
-  LibroFmAuth(Dio dio, {LibroFmConfig config = const LibroFmConfig()})
+  LibroFmAuth(Dio dio, {required LibroFmConfig config})
     : _api = Api(dio, config);
 
   final Api _api;
