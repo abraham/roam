@@ -38,7 +38,9 @@ class Account {
 /// Saves the answers in the `tmp` folder of the repository, which git ignores.
 Future<void> withAccount(
   Future<void> Function(Account account) body, {
-  LibroFmConfig config = const LibroFmConfig(),
+  LibroFmConfig config = const LibroFmConfig(
+    userAgent: 'librofm-check (+https://github.com/abraham/roam)',
+  ),
 }) async {
   if (!stdin.hasTerminal) {
     stderr.writeln('Run this in a terminal, to type the password unseen.');

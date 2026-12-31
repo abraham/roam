@@ -10,7 +10,7 @@ void main() {
 
   setUp(() {
     libroFm = FakeLibroFm();
-    client = LibroFmClient(libroFm.dio, accessToken: 'token');
+    client = LibroFmClient(libroFm.dio, accessToken: 'token', config: config);
   });
 
   Map<String, Object?> page(int total, List<Map<String, Object?>> books) => {
@@ -331,6 +331,10 @@ void main() {
       expect(Book.fromJson(json()).hashCode, Book.fromJson(json()).hashCode);
     });
 
+    test('says which book it is when it is printed', () {
+      expect('${Book.fromJson(json())}', 'Book(1, One)');
+    });
+
     for (final change in <Map<String, Object?>>[
       {'isbn': 2},
       {'title': 'Two'},
@@ -406,6 +410,8 @@ void main() {
         'https://libro.fm/api/v10/download-manifest?isbn=978',
       );
       expect('${manifest.parts.single.url}', contains('signature=x'));
+      // Anyone could download the book with a link from a log.
+      expect('$manifest ${manifest.parts}', isNot(contains('cdn.test')));
       expect(manifest.tracks.map((t) => t.chapterTitle), [null, 'Two']);
       expect(manifest.tracks.map((t) => t.duration), const [
         Duration(seconds: 30),
@@ -599,14 +605,16 @@ void main() {
       });
     }
 
-    test('sends an ISBN that is not a number as it is', () async {
-      libroFm.answer({'updated_isbns': <Object?>[]});
-      await client.syncPositions([update('B00X')]);
-      expect(
-        libroFm.requests.single.data,
-        containsPair('audiobooks', [containsPair('isbn', 'B00X')]),
-      );
-    });
+    for (final isbn in ['B00X', '0593825969', '0x1F']) {
+      test('sends the ISBN $isbn as it is', () async {
+        libroFm.answer({'updated_isbns': <Object?>[]});
+        await client.syncPositions([update(isbn)]);
+        expect(
+          libroFm.requests.single.data,
+          containsPair('audiobooks', [containsPair('isbn', isbn)]),
+        );
+      });
+    }
 
     test('throws when the answer does not say what was updated', () {
       libroFm.answer(<String, Object?>{});
@@ -649,7 +657,11 @@ void main() {
         ..options.connectTimeout = timeout
         ..options.receiveTimeout = timeout;
       libroFm.answer({'resource_owner_id': 42});
-      await LibroFmClient(dio, accessToken: 'token').accountId();
+      await LibroFmClient(
+        dio,
+        accessToken: 'token',
+        config: config,
+      ).accountId();
       expect(libroFm.requests.single.connectTimeout, timeout);
       expect(libroFm.requests.single.receiveTimeout, timeout);
     });
@@ -659,7 +671,7 @@ void main() {
     LibroFmClient withBaseUrl(String baseUrl) => LibroFmClient(
       libroFm.dio,
       accessToken: 'token',
-      config: LibroFmConfig(baseUrl: baseUrl),
+      config: LibroFmConfig(userAgent: 'test', baseUrl: baseUrl),
     );
 
     for (final url in [

@@ -115,3 +115,9 @@ gh api repos/abraham/roam/environments/release/deployment-branch-policies \
 base64 -i ~/libroam.keystore | gh secret set ANDROID_KEYSTORE_BASE64 --env release
 gh secret set ANDROID_KEYSTORE_PASSWORD --env release   # asks for it
 ```
+
+### librofm
+
+To publish [packages/librofm](packages/librofm) on
+[pub.dev](https://pub.dev/packages/librofm), raise its `version`, add that to its changelog,
+and merge that into `main`. Then push a tag such as `librofm-v0.1.0`.

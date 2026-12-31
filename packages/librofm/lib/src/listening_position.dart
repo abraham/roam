@@ -18,6 +18,10 @@ final class ListeningPosition {
 
   @override
   int get hashCode => _values.hashCode;
+
+  @override
+  String toString() =>
+      'ListeningPosition(trackIndex: $trackIndex, offset: $offset)';
 }
 
 /// A position to send to Libro.fm, which ignores it when the book's
@@ -41,7 +45,7 @@ final class PositionUpdate {
   /// When the listener changed any of this, if that isn't [listenedAt].
   final DateTime changedAt;
 
-  /// Whether to hide the book. Has to be its current `BookState.isHidden` to change
+  /// Whether to archive the book. Has to be its current `BookState.isHidden` to change
   /// nothing, since Libro.fm stores it along with the position.
   final bool isHidden;
 
@@ -57,4 +61,9 @@ final class PositionUpdate {
 
   @override
   int get hashCode => _values.hashCode;
+
+  @override
+  String toString() =>
+      'PositionUpdate($isbn, position: $position, listenedAt: $listenedAt, '
+      'changedAt: $changedAt, isHidden: $isHidden, isFinished: $isFinished)';
 }

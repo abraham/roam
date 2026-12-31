@@ -24,12 +24,24 @@ final class StoreBook {
 
   /// Whether it isn't out yet, but can be bought already.
   final bool canPreorder;
+
+  Object get _values => (book, page, canBuy, canPreorder);
+
+  @override
+  bool operator ==(Object other) =>
+      other is StoreBook && _values == other._values;
+
+  @override
+  int get hashCode => _values.hashCode;
+
+  @override
+  String toString() =>
+      'StoreBook($book, canBuy: $canBuy, canPreorder: $canPreorder)';
 }
 
-/// What Libro.fm sells. Needs no account, and doesn't say whose app is asking.
+/// What Libro.fm sells. Needs no account, and doesn't say which listener is asking.
 class LibroFmStore {
-  LibroFmStore(Dio dio, {this._config = const LibroFmConfig()})
-    : _api = Api(dio, _config);
+  LibroFmStore(Dio dio, {required this._config}) : _api = Api(dio, _config);
 
   final Api _api;
   final LibroFmConfig _config;

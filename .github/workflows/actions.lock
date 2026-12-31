@@ -6,6 +6,10 @@ workflows:
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'flutter-actions/setup-flutter@v5.0'
+    '.github/workflows/publish.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'flutter-actions/setup-flutter@v5.0'
+        - 'flutter-actions/setup-pubdev-credentials@v1.1'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
         - 'flutter-actions/setup-flutter@v5.0'
@@ -27,3 +31,8 @@ dependencies:
         repo_id: 348352665
         uses:
             - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+    'flutter-actions/setup-pubdev-credentials@v1.1':
+        ref: 'v1.1'
+        commit: 'sha1-2bee905b7704ff12e0d8366e69253e8429438170'
+        owner_id: 81565657
+        repo_id: 800395177

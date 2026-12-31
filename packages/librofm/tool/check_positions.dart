@@ -89,10 +89,9 @@ Future<void> checkPositions(
   }
 
   Future<BookState?> read([CancelToken? cancelToken]) async =>
-      (await client.library(cancelToken: cancelToken))
-          .where((b) => b.isbn == book.isbn)
-          .firstOrNull
-          ?.state;
+      (await client.library(
+        cancelToken: cancelToken,
+      )).where((b) => b.isbn == book.isbn).firstOrNull?.state;
 
   // Ctrl-C stops the test, but not putting everything back.
   final cancelToken = CancelToken();

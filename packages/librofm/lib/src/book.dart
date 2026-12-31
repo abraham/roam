@@ -115,6 +115,9 @@ final class Book {
   @override
   int get hashCode => _values.hashCode;
 
+  @override
+  String toString() => 'Book($isbn, $title)';
+
   /// Covers come without a scheme, such as `//covers.libro.fm/1_1120.jpg`.
   static Uri? _coverUrl(String? value) {
     final url = Uri.tryParse(value ?? '');
@@ -200,6 +203,11 @@ final class BookState {
 
   @override
   int get hashCode => _values.hashCode;
+
+  @override
+  String toString() =>
+      'BookState(position: $position, isFinished: $isFinished, '
+      'isHidden: $isHidden, listenedAt: $listenedAt, changedAt: $changedAt)';
 }
 
 /// A place that the listener saved in one of Libro.fm's own apps. How to save one
@@ -245,4 +253,7 @@ final class Bookmark {
 
   @override
   int get hashCode => _values.hashCode;
+
+  @override
+  String toString() => 'Bookmark($id, position: $position)';
 }
