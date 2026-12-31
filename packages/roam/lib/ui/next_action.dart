@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/account_state.dart';
 import 'package:roam/model/book_view.dart';
 import 'package:roam/model/load_problem.dart';
+import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/continue_card.dart';
 import 'package:roam/ui/load_problem_card.dart';
+import 'package:roam/ui/notice_card.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/stores/library_store.dart';
 import 'package:roam/ui/theme.dart';
@@ -25,8 +27,11 @@ sealed class NextAction {
     if (store.account.account.value case HasAccount(isSignedIn: false)) {
       return const SignBackIn();
     }
-    final isFiltered = store.library.filter.value != LibraryStore.everything;
-    if (isFiltered || store.playback.state.value != null) return null;
+    if (store.library.filter.value != LibraryStore.everything) return null;
+    if (store.archivedDownloads case final isbns when isbns.isNotEmpty) {
+      return RemoveArchivedDownloads(isbns);
+    }
+    if (store.playback.state.value != null) return null;
     return _continue(store, store.library.lastPlayed.value);
   }
 
@@ -34,6 +39,7 @@ sealed class NextAction {
   static Listenable changesOf(AppStore store) => Listenable.merge([
     store.account.account,
     store.library.filter,
+    store.library.archivedDownloads,
     store.library.lastPlayed,
     store.playback.state,
     store.playback.continuing,
@@ -48,6 +54,13 @@ sealed class NextAction {
 /// Libro.fm doesn't accept the login anymore, so nothing is updated.
 final class SignBackIn extends NextAction {
   const SignBackIn();
+}
+
+/// They take space, but the listener is done with them.
+final class RemoveArchivedDownloads extends NextAction {
+  const RemoveArchivedDownloads(this.isbns);
+
+  final List<String> isbns;
 }
 
 /// The last book, until something is played.
@@ -73,6 +86,18 @@ class NextActionSection extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(pageMargin, 0, pageMargin, 16),
         child: switch (action) {
           SignBackIn() => LoadProblemCard(store, LoadProblem.signedOut),
+          RemoveArchivedDownloads(:final isbns) => NoticeCard(
+            text: Text(switch (isbns.length) {
+              1 => '1 archived book is still downloaded.',
+              final count => '$count archived books are still downloaded.',
+            }),
+            action: TextButton(
+              onPressed: () => confirmRemoveArchived(context, store, isbns),
+              child: Text(
+                isbns.length == 1 ? 'Remove download' : 'Remove downloads',
+              ),
+            ),
+          ),
           ContinueBook(:final book) => ContinueCard(store, book),
         },
       );

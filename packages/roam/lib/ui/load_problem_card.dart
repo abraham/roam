@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/ui/book_actions.dart';
+import 'package:roam/ui/notice_card.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/time.dart';
 
@@ -47,25 +48,11 @@ class LoadProblemCard extends StatelessWidget {
   final LoadProblem problem;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-    borderRadius: BorderRadius.circular(28),
-    clipBehavior: Clip.antiAlias,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            liveRegion: true,
-            child: Text(describeLoadProblem(store, problem)),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: loadProblemAction(context, store, problem),
-          ),
-        ],
-      ),
+  Widget build(BuildContext context) => NoticeCard(
+    text: Semantics(
+      liveRegion: true,
+      child: Text(describeLoadProblem(store, problem)),
     ),
+    action: loadProblemAction(context, store, problem),
   );
 }

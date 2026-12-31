@@ -40,6 +40,7 @@ final class LibraryStore {
   final _filter = ValueNotifier<LibraryFilter>(everything);
   final _shown = ValueNotifier<List<String>>(const []);
   final _hasArchived = ValueNotifier(false);
+  final _archivedDownloads = ValueNotifier<List<String>>(const []);
   final _books = <String, ValueNotifier<BookView>>{};
 
   /// What the pages of books show, by ISBN.
@@ -78,6 +79,10 @@ final class LibraryStore {
   /// Whether any book in [state] is archived.
   ValueListenable<bool> get hasArchived => _hasArchived;
 
+  /// The ISBNs of the archived books that are downloaded, such as after archiving them on
+  /// another device.
+  ValueListenable<List<String>> get archivedDownloads => _archivedDownloads;
+
   /// Asking Libro.fm for changes.
   ValueListenable<RefreshState> get refreshState => _refresh;
 
@@ -114,6 +119,19 @@ final class LibraryStore {
     };
     if (!listEquals(_shown.value, shown)) _shown.value = shown;
   }
+
+  void _updateArchivedDownloads() {
+    final isbns = [
+      for (final isbn in _isbns)
+        if (_isArchivedDownload(_books[isbn]!.value)) isbn,
+    ];
+    if (!listEquals(_archivedDownloads.value, isbns)) {
+      _archivedDownloads.value = isbns;
+    }
+  }
+
+  static bool _isArchivedDownload(BookView book) =>
+      book.isArchived && book.download is Downloaded;
 
   bool _isShown(BookView book) =>
       book.isArchived == _filter.value.isArchived && fits(_filter.value, book);
@@ -186,6 +204,7 @@ final class LibraryStore {
     _books.removeWhere((isbn, _) => !all.contains(isbn));
     _state.value = Success(_isbns);
     _updateShown();
+    _updateArchivedDownloads();
     groups.askAllAgain();
   }
 
@@ -205,6 +224,7 @@ final class LibraryStore {
       _state.value = Success(isbns);
     }
     _updateShown();
+    _updateArchivedDownloads();
     // Authors and series can have other books now.
     if (canBeRegrouped) groups.askAllAgain();
   }
@@ -218,6 +238,9 @@ final class LibraryStore {
     if (before == null) return;
     _showBook(event.book);
     if (_isShown(before) != _isShown(event.book)) _updateShown();
+    if (_isArchivedDownload(before) != _isArchivedDownload(event.book)) {
+      _updateArchivedDownloads();
+    }
   }
 
   void _showBook(BookView book) {

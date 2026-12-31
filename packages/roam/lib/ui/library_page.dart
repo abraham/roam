@@ -212,7 +212,7 @@ class _InProgress extends StatelessWidget {
       // That one is right above.
       final shown = switch (NextAction.of(store)) {
         ContinueBook(:final book) => book.value.isbn,
-        SignBackIn() || null => null,
+        SignBackIn() || RemoveArchivedDownloads() || null => null,
       };
       final isbns = [
         for (final isbn in store.library.inProgress.value)
