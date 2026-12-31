@@ -48,12 +48,8 @@ class LibroFmAuth {
     }
   }
 
-  /// Makes [accessToken] unusable. Succeeds if it already was.
+  /// Makes [accessToken] unusable, like `LibroFmClient.signOut`. Succeeds if it already
+  /// was.
   Future<void> revoke(String accessToken, {CancelToken? cancelToken}) =>
-      _api.send(
-        'POST',
-        '/oauth/revoke',
-        body: {'token': accessToken},
-        cancelToken: cancelToken,
-      );
+      _api.revoke(accessToken, cancelToken: cancelToken);
 }

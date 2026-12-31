@@ -81,6 +81,14 @@ class Api {
     throw const LibroFmFormatException('not a JSON object');
   }
 
+  /// Makes [accessToken] unusable.
+  Future<void> revoke(String accessToken, {CancelToken? cancelToken}) => send(
+    'POST',
+    '/oauth/revoke',
+    body: {'token': accessToken},
+    cancelToken: cancelToken,
+  );
+
   static LibroFmException _failure(int status, Response<String> response) {
     final server = _header(response, 'server');
     // A timeout or too many requests says nothing about the client.
@@ -90,6 +98,10 @@ class Api {
       return LibroFmBlockedException(status);
     }
     final error = _errorCode(response);
+    // A proxy or a browser can hide who answered. The API itself says something.
+    if (status == 401 && error == null && (response.data ?? '').isEmpty) {
+      return LibroFmBlockedException(status);
+    }
     if (status == 401) return LibroFmUnauthorizedException(error);
     final seconds = int.tryParse(_header(response, 'retry-after'));
     return LibroFmServerException(

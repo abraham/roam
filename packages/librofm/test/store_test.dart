@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:librofm/librofm.dart';
 import 'package:test/test.dart';
 
@@ -67,6 +66,27 @@ void main() {
     expect(
       store.book('1', cancelToken: CancelToken()..cancel()),
       throwsA(isA<LibroFmCancelledException>()),
+    );
+  });
+
+  test('has the page of Libro.fm, also with a proxy', () async {
+    libroFm.answer({
+      'data': {
+        'audiobook': {'isbn': 1, 'title': 'A Book'},
+      },
+    });
+    final proxied = LibroFmStore(
+      libroFm.dio,
+      config: const LibroFmConfig(
+        userAgent: 'test',
+        baseUrl: 'https://a.test/libro/',
+      ),
+    );
+    final page = (await proxied.book('1'))!.page;
+    expect('$page', 'https://libro.fm/audiobooks/1');
+    expect(
+      '${libroFm.requests.single.uri}',
+      'https://a.test/libro/api/v12/explore/audiobook_details/1',
     );
   });
 

@@ -8,7 +8,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:librofm/librofm.dart';
 
 import 'src/account.dart';
@@ -31,8 +30,8 @@ Future<void> checkPositions(
   final Account(:client, :recorder) = account;
   final book = _find(await client.library(), title);
   final before = book?.state;
-  final isHidden = before?.isHidden;
-  if (book == null || before == null || isHidden == null) {
+  final isArchived = before?.isArchived;
+  if (book == null || before == null || isArchived == null) {
     if (book != null) print('Not testing: its state is not known.');
     exitCode = 1;
     return;
@@ -78,7 +77,7 @@ Future<void> checkPositions(
     );
     return account.sync({
       'isbn': int.tryParse(book.isbn) ?? book.isbn,
-      'hide': isHidden,
+      'hide': isArchived,
       // Has to be a string: Libro.fm takes the boolean true for false.
       'finished': finished?.toString(),
       'track_index': position.trackIndex,
@@ -196,7 +195,7 @@ bool _isAt(BookState? state, ListeningPosition position) {
 String _describe(BookState? state) =>
     'track_index ${state?.position?.trackIndex}, '
     'offset ${state?.position?.offset}, finished ${state?.isFinished}, '
-    'hidden ${state?.isHidden}, listened ${state?.listenedAt}, '
+    'hidden ${state?.isArchived}, listened ${state?.listenedAt}, '
     'changed ${state?.changedAt}';
 
 Future<void> _wait(Duration duration, CancelToken? cancelToken) => Future.any([

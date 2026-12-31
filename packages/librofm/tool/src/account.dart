@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:librofm/librofm.dart';
 import 'package:librofm/src/api.dart';
 

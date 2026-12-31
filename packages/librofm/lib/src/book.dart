@@ -32,7 +32,7 @@ final class Book {
     final state = json.checked('user_metadata', json.optionalObject);
     return Book(
       isbn: json.id('isbn'),
-      title: json.string('title'),
+      title: json.optionalString('title') ?? '',
       subtitle: json.optionalString('subtitle'),
       authors: json.strings('authors'),
       narrators: audio.strings('narrators'),
@@ -58,6 +58,8 @@ final class Book {
 
   /// Libro.fm's ID for this recording.
   final String isbn;
+
+  /// Empty if Libro.fm doesn't say, so one such book doesn't hide all others.
   final String title;
   final String? subtitle;
   final List<String> authors;
@@ -131,7 +133,7 @@ final class BookState {
   const BookState({
     this.position,
     this.isFinished = false,
-    this.isHidden,
+    this.isArchived,
     this.addedAt,
     this.listenedAt,
     this.changedAt,
@@ -153,7 +155,7 @@ final class BookState {
                   Duration.zero,
             ),
       isFinished: json.checked('finished', json.optionalBool) ?? false,
-      isHidden: json.checked('hidden', json.optionalBool),
+      isArchived: json.checked('hidden', json.optionalBool),
       addedAt: json.optionalDate('added_at'),
       // Until a book is played, this is when it was added.
       listenedAt: trackIndex == null ? null : touchedAt,
@@ -179,7 +181,7 @@ final class BookState {
   final bool isFinished;
 
   /// Whether the listener archived the book. Null if Libro.fm doesn't say.
-  final bool? isHidden;
+  final bool? isArchived;
   final DateTime? addedAt;
 
   /// Null if the book was never played.
@@ -193,7 +195,7 @@ final class BookState {
   final List<Bookmark>? bookmarks;
 
   Object get _values =>
-      (position, isFinished, isHidden, addedAt, listenedAt, changedAt);
+      (position, isFinished, isArchived, addedAt, listenedAt, changedAt);
 
   @override
   bool operator ==(Object other) =>
@@ -207,7 +209,7 @@ final class BookState {
   @override
   String toString() =>
       'BookState(position: $position, isFinished: $isFinished, '
-      'isHidden: $isHidden, listenedAt: $listenedAt, changedAt: $changedAt)';
+      'isArchived: $isArchived, listenedAt: $listenedAt, changedAt: $changedAt)';
 }
 
 /// A place that the listener saved in one of Libro.fm's own apps. How to save one

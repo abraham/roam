@@ -211,7 +211,7 @@ void main() {
           isbn: '1',
           title: 'One',
           authors: [],
-          state: BookState(isHidden: true),
+          state: BookState(isArchived: true),
         ),
         // Sending its position could hide it, or show it again.
         const Book(isbn: '2', title: 'Two', authors: []),
@@ -244,7 +244,7 @@ void main() {
       isbn: '1',
       title: 'One',
       authors: const [],
-      state: BookState(isHidden: isHidden, changedAt: at),
+      state: BookState(isArchived: isHidden, changedAt: at),
     );
     final database = open()
       ..writeLibrary([hidden(isHidden: false, at: time)], time);

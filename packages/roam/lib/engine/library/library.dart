@@ -1,6 +1,5 @@
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
-import 'package:dio/dio.dart' show CancelToken;
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/accounts/accounts.dart';
 import 'package:roam/engine/bookmarks/bookmarks.dart';

@@ -24,8 +24,8 @@ Future<void> checkAccount(Account account) async {
         '${count((b) => b.seriesNumber != null)} with a series number, '
         '${count((b) => b.state != null)} with a state, '
         '${count((b) => b.state?.position != null)} with a position, '
-        '${count((b) => b.state?.isHidden != null)} hidden or not, '
-        '${count((b) => b.state?.isHidden ?? false)} hidden, '
+        '${count((b) => b.state?.isArchived != null)} hidden or not, '
+        '${count((b) => b.state?.isArchived ?? false)} hidden, '
         '${count((b) => b.state?.isFinished ?? false)} finished';
   });
   if (books.isEmpty) return;
@@ -56,8 +56,9 @@ Future<void> checkAccount(Account account) async {
   );
 
   final book = books.first;
-  await check('downloadManifest', () async {
-    final manifest = await client.downloadManifest(book.isbn);
+  await check('mp3Manifest', () async {
+    final manifest = await client.mp3Manifest(book.isbn);
+    if (manifest == null) return 'none';
     final expiry = manifest.expiresAt?.difference(DateTime.now());
     return '${manifest.parts.length} parts, '
         '${manifest.tracks.length} tracks '

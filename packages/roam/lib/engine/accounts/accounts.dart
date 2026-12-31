@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/services.dart' show appBuildName;
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/accounts/token_store.dart';
