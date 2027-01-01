@@ -321,7 +321,10 @@ extension CatalogTables on AppDatabase {
     for (final author in (jsonDecode(
       row['authors'] as String,
     ) as List<Object?>).cast<Map<String, Object?>>())
-      HardcoverAuthor.fromJson(author),
+      HardcoverAuthor(
+        id: author['id']! as int,
+        name: author['name']! as String,
+      ),
   ];
 
   /// What the listener chose stays, for when they connect an account again.

@@ -7,7 +7,6 @@
 // not saved.
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:hardcover/hardcover.dart';
 
 Future<void> main(List<String> arguments) async {
@@ -28,7 +27,14 @@ Future<void> main(List<String> arguments) async {
 
   final dio = Dio();
   try {
-    await _check(HardcoverClient(dio, accessToken: token), arguments);
+    final client = HardcoverClient(
+      dio,
+      accessToken: token,
+      config: const HardcoverConfig(
+        userAgent: 'hardcover-check (+https://github.com/abraham/roam)',
+      ),
+    );
+    await _check(client, arguments);
   } on HardcoverException catch (e) {
     stderr.writeln('FAILED: $e');
     exitCode = 1;

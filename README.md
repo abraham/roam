@@ -116,8 +116,8 @@ base64 -i ~/libroam.keystore | gh secret set ANDROID_KEYSTORE_BASE64 --env relea
 gh secret set ANDROID_KEYSTORE_PASSWORD --env release   # asks for it
 ```
 
-### librofm
+### Packages
 
-To publish [packages/librofm](packages/librofm) on
-[pub.dev](https://pub.dev/packages/librofm), raise its `version`, add that to its changelog,
-and merge that into `main`. Then push a tag such as `librofm-v0.1.0`.
+To publish [hardcover](https://pub.dev/packages/hardcover) or
+[librofm](https://pub.dev/packages/librofm) on pub.dev, raise its `version`, add that to its
+changelog, and merge that into `main`. Then push a tag such as `librofm-v0.1.0`.

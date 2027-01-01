@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:hardcover/hardcover.dart';
 import 'package:hardcover/src/auth.dart' show codeChallenge;
 import 'package:test/test.dart';
@@ -14,11 +16,18 @@ void main() {
       hardcover.dio,
       clientId: 'client',
       redirectUri: Uri.parse('dev.abraham.roam:/hardcover'),
+      config: config,
     );
   });
 
   Uri redirect(Map<String, String> answer) =>
       Uri.parse('dev.abraham.roam:/hardcover').replace(queryParameters: answer);
+
+  final signIn = HardcoverSignIn(
+    url: Uri.parse('https://hardcover.app/oauth2/authorize?state=s'),
+    state: 's',
+    codeVerifier: 'v',
+  );
 
   const issuer = 'https://api.hardcover.app';
   const tokens = {
@@ -56,12 +65,38 @@ void main() {
     expect(second.codeVerifier, isNot(first.codeVerifier));
   });
 
+  test('goes on with a sign-in that was saved', () {
+    final started = auth.start();
+    final saved = jsonEncode(started);
+    final restored = HardcoverSignIn.fromJson(
+      jsonDecode(saved) as Map<String, Object?>,
+    );
+    expect(restored, started);
+    for (final other in [
+      <String, Object?>{},
+      {...started.toJson(), 'state': null},
+    ]) {
+      expect(() => HardcoverSignIn.fromJson(other), throwsFormatException);
+    }
+  });
+
+  test('prints no secrets', () {
+    final started = auth.start();
+    expect('$started', isNot(contains(started.state)));
+    expect('$started', isNot(contains(started.codeVerifier)));
+    const tokens = HardcoverTokens(
+      accessToken: 'hc_at_1',
+      refreshToken: 'hc_rt_1',
+      expiresIn: Duration(days: 7),
+    );
+    expect('$tokens', isNot(contains('hc_')));
+  });
+
   test('exchanges the code for tokens', () async {
     hardcover.answer(tokens);
     final result = await auth.finish(
       redirect({'code': 'abc', 'state': 's', 'iss': issuer}),
-      state: 's',
-      codeVerifier: 'v',
+      signIn,
     );
     expect(result.accessToken, 'hc_at_1');
     expect(result.refreshToken, 'hc_rt_1');
@@ -78,6 +113,32 @@ void main() {
     });
   });
 
+  test('knows Hardcover by its own name, also with a proxy', () async {
+    final proxied = HardcoverAuth(
+      hardcover.dio,
+      clientId: 'client',
+      redirectUri: Uri.parse('dev.abraham.roam:/hardcover'),
+      config: const HardcoverConfig(
+        userAgent: 'test',
+        apiUrl: 'https://proxy.test/hardcover',
+      ),
+    );
+    Future<HardcoverTokens> finish(String issuer) => proxied.finish(
+      redirect({'code': 'abc', 'state': 's', 'iss': issuer}),
+      signIn,
+    );
+    await expectLater(
+      finish('https://proxy.test/hardcover'),
+      throwsA(isA<HardcoverRedirectException>()),
+    );
+    hardcover.answer(tokens);
+    expect((await finish(issuer)).accessToken, 'hc_at_1');
+    expect(
+      '${hardcover.requests.single.uri}',
+      'https://proxy.test/hardcover/oauth2/token',
+    );
+  });
+
   for (final (name, answer) in [
     ('state', {'code': 'abc', 'state': 'other', 'iss': issuer}),
     ('issuer', {'code': 'abc', 'state': 's', 'iss': 'https://evil.test'}),
@@ -88,7 +149,7 @@ void main() {
   ]) {
     test('sends nothing for a wrong answer: $name', () async {
       await expectLater(
-        auth.finish(redirect(answer), state: 's', codeVerifier: 'v'),
+        auth.finish(redirect(answer), signIn),
         throwsA(isA<HardcoverRedirectException>()),
       );
       expect(hardcover.requests, isEmpty);
@@ -99,8 +160,7 @@ void main() {
     expect(
       auth.finish(
         redirect({'error': 'access_denied', 'state': 's', 'iss': issuer}),
-        state: 's',
-        codeVerifier: 'v',
+        signIn,
       ),
       throwsA(isA<HardcoverDeniedException>()),
     );
@@ -142,8 +202,7 @@ void main() {
     expect(
       auth.finish(
         redirect({'error': 'invalid_scope', 'state': 's', 'iss': issuer}),
-        state: 's',
-        codeVerifier: 'v',
+        signIn,
       ),
       throwsA(
         isA<HardcoverServerException>().having(

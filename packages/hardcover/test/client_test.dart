@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:hardcover/hardcover.dart';
 import 'package:test/test.dart';
 
@@ -12,7 +11,11 @@ void main() {
 
   setUp(() {
     hardcover = FakeHardcover();
-    client = HardcoverClient(hardcover.dio, accessToken: 'hc_at_secret');
+    client = HardcoverClient(
+      hardcover.dio,
+      accessToken: 'hc_at_secret',
+      config: config,
+    );
   });
 
   Map<String, Object?> book(int id, {String? title}) => {
@@ -114,7 +117,7 @@ void main() {
       final request = hardcover.requests.single;
       expect('${request.uri}', 'https://api.hardcover.app/v1/graphql');
       expect(request.headers['Authorization'], 'Bearer hc_at_secret');
-      expect(request.headers['User-Agent'], contains('github.com'));
+      expect(request.headers['User-Agent'], 'test');
     });
 
     test('only needs what every book has', () async {
@@ -137,6 +140,35 @@ void main() {
       expect(found.kind, BookKind.other);
       expect((found.releaseDate, found.coverUrl), (null, null));
       expect(found.audioIsbns, isEmpty);
+    });
+
+    test('has the other books when something has no name', () async {
+      hardcover.data({
+        'editions': [
+          {
+            'isbn_13': '1',
+            'book': {
+              ...book(7),
+              'contributions': [
+                {
+                  'author': {'id': 3, 'name': ''},
+                },
+              ],
+              'book_series': [
+                {
+                  'series': {'id': 4, 'name': null},
+                },
+              ],
+            },
+          },
+          {'isbn_13': '2', 'book': book(8)},
+        ],
+      });
+      final found = await client.booksByIsbn(['1', '2']);
+      expect(found.keys, ['1', '2']);
+      final HardcoverBook(:authors, :series) = found['1']!;
+      expect((authors.single.id, authors.single.name), (3, ''));
+      expect((series.single.seriesId, series.single.name), (4, ''));
     });
 
     test('takes the most popular edition, and follows merged books', () async {
@@ -206,6 +238,48 @@ void main() {
     expect(hardcover.variables.single, {
       'ids': [1, 2, 3],
     });
+  });
+
+  test('books are the same until something about them changes', () async {
+    Future<HardcoverBook?> read(Map<String, Object?> change) async {
+      hardcover.data({
+        'books': [
+          {...book(7), ...change},
+        ],
+      });
+      return (await client.booksById([7]))[7];
+    }
+
+    final before = await read({});
+    final again = await read({});
+    expect(again, before);
+    expect(again.hashCode, before.hashCode);
+    for (final change in <Map<String, Object?>>[
+      {'title': 'Another'},
+      {'users_count': 123456},
+      {
+        'contributions': [
+          {
+            'author': {'id': 99, 'name': 'Someone'},
+          },
+        ],
+      },
+      {
+        'book_series': [
+          {
+            'position': 9,
+            'series': {'id': 99, 'name': 'A Series'},
+          },
+        ],
+      },
+      {
+        'audiobooks': [
+          {'isbn_13': '9'},
+        ],
+      },
+    ]) {
+      expect(await read(change), isNot(before), reason: '$change');
+    }
   });
 
   group('search', () {
@@ -508,7 +582,7 @@ void main() {
     HardcoverClient at(String url) => HardcoverClient(
       hardcover.dio,
       accessToken: 'a',
-      config: HardcoverConfig(apiUrl: url),
+      config: HardcoverConfig(userAgent: 'test', apiUrl: url),
     );
     expect(() => at('http://api.hardcover.app'), throwsArgumentError);
     expect(() => at('http://localhost:8080'), returnsNormally);
