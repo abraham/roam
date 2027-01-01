@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
@@ -9,23 +10,45 @@ import 'config.dart';
 import 'exceptions.dart';
 import 'json.dart';
 
-/// What is needed to use an account.
+/// What is needed to use an account. Save [toJson] where others can't read it.
 final class HardcoverTokens {
   const HardcoverTokens({
     required this.accessToken,
     required this.refreshToken,
-    required this.expiresIn,
+    required this.expiresAt,
   });
+
+  /// Reads what [toJson] returned. Throws a [FormatException] for anything else.
+  factory HardcoverTokens.fromJson(Map<String, Object?> json) => switch (json) {
+    {
+      'access_token': final String accessToken,
+      'refresh_token': final String refreshToken,
+      'expires_at': final String expiresAt,
+    } =>
+      HardcoverTokens(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        expiresAt: DateTime.parse(expiresAt),
+      ),
+    _ => throw const FormatException('Not saved tokens'),
+  };
 
   final String accessToken;
 
   /// Works once. Each use returns another one, which has to be saved.
   final String refreshToken;
 
-  /// How long [accessToken] works, from when it was received.
-  final Duration expiresIn;
+  /// When [accessToken] stops working.
+  final DateTime expiresAt;
 
-  Object get _values => (accessToken, refreshToken, expiresIn);
+  /// For `jsonEncode`. It has the tokens.
+  Map<String, String> toJson() => {
+    'access_token': accessToken,
+    'refresh_token': refreshToken,
+    'expires_at': expiresAt.toUtc().toIso8601String(),
+  };
+
+  Object get _values => (accessToken, refreshToken, expiresAt);
 
   @override
   bool operator ==(Object other) =>
@@ -36,7 +59,7 @@ final class HardcoverTokens {
 
   /// Without the tokens, since this can end up in a log.
   @override
-  String toString() => 'HardcoverTokens(expiresIn: $expiresIn)';
+  String toString() => 'HardcoverTokens(expiresAt: $expiresAt)';
 }
 
 /// A sign-in that waits for the person to come back from the browser.
@@ -146,9 +169,9 @@ class HardcoverAuth {
 
   /// Exchanges what is in [redirect] for tokens. [signIn] is what [start] returned.
   ///
-  /// Throws a [HardcoverDeniedException] if the person said no, and a
-  /// [HardcoverRedirectException] if something else opened the redirect URI. The sign-in
-  /// still waits after that one.
+  /// Throws a [HardcoverDeniedException] if the person said no, a
+  /// [HardcoverSignInException] if Hardcover did, and a [HardcoverRedirectException] if
+  /// something else opened the redirect URI. The sign-in still waits after that one.
   Future<HardcoverTokens> finish(
     Uri redirect,
     HardcoverSignIn signIn, {
@@ -163,9 +186,8 @@ class HardcoverAuth {
     }
     if (answer['error'] case final error?) {
       if (error == 'access_denied') throw const HardcoverDeniedException();
-      throw HardcoverServerException(
-        400,
-        error: RegExp(r'^[a-z_]+$').hasMatch(error) ? error : null,
+      throw HardcoverSignInException(
+        RegExp(r'^[a-z_]+$').hasMatch(error) ? error : null,
       );
     }
     final code = answer['code'] ?? '';
@@ -181,6 +203,7 @@ class HardcoverAuth {
   }
 
   /// Exchanges a refresh token for new tokens. Save them before anything else.
+  /// `HardcoverClient.connected` does this by itself.
   ///
   /// Never use the same refresh token twice, not even at the same time: Hardcover takes
   /// that for a stolen one, and disconnects the account. If this fails without an
@@ -221,7 +244,9 @@ class HardcoverAuth {
     return HardcoverTokens(
       accessToken: json.string('access_token'),
       refreshToken: json.string('refresh_token'),
-      expiresIn: Duration(seconds: json.integer('expires_in')),
+      expiresAt: clock.now().toUtc().add(
+        Duration(seconds: json.integer('expires_in')),
+      ),
     );
   }
 

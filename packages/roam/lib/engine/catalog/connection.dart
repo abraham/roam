@@ -183,7 +183,7 @@ final class Connection {
   static _Login _loginOf(HardcoverTokens tokens) => (
     access: tokens.accessToken,
     refresh: tokens.refreshToken,
-    expiresAt: clock.now().add(tokens.expiresIn),
+    expiresAt: tokens.expiresAt,
   );
 
   Future<void> _write(_Login login) => _tokens.write(

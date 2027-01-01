@@ -56,15 +56,15 @@ Future<void> printSeries(String accessToken, String isbn) async {
 ```
 
 For a script of your own, the access token can be an
-[API key](https://hardcover.app/account/api/keys/new) with the scope `read:catalog`. Leave
-out `Bearer` at its start.
+[API key](https://hardcover.app/account/api/keys/new) with the scope `read:catalog`.
 [example.dart](https://github.com/abraham/roam/blob/main/packages/hardcover/example/example.dart)
 is a whole program that asks for one.
 
 ### Connecting accounts
 
 An app for others needs an ID from
-[Hardcover](https://hardcover.app/account/developer-apps). Register one without a secret.
+[Hardcover](https://hardcover.app/account/developer-apps). Register one without a secret,
+since this package doesn't support those, or signing in with a code on another device.
 
 ```dart
 final auth = HardcoverAuth(
@@ -79,14 +79,36 @@ final signIn = auth.start();
 
 // Later, with the URI that Hardcover opened.
 final tokens = await auth.finish(redirect, signIn);
+await save(jsonEncode(tokens));
+
+final client = HardcoverClient.connected(
+  dio,
+  auth: auth,
+  tokens: tokens,
+  onTokens: (tokens) => save(jsonEncode(tokens)),
+  config: config,
+);
 ```
 
-The system can stop your app while the browser is open. So save `jsonEncode(signIn)` before
-that, and get it back with `HardcoverSignIn.fromJson`.
+The client replaces the tokens when they end, and `onTokens` has to save the new ones. The
+old ones don't work anymore then, so have only one client for an account. After a restart,
+`HardcoverTokens.fromJson` reads what was saved.
 
-Save that and the tokens where others can't read them. `tokens.expiresIn` is how long the access
-token works. After that, `auth.refresh` exchanges the refresh token for new ones. Each
-refresh token works only once, so never refresh twice at the same time.
+The system can stop your app while the browser is open. So save `jsonEncode(signIn)` before
+that, and get it back with `HardcoverSignIn.fromJson`. Keep that and the tokens where others
+can't read them.
+
+### Many books
+
+Hardcover limits how many requests an account can make, and each method says how many it
+needs. With `onBatch`, you can keep what was found before a limit:
+
+```dart
+await client.booksByIsbn(
+  isbns,
+  onBatch: (batch) => books.addAll(batch),
+);
+```
 
 ### Errors
 
@@ -94,13 +116,14 @@ Requests that fail throw a `HardcoverException`:
 
 | Exception | Meaning |
 |---|---|
-| `HardcoverUnauthorizedException` | The token doesn't work anymore. Refresh it, or connect the account again |
+| `HardcoverUnauthorizedException` | The token doesn't work anymore, so connect the account again |
 | `HardcoverForbiddenException` | The token doesn't allow this |
-| `HardcoverRateLimitException` | There were too many requests. `retryAfter` says how long to wait |
+| `HardcoverRateLimitException` | There were too many requests. `retryAfter` says how long to wait, and `isDaily` which limit it was |
 | `HardcoverQueryException` | Hardcover refused the query, so the API may have changed |
 | `HardcoverFormatException` | The answer wasn't as expected, so the API may have changed |
 | `HardcoverServerException` | Hardcover answered with another error |
 | `HardcoverNetworkException` | Hardcover couldn't be reached |
 | `HardcoverCancelledException` | The request was cancelled with its `CancelToken` |
 | `HardcoverDeniedException` | The person didn't want to connect their account |
+| `HardcoverSignInException` | Hardcover refused the sign-in, such as because of how your app is registered |
 | `HardcoverRedirectException` | Something else than Hardcover opened the redirect URI |

@@ -454,6 +454,8 @@ final class FakeLibroFm implements HttpClientAdapter {
         },
         'AuthorBooks' => {
           'authors_by_pk': {
+            'id': variables['id'],
+            'name': 'An Author',
             'contributions': [
               for (final book
                   in _booksBy(variables['id']! as int)

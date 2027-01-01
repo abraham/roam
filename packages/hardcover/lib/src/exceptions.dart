@@ -44,6 +44,20 @@ final class HardcoverRedirectException extends HardcoverException {
   String toString() => 'Unexpected answer to the Hardcover sign-in: $problem';
 }
 
+/// Hardcover refused the sign-in itself, such as because the app isn't registered for it.
+///
+/// Starting again doesn't help.
+final class HardcoverSignInException extends HardcoverException {
+  const HardcoverSignInException([this.error]);
+
+  /// The OAuth error code, such as `invalid_scope`, if there was one.
+  final String? error;
+
+  @override
+  String toString() =>
+      'Hardcover refused the sign-in${error == null ? '' : ' ($error)'}';
+}
+
 /// The token is no longer valid.
 ///
 /// An access token can be refreshed. If that fails with this too, the account has to be
@@ -78,14 +92,18 @@ final class HardcoverForbiddenException extends HardcoverException {
 ///
 /// An account has a limit for each minute and each day, which all of its apps share.
 final class HardcoverRateLimitException extends HardcoverException {
-  const HardcoverRateLimitException([this.retryAfter]);
+  const HardcoverRateLimitException({this.retryAfter, this.isDaily = false});
 
   /// How long to wait before trying again, if Hardcover said so.
   final Duration? retryAfter;
 
+  /// Whether it is the limit for the day, which ends at midnight UTC. Otherwise, it is the
+  /// one for the minute.
+  final bool isDaily;
+
   @override
   String toString() =>
-      'Too many requests to Hardcover'
+      'Too many requests to Hardcover${isDaily ? ' today' : ''}'
       '${retryAfter == null ? '' : ', wait ${retryAfter!.inSeconds} seconds'}';
 }
 

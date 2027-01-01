@@ -184,6 +184,51 @@ void main() {
       expect((await client.booksByIsbn(['1']))['1']?.id, 8);
     });
 
+    test('takes an ISBN in any form, and returns it like that', () async {
+      hardcover.data({
+        'editions': [
+          {'isbn_13': '9780593135204', 'book': book(7)},
+          {'isbn_13': '9780804429573', 'book': book(8)},
+        ],
+      });
+      final isbns = [
+        '978-0-593-13520-4',
+        '0593135202',
+        '9780593135204',
+        // Its last digit stands for 10.
+        '0-8044-2957-X',
+        '9780000000000',
+      ];
+      final books = await client.booksByIsbn(isbns);
+      expect(
+        {for (final MapEntry(:key, :value) in books.entries) key: value.id},
+        {isbns[0]: 7, isbns[1]: 7, isbns[2]: 7, isbns[3]: 8},
+      );
+      expect(hardcover.variables.single, {
+        'isbns': ['9780593135204', '9780804429573', '9780000000000'],
+      });
+    });
+
+    test('keeps what was found before a limit', () async {
+      hardcover
+        ..data({
+          'editions': [
+            {'isbn_13': '5', 'book': book(7)},
+          ],
+        })
+        ..answer({}, status: 429);
+      final found = <String, HardcoverBook?>{};
+      await expectLater(
+        client.booksByIsbn([
+          for (var i = 0; i < 150; i++) '$i',
+        ], onBatch: found.addAll),
+        throwsA(isA<HardcoverRateLimitException>()),
+      );
+      expect(found, hasLength(100));
+      expect((found['5']?.id, found['6']), (7, null));
+      expect(found, isNot(contains('100')));
+    });
+
     test('asks for 100 at once, and for each only once', () async {
       hardcover
         ..data({'editions': <Object?>[]})
@@ -223,6 +268,30 @@ void main() {
     ]);
   });
 
+  test('books by title have the most popular first, also of several '
+      'requests', () async {
+    Map<String, Object?> read(int id, String title, int readers) => {
+      ...book(id, title: title),
+      'users_count': readers,
+    };
+    hardcover
+      ..data({
+        'books': [read(1, 'Title 0', 5), read(2, 'Title 1', 1)],
+      })
+      ..data({
+        'books': [read(4, 'Title 50', 9), read(3, 'Title 50', 5)],
+      });
+    final batches = <Map<String, List<HardcoverBook>>>[];
+    final books = await client.booksByTitle([
+      for (var i = 0; i < 51; i++) 'Title $i',
+    ], onBatch: batches.add);
+    expect([for (final book in books) book.id], [4, 1, 3, 2]);
+    expect([for (final batch in batches) batch.length], [50, 1]);
+    expect(batches.first['Title 1']!.single.id, 2);
+    expect(batches.first['Title 2'], isEmpty);
+    expect([for (final book in batches.last['Title 50']!) book.id], [4, 3]);
+  });
+
   test('books by ID can be another one by now', () async {
     hardcover.data({
       'books': [
@@ -230,14 +299,54 @@ void main() {
         {...book(2), 'canonical': book(5)},
       ],
     });
-    final books = await client.booksById([1, 2, 3, 1]);
+    final batches = <Map<int, HardcoverBook?>>[];
+    final books = await client.booksById([1, 2, 3, 1], onBatch: batches.add);
     expect(
       {for (final MapEntry(:key, :value) in books.entries) key: value.id},
       {1: 1, 2: 5},
     );
+    expect(batches.single.map((id, book) => MapEntry(id, book?.id)), {
+      1: 1,
+      2: 5,
+      3: null,
+    });
     expect(hardcover.variables.single, {
       'ids': [1, 2, 3],
     });
+  });
+
+  test('says where a book is in its series, for people', () async {
+    Map<String, Object?> place(num? position, {String? details}) => {
+      'position': position,
+      'details': details,
+      'compilation': details != null,
+      'series': {'id': 4, 'name': 'A Series'},
+    };
+    hardcover.data({
+      'books': [
+        {
+          ...book(7),
+          'book_series': [
+            place(1),
+            place(1.5),
+            place(0),
+            place(null),
+            place(1, details: '1-3'),
+          ],
+        },
+      ],
+    });
+    final series = (await client.booksById([7]))[7]!.series;
+    expect(
+      [for (final SeriesPlace(:label, :isMain) in series) (label, isMain)],
+      [
+        ('1', true),
+        ('1.5', false),
+        ('0', false),
+        (null, false),
+        ('1-3', false),
+      ],
+    );
   });
 
   test('books are the same until something about them changes', () async {
@@ -295,7 +404,7 @@ void main() {
         ..data({
           'books': [book(2), book(3)],
         });
-      final books = await client.search('a book by someone', limit: 3);
+      final books = await client.searchBooks('a book by someone', limit: 3);
       expect([for (final book in books) book.id], [3, 2]);
       expect(hardcover.variables, [
         {'text': 'a book by someone', 'limit': 3},
@@ -309,7 +418,7 @@ void main() {
       hardcover.data({
         'search': {'error': null, 'ids': <Object?>[]},
       });
-      expect(await client.search('nothing'), isEmpty);
+      expect(await client.searchBooks('nothing'), isEmpty);
       expect(hardcover.requests, hasLength(1));
     });
 
@@ -318,7 +427,7 @@ void main() {
         'search': {'error': 'Too slow', 'ids': null},
       });
       expect(
-        client.search('a'),
+        client.searchBooks('a'),
         throwsA(
           isA<HardcoverQueryException>().having(
             (e) => e.message,
@@ -393,6 +502,11 @@ void main() {
         [for (final entry in found.compilations) (entry.book.id, entry.label)],
         [(20, '1-2'), (22, null), (23, null)],
       );
+      expect(
+        [for (final entry in found.books) entry.isMain],
+        [true, false, true, false],
+      );
+      expect(found.compilations.any((entry) => entry.isMain), isFalse);
       expect('${found.page}', 'https://hardcover.app/id/series/4');
     });
 
@@ -414,8 +528,14 @@ void main() {
   });
 
   group('the books of an author', () {
-    Map<String, Object?> author(Iterable<int> ids, {int? canonicalId}) => {
+    Map<String, Object?> author(
+      Iterable<int> ids, {
+      int id = 3,
+      int? canonicalId,
+    }) => {
       'authors_by_pk': {
+        'id': id,
+        'name': 'Author $id',
         'canonical_id': canonicalId,
         'contributions': [
           for (final id in ids) {'book': book(id)},
@@ -427,9 +547,10 @@ void main() {
       hardcover
         ..data(author([for (var i = 0; i < 100; i++) i]))
         ..data(author([99, 100]));
-      final books = await client.authorBooks(3);
+      final found = (await client.authorBooks(3))!;
+      expect(found.author, const HardcoverAuthor(id: 3, name: 'Author 3'));
       expect(
-        [for (final book in books!) book.id],
+        [for (final book in found.books) book.id],
         [for (var i = 0; i <= 100; i++) i],
       );
       expect(hardcover.variables, [
@@ -440,18 +561,19 @@ void main() {
 
     test('can be only the most popular ones', () async {
       hardcover.data(author([for (var i = 0; i < 100; i++) i]));
-      expect(await client.authorBooks(3, limit: 30), hasLength(30));
+      expect((await client.authorBooks(3, limit: 30))?.books, hasLength(30));
       hardcover.data(author([for (var i = 0; i < 100; i++) i]));
-      expect(await client.authorBooks(3, limit: 100), hasLength(100));
+      expect((await client.authorBooks(3, limit: 100))?.books, hasLength(100));
       expect(hardcover.variables, hasLength(2));
     });
 
     test('are those of the author that they were merged into', () async {
       hardcover
         ..data(author([], canonicalId: 5))
-        ..data(author([for (var i = 0; i < 100; i++) i]))
-        ..data(author([]));
-      expect(await client.authorBooks(3), hasLength(100));
+        ..data(author([for (var i = 0; i < 100; i++) i], id: 5))
+        ..data(author([], id: 5));
+      final found = (await client.authorBooks(3))!;
+      expect((found.author.id, found.books.length), (5, 100));
       expect(
         [
           for (final variables in hardcover.variables)
@@ -514,7 +636,8 @@ void main() {
         ),
       );
       Matcher waits(Duration? time) => isA<HardcoverRateLimitException>()
-          .having((e) => e.retryAfter, 'retryAfter', time);
+          .having((e) => e.retryAfter, 'retryAfter', time)
+          .having((e) => e.isDaily, 'isDaily', isFalse);
       expect(await failure(), waits(const Duration(seconds: 42)));
       expect(await failure(), waits(null));
       expect(
@@ -526,6 +649,25 @@ void main() {
         ),
       );
     });
+
+    for (final (headers, isDaily) in [
+      ({'ratelimit': '"daily";r=0;t=51234'}, true),
+      ({'x-ratelimit-daily-remaining': '0'}, true),
+      ({'ratelimit': '"Free";r=0;t=8, "daily";r=4231;t=51234'}, false),
+    ]) {
+      test('of the limit for the ${isDaily ? 'day' : 'minute'}, by '
+          '$headers', () async {
+        hardcover.answer({}, status: 429, headers: headers);
+        expect(
+          await failure(),
+          isA<HardcoverRateLimitException>().having(
+            (e) => e.isDaily,
+            'isDaily',
+            isDaily,
+          ),
+        );
+      });
+    }
 
     test('of a query, which are answered with 200', () async {
       hardcover
@@ -577,6 +719,18 @@ void main() {
       );
     });
   });
+
+  for (final key in ['Bearer key', ' bearer  key\n', 'key']) {
+    test('takes an API key as it was copied: ${key.trim()}', () async {
+      hardcover.data({'books': <Object?>[]});
+      await HardcoverClient(
+        hardcover.dio,
+        accessToken: key,
+        config: config,
+      ).booksById([1]);
+      expect(hardcover.requests.single.headers['Authorization'], 'Bearer key');
+    });
+  }
 
   test('never sends the token unencrypted', () {
     HardcoverClient at(String url) => HardcoverClient(

@@ -136,7 +136,8 @@ class Api {
       final header = response.headers['retry-after']?.firstOrNull ?? '';
       final seconds = int.tryParse(header);
       return HardcoverRateLimitException(
-        seconds == null ? null : Duration(seconds: seconds),
+        retryAfter: seconds == null ? null : Duration(seconds: seconds),
+        isDaily: _isDailyLimit(response.headers),
       );
     }
     // A refresh token that was used or revoked is answered with 400.
@@ -151,6 +152,13 @@ class Api {
     }
     return HardcoverServerException(status, error: error);
   }
+
+  /// Hardcover says what is left of each limit, such as `"daily";r=0;t=51234`.
+  static bool _isDailyLimit(Headers headers) =>
+      RegExp(
+        r'"daily";(?:[^,]*;)?\s*r=0\s*(?:[;,]|$)',
+      ).hasMatch(headers['ratelimit']?.join(', ') ?? '') ||
+      headers['x-ratelimit-daily-remaining']?.firstOrNull == '0';
 
   /// Leaves out other text, since nothing says what could be in it.
   static String? _errorCode(Json json) {

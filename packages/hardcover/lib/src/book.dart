@@ -2,7 +2,7 @@ import 'package:collection/collection.dart';
 
 import 'json.dart';
 
-/// What kind of book something is, by Hardcover's IDs. Roam saves these by name.
+/// What kind of book something is.
 enum BookKind {
   book(1),
   novella(2),
@@ -57,6 +57,7 @@ final class SeriesPlace {
     required this.seriesId,
     required this.name,
     this.position,
+    this.label,
     this.isCompilation = false,
   });
 
@@ -68,6 +69,7 @@ final class SeriesPlace {
       seriesId: series.integer('id'),
       name: series.optionalString('name') ?? '',
       position: json.optionalDouble('position'),
+      label: readLabel(json),
       isCompilation: json['compilation'] == true,
     );
   }
@@ -81,10 +83,16 @@ final class SeriesPlace {
   /// first book.
   final double? position;
 
+  /// [position] as text, such as `1` or `1.5`, or such as `1-3` for a compilation.
+  final String? label;
+
   /// Whether the book has several books of the series in it.
   final bool isCompilation;
 
-  Object get _values => (seriesId, name, position, isCompilation);
+  /// Whether it is one of the main books of the series, and not something in between.
+  bool get isMain => !isCompilation && isMainPosition(position);
+
+  Object get _values => (seriesId, name, position, label, isCompilation);
 
   @override
   bool operator ==(Object other) =>
@@ -94,7 +102,7 @@ final class SeriesPlace {
   int get hashCode => _values.hashCode;
 
   @override
-  String toString() => 'SeriesPlace($seriesId, $name, position: $position)';
+  String toString() => 'SeriesPlace($seriesId, $name, ${label ?? position})';
 }
 
 /// A book, whatever its edition: the audiobook and the paperback are the same one.
@@ -180,6 +188,25 @@ final class HardcoverBook {
 
   @override
   String toString() => 'HardcoverBook($id, $title)';
+}
+
+/// Hardcover numbers the main books of a series from 1 on, without a fraction.
+bool isMainPosition(double? position) =>
+    position != null &&
+    position >= 1 &&
+    position == position.truncateToDouble();
+
+/// What Hardcover calls a place in a series. Without that, nothing says which books a
+/// compilation has.
+String? readLabel(Json json) {
+  final label = json.optionalString('details');
+  final position = json.optionalDouble('position');
+  if (label != null || position == null || json['compilation'] == true) {
+    return label;
+  }
+  return position == position.truncateToDouble()
+      ? '${position.toInt()}'
+      : '$position';
 }
 
 HardcoverAuthor parseAuthor(Json json) => HardcoverAuthor(

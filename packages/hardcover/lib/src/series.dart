@@ -18,9 +18,12 @@ final class SeriesEntry {
   /// first book.
   final double? position;
 
-  /// [position] as text, or such as `1-3` for a compilation.
+  /// [position] as text, such as `1` or `1.5`, or such as `1-3` for a compilation.
   final String? label;
   final bool isCompilation;
+
+  /// Whether it is one of the main books of the series, and not something in between.
+  bool get isMain => !isCompilation && isMainPosition(position);
 
   Object get _values => (book, position, label, isCompilation);
 
@@ -96,7 +99,7 @@ SeriesEntry? parseSeriesEntry(Json json) {
   return SeriesEntry(
     book: parseBook(book),
     position: json.optionalDouble('position'),
-    label: json.optionalString('details'),
+    label: readLabel(json),
     isCompilation: json['compilation'] == true,
   );
 }
