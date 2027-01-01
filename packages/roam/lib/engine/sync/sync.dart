@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:dio/dio.dart' show CancelToken;
 import 'package:librofm/librofm.dart';
 import 'package:roam/engine/accounts/accounts.dart';
 import 'package:roam/engine/database/database.dart';
@@ -148,7 +147,7 @@ final class PositionSync {
         local != null &&
         local.isBeforeSync &&
         local.wantsHidden != null &&
-        local.wantsHidden != state.isHidden;
+        local.wantsHidden != state.isArchived;
     final isSynced = !keepsPosition && !keepsFinished && !keepsHidden;
     final (:position, :time, :duration) = _place(isbn, state.position, local);
     final nextChange = isSynced ? changedAt : _after(changedAt, changedAt);
@@ -251,7 +250,7 @@ final class PositionSync {
     final state = await client.bookState(isbn, cancelToken: cancelToken);
     _stopIfSignedOut(client);
     if (state == null) return;
-    if (state.isHidden case final isHidden?) {
+    if (state.isArchived case final isHidden?) {
       try {
         _database.writeHidden(
           isbn,
@@ -347,9 +346,9 @@ final class PositionSync {
     List<UnsyncedProgress> changes,
   ) async {
     if (changes.isEmpty) return;
-    final accepted = await client.syncPositions([
+    final UpdateResult(updated: accepted) = await client.updateBooks([
       for (final change in changes)
-        PositionUpdate(
+        BookUpdate(
           isbn: change.isbn,
           position: ListeningPosition(
             trackIndex: change.position.track,
@@ -357,7 +356,7 @@ final class PositionSync {
           ),
           listenedAt: change.listenedAt,
           changedAt: change.changedAt,
-          isHidden: change.isHidden,
+          isArchived: change.isHidden,
           isFinished: change.isFinished,
         ),
     ]);

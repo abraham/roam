@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:librofm/librofm.dart';
 import 'package:test/test.dart';
 
@@ -42,6 +41,17 @@ void main() {
         'https://libro.fm/api/v12/library?page=2',
       ]);
       expect(libroFm.requests.first.headers['Authorization'], 'Bearer token');
+    });
+
+    test('has the other books when one has no title', () async {
+      libroFm.answer(
+        page(1, [
+          {'isbn': 1, 'title': 'One'},
+          {'isbn': 2, 'title': ''},
+          {'isbn': 3},
+        ]),
+      );
+      expect((await client.library()).map((b) => b.title), ['One', '', '']);
     });
 
     test('is empty when nothing was bought', () async {
@@ -154,7 +164,7 @@ void main() {
       expect(state.position!.trackIndex, 3);
       expect(state.position!.offset, const Duration(milliseconds: 120500));
       expect(state.isFinished, isFalse);
-      expect(state.isHidden, isTrue);
+      expect(state.isArchived, isTrue);
       expect(state.listenedAt, DateTime.utc(2026, 9, 15, 13, 44, 12, 345));
     });
 
@@ -285,7 +295,7 @@ void main() {
     });
 
     test('does not guess whether the book is hidden', () async {
-      expect((await read({'track_index': 1}))!.isHidden, isNull);
+      expect((await read({'track_index': 1}))!.isArchived, isNull);
     });
   });
 
@@ -403,7 +413,7 @@ void main() {
         'expires_at': '2026-12-26T12:00:00Z',
       });
 
-      final manifest = await client.downloadManifest('978');
+      final manifest = (await client.mp3Manifest('978'))!;
 
       expect(
         '${libroFm.requests.single.uri}',
@@ -427,10 +437,7 @@ void main() {
         ],
         'tracks': <Object?>[],
       });
-      expect(
-        client.downloadManifest('978'),
-        throwsA(isA<LibroFmFormatException>()),
-      );
+      expect(client.mp3Manifest('978'), throwsA(isA<LibroFmFormatException>()));
     });
 
     Map<String, Object?> manifest(List<String> urls) => {
@@ -468,9 +475,12 @@ void main() {
       });
     }
 
-    test('has no M4B file when it is not found', () async {
-      libroFm.answer({}, status: 404, headers: {'server': 'nginx'});
+    test('has no files when they are not found', () async {
+      libroFm
+        ..answer({}, status: 404, headers: {'server': 'nginx'})
+        ..answer({}, status: 404, headers: {'server': 'nginx'});
       expect(await client.m4bManifest('978'), isNull);
+      expect(await client.mp3Manifest('978'), isNull);
     });
 
     test('does not mistake being blocked for a missing M4B file', () {
@@ -478,6 +488,63 @@ void main() {
       expect(
         client.m4bManifest('978'),
         throwsA(isA<LibroFmBlockedException>()),
+      );
+    });
+  });
+
+  group('a position in the whole book', () {
+    DownloadManifest audio(List<int?> seconds) => DownloadManifest(
+      parts: const [],
+      tracks: [
+        for (final (index, length) in seconds.indexed)
+          Track(
+            number: index + 1,
+            duration: length == null ? null : Duration(seconds: length),
+          ),
+      ],
+    );
+    ListeningPosition at(int track, int seconds) => ListeningPosition(
+      trackIndex: track,
+      offset: Duration(seconds: seconds),
+    );
+
+    test('is the same place as in its track', () {
+      final manifest = audio([10, 0, 300]);
+      for (final (time, position) in [
+        (0, at(0, 0)),
+        (9, at(0, 9)),
+        // Where one track ends, the next one starts. An empty one has no place.
+        (10, at(2, 0)),
+        (110, at(2, 100)),
+        // The file is longer than its tracks.
+        (320, at(2, 310)),
+      ]) {
+        expect(manifest.positionAt(Duration(seconds: time)), position);
+        expect(manifest.timeOf(position), Duration(seconds: time));
+      }
+      expect(manifest.positionAt(const Duration(seconds: -1)), at(0, 0));
+    });
+
+    test('is not known in other audio', () {
+      final manifest = audio([10, 300]);
+      expect(manifest.timeOf(at(2, 0)), isNull);
+      expect(manifest.timeOf(at(-1, 0)), isNull);
+      expect(manifest.timeOf(at(0, 70)), const Duration(seconds: 70));
+      expect(manifest.timeOf(at(0, 71)), isNull);
+      expect(audio([]).timeOf(at(0, 0)), isNull);
+      expect(audio([]).positionAt(Duration.zero), isNull);
+    });
+
+    test('is not guessed when the length of a track is missing', () {
+      final manifest = audio([10, null, 300]);
+      expect(manifest.timeOf(at(1, 5)), const Duration(seconds: 15));
+      expect(manifest.timeOf(at(2, 5)), isNull);
+      expect(manifest.positionAt(const Duration(seconds: 5)), at(0, 5));
+      expect(manifest.positionAt(const Duration(seconds: 15)), isNull);
+      // Nothing comes after the last one.
+      expect(
+        audio([10, null]).positionAt(const Duration(seconds: 15)),
+        at(1, 5),
       );
     });
   });
@@ -507,7 +574,7 @@ void main() {
             offset: Duration(milliseconds: 303029),
           ),
           isFinished: true,
-          isHidden: false,
+          isArchived: false,
         ),
       );
     });
@@ -523,25 +590,28 @@ void main() {
     });
   });
 
-  group('syncPositions', () {
+  group('updateBooks', () {
     test('sends when and where the listener was', () async {
       libroFm.answer({
         'updated_isbns': [9780593825969],
       });
 
-      final updated = await client.syncPositions([
-        PositionUpdate(
+      final result = await client.updateBooks([
+        BookUpdate(
           isbn: '9780593825969',
           position: const ListeningPosition(
             trackIndex: 2,
             offset: Duration(milliseconds: 12500),
           ),
           listenedAt: DateTime.utc(2026, 9, 15, 13, 44, 12, 345, 678),
-          isHidden: true,
+          isArchived: true,
         ),
       ]);
 
-      expect(updated, {'9780593825969'});
+      expect(
+        result,
+        const UpdateResult(updated: {'9780593825969'}, ignored: {}),
+      );
       final request = libroFm.requests.single;
       expect(request.uri.path, '/api/v12/library/sync_library');
       expect(request.data, {
@@ -563,8 +633,8 @@ void main() {
       libroFm.answer({
         'updated_isbns': [978],
       });
-      await client.syncPositions([
-        PositionUpdate(
+      await client.updateBooks([
+        BookUpdate(
           isbn: '978',
           position: const ListeningPosition(
             trackIndex: 0,
@@ -572,7 +642,7 @@ void main() {
           ),
           listenedAt: DateTime.utc(2026),
           changedAt: DateTime.utc(2026, 2),
-          isHidden: true,
+          isArchived: true,
         ),
       ]);
       expect(
@@ -586,18 +656,99 @@ void main() {
       );
     });
 
-    PositionUpdate update(String isbn, {bool? isFinished}) => PositionUpdate(
+    BookUpdate update(String isbn, {bool? isFinished}) => BookUpdate(
       isbn: isbn,
       isFinished: isFinished,
       position: const ListeningPosition(trackIndex: 0, offset: Duration.zero),
       listenedAt: DateTime.utc(2026),
-      isHidden: false,
+      isArchived: false,
     );
+
+    group('with an update of a book', () {
+      final played = BookState(
+        position: const ListeningPosition(
+          trackIndex: 3,
+          offset: Duration(seconds: 9),
+        ),
+        isArchived: true,
+        listenedAt: DateTime.utc(2026),
+        changedAt: DateTime.utc(2026, 2),
+      );
+      final at = DateTime.utc(2026, 3);
+      Book book(BookState? state) =>
+          Book(isbn: '978', title: 'A Book', state: state);
+
+      test('keeps the place and the time of listening when it is finished', () {
+        expect(
+          BookUpdate.of(book(played), at: at, isFinished: true),
+          BookUpdate(
+            isbn: '978',
+            position: played.position!,
+            listenedAt: played.listenedAt!,
+            changedAt: at,
+            isArchived: true,
+            isFinished: true,
+          ),
+        );
+      });
+
+      test('stays archived when the listener goes on', () {
+        const position = ListeningPosition(
+          trackIndex: 4,
+          offset: Duration.zero,
+        );
+        expect(
+          BookUpdate.of(book(played), at: at, position: position),
+          BookUpdate(
+            isbn: '978',
+            position: position,
+            listenedAt: at,
+            isArchived: true,
+          ),
+        );
+      });
+
+      test('prefers a state that is newer than the one of the book', () {
+        final update = BookUpdate.of(
+          book(const BookState(isArchived: false)),
+          state: played,
+          at: at,
+          isFinished: true,
+        );
+        expect((update.position, update.isArchived), (played.position, true));
+      });
+
+      test('starts a book that was never played', () {
+        final update = BookUpdate.of(
+          book(const BookState(isArchived: false)),
+          at: at,
+          isArchived: true,
+        );
+        expect(
+          update.position,
+          const ListeningPosition(trackIndex: 0, offset: Duration.zero),
+        );
+        expect((update.listenedAt, update.isArchived), (at, true));
+      });
+
+      test('never guesses whether it is archived', () {
+        for (final state in [null, const BookState()]) {
+          expect(
+            () => BookUpdate.of(book(state), at: at, isFinished: true),
+            throwsA(isA<LibroFmFormatException>()),
+          );
+          expect(
+            BookUpdate.of(book(state), at: at, isArchived: false).isArchived,
+            isFalse,
+          );
+        }
+      });
+    });
 
     for (final isFinished in [true, false]) {
       test('sends finished $isFinished as a string', () async {
         libroFm.answer({'updated_isbns': <Object?>[]});
-        await client.syncPositions([update('978', isFinished: isFinished)]);
+        await client.updateBooks([update('978', isFinished: isFinished)]);
         expect(
           libroFm.requests.single.data,
           containsPair('audiobooks', [containsPair('finished', '$isFinished')]),
@@ -608,7 +759,7 @@ void main() {
     for (final isbn in ['B00X', '0593825969', '0x1F']) {
       test('sends the ISBN $isbn as it is', () async {
         libroFm.answer({'updated_isbns': <Object?>[]});
-        await client.syncPositions([update(isbn)]);
+        await client.updateBooks([update(isbn)]);
         expect(
           libroFm.requests.single.data,
           containsPair('audiobooks', [containsPair('isbn', isbn)]),
@@ -616,16 +767,50 @@ void main() {
       });
     }
 
+    test('says which updates were ignored', () async {
+      libroFm.answer({
+        'updated_isbns': [2],
+      });
+      expect(
+        await client.updateBooks([update('1'), update('2'), update('3')]),
+        const UpdateResult(updated: {'2'}, ignored: {'1', '3'}),
+      );
+    });
+
+    for (final position in const [
+      ListeningPosition(trackIndex: -1, offset: Duration.zero),
+      ListeningPosition(trackIndex: 0, offset: Duration(seconds: -1)),
+    ]) {
+      test('sends nothing with a $position', () async {
+        await expectLater(
+          client.updateBooks([
+            update('1'),
+            BookUpdate(
+              isbn: '2',
+              position: position,
+              listenedAt: DateTime.utc(2026),
+              isArchived: false,
+            ),
+          ]),
+          throwsArgumentError,
+        );
+        expect(libroFm.requests, isEmpty);
+      });
+    }
+
     test('throws when the answer does not say what was updated', () {
       libroFm.answer(<String, Object?>{});
       expect(
-        client.syncPositions([update('978')]),
+        client.updateBooks([update('978')]),
         throwsA(isA<LibroFmFormatException>()),
       );
     });
 
     test('sends nothing when there is nothing to sync', () async {
-      expect(await client.syncPositions([]), isEmpty);
+      expect(
+        await client.updateBooks([]),
+        const UpdateResult(updated: {}, ignored: {}),
+      );
       expect(libroFm.requests, isEmpty);
     });
   });
@@ -633,15 +818,15 @@ void main() {
   group('timeouts', () {
     test('are set when the Dio has none', () async {
       libroFm.answer({'updated_isbns': <Object?>[]});
-      await client.syncPositions([
-        PositionUpdate(
+      await client.updateBooks([
+        BookUpdate(
           isbn: '978',
           position: const ListeningPosition(
             trackIndex: 0,
             offset: Duration.zero,
           ),
           listenedAt: DateTime.utc(2026),
-          isHidden: false,
+          isArchived: false,
         ),
       ]);
       final request = libroFm.requests.single;
@@ -697,6 +882,14 @@ void main() {
         expect('${libroFm.requests.single.uri}', expected);
       });
     }
+  });
+
+  test('signs out with its own token', () async {
+    libroFm.answer(<String, Object?>{});
+    await client.signOut();
+    final request = libroFm.requests.single;
+    expect((request.method, request.uri.path), ('POST', '/oauth/revoke'));
+    expect(request.data, {'token': 'token'});
   });
 
   test('finds the account ID', () async {

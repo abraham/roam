@@ -67,10 +67,16 @@ void main() {
     );
   });
 
-  test('does not blame the credentials when the client is blocked', () {
-    libroFm.answerText('', status: 401, headers: {'server': 'awselb/2.0'});
-    expect(signIn(), throwsA(isA<LibroFmBlockedException>()));
-  });
+  for (final (name, headers) in [
+    ('', {'server': 'awselb/2.0'}),
+    (', and a proxy hides that', {'server': 'proxy'}),
+    (', and a browser hides that', <String, String>{}),
+  ]) {
+    test('does not blame the credentials when the client is blocked$name', () {
+      libroFm.answerText('', status: 401, headers: headers);
+      expect(signIn(), throwsA(isA<LibroFmBlockedException>()));
+    });
+  }
 
   test('keeps the password out of errors', () async {
     libroFm.fail(

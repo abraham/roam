@@ -11,9 +11,15 @@ final class LibroFmConfig {
 
   /// Identifies the app that makes the requests, and how to reach whoever makes it,
   /// such as `my_app (+https://example.com)`.
+  ///
+  /// Browsers send their own instead, so a proxy for them has to set this.
   final String userAgent;
 
-  /// Has to use HTTPS, except for a server on this device.
+  /// Where to send requests: Libro.fm, or a proxy for it, which can have a path. Web apps
+  /// need one, since Libro.fm refuses requests from other sites.
+  ///
+  /// The proxy gets passwords and access tokens, so only use your own. Has to use HTTPS,
+  /// except for a server on this device.
   final String baseUrl;
 
   /// The version of Libro.fm's own Android app to be compatible with.

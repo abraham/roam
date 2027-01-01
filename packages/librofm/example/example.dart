@@ -3,7 +3,6 @@
 //     dart run example/example.dart
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:librofm/librofm.dart';
 
 Future<void> main() async {
@@ -15,8 +14,8 @@ Future<void> main() async {
       email: _ask('Libro.fm email: '),
       password: _ask('Password: ', isSecret: true),
     );
+    final client = LibroFmClient(dio, accessToken: token, config: config);
     try {
-      final client = LibroFmClient(dio, accessToken: token, config: config);
       for (final Book(:title, :state) in await client.library()) {
         if (state case BookState(:final position?, isFinished: false)) {
           print('$title: track ${position.trackIndex + 1}, ${position.offset}');
@@ -24,7 +23,7 @@ Future<void> main() async {
       }
     } finally {
       // It has no expiry date.
-      await auth.revoke(token);
+      await client.signOut();
     }
   } on LibroFmException catch (e) {
     print(e);

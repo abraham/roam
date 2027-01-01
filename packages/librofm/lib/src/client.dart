@@ -2,11 +2,12 @@ import 'package:dio/dio.dart';
 
 import 'api.dart';
 import 'book.dart';
+import 'book_update.dart';
 import 'config.dart';
 import 'download_manifest.dart';
 import 'exceptions.dart';
 import 'json.dart';
-import 'listening_position.dart';
+import 'update_result.dart';
 
 /// Reads the library of a signed-in listener and syncs their progress.
 ///
@@ -56,6 +57,12 @@ class LibroFmClient {
     cancelToken: cancelToken,
   )).id('resource_owner_id');
 
+  /// Makes the access token unusable, here and everywhere else. Succeeds if it already was.
+  ///
+  /// Everything else throws a [LibroFmUnauthorizedException] from then on.
+  Future<void> signOut({CancelToken? cancelToken}) =>
+      _api.revoke(_accessToken, cancelToken: cancelToken);
+
   /// Every book in the library, one request per page.
   ///
   /// Throws rather than returning part of the library, so a book that is
@@ -92,22 +99,28 @@ class LibroFmClient {
         : BookState.fromJson(json.object('user_metadata'));
   }
 
-  /// The MP3 files of a book, in zips. The links expire, so ask for them right
-  /// before downloading.
-  Future<DownloadManifest> downloadManifest(
+  /// The MP3 files of a book, in zips, or null if Libro.fm doesn't find any, such as for
+  /// a book that isn't in the library.
+  ///
+  /// The links expire, so ask for them right before downloading.
+  Future<DownloadManifest?> mp3Manifest(
     String isbn, {
     CancelToken? cancelToken,
-  }) async => parseDownloadManifest(
-    await _get(
+  }) async {
+    final json = await _getOrNull(
       '/api/v10/download-manifest',
       query: {'isbn': isbn},
       cancelToken: cancelToken,
-    ),
-  );
+    );
+    return json == null ? null : parseDownloadManifest(json);
+  }
 
-  /// The book as a single M4B file, or null if there is none.
+  /// The book as a single M4B file, or null if Libro.fm doesn't find one.
   ///
-  /// The links expire, like those of [downloadManifest].
+  /// That doesn't say whether the book is in the library. If it matters, [bookState] does.
+  /// Books in the library can still have MP3 files, from [mp3Manifest].
+  ///
+  /// The links expire, like those of [mp3Manifest].
   Future<DownloadManifest?> m4bManifest(
     String isbn, {
     CancelToken? cancelToken,
@@ -127,17 +140,28 @@ class LibroFmClient {
     return isM4b ? manifest : null;
   }
 
-  /// Sends listening positions, and returns the ISBNs that Libro.fm updated.
+  /// Saves where the listener is in books, and whether those are finished or
+  /// archived. Libro.fm ignores updates of books that changed after
+  /// [BookUpdate.changedAt].
   ///
-  /// Books that changed after [PositionUpdate.changedAt] are left out, and stay
-  /// as they are.
   /// It may take around 10 seconds before [library] returns the new positions.
   /// Libro.fm may have saved them even if this is cancelled or fails.
-  Future<Set<String>> syncPositions(
-    List<PositionUpdate> updates, {
+  ///
+  /// Throws an [ArgumentError], and sends nothing, if a position is negative.
+  Future<UpdateResult> updateBooks(
+    List<BookUpdate> updates, {
     CancelToken? cancelToken,
   }) async {
-    if (updates.isEmpty) return const {};
+    for (final BookUpdate(:position) in updates) {
+      if (position.trackIndex < 0 || position.offset.isNegative) {
+        throw ArgumentError.value(
+          position,
+          'updates',
+          'has a negative position',
+        );
+      }
+    }
+    if (updates.isEmpty) return const UpdateResult(updated: {}, ignored: {});
     final json = await _api.send(
       'POST',
       '/api/v12/library/sync_library',
@@ -148,7 +172,7 @@ class LibroFmClient {
           for (final update in updates)
             {
               'isbn': _isbn(update.isbn),
-              'hide': update.isHidden,
+              'hide': update.isArchived,
               // Has to be a string: Libro.fm takes the boolean true for false.
               'finished': update.isFinished?.toString(),
               'track_index': update.position.trackIndex,
@@ -160,7 +184,13 @@ class LibroFmClient {
       },
     );
     if (json['updated_isbns'] case final List<Object?> isbns) {
-      return {for (final isbn in isbns) '$isbn'};
+      final updated = {for (final isbn in isbns) '$isbn'};
+      return UpdateResult(
+        updated: updated,
+        ignored: {
+          for (final update in updates) update.isbn,
+        }.difference(updated),
+      );
     }
     throw const LibroFmFormatException('"updated_isbns" is invalid');
   }

@@ -122,7 +122,7 @@ extension BookTables on AppDatabase {
           book.publicationDate?.millisecondsSinceEpoch,
           book.duration?.inMilliseconds,
           cover != null && cover.isScheme('https') ? '$cover' : null,
-          _int(book.state?.isHidden),
+          _int(book.state?.isArchived),
           book.state?.changedAt?.millisecondsSinceEpoch,
         ]);
       }

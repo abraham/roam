@@ -41,10 +41,13 @@ final class StoreBook {
 
 /// What Libro.fm sells. Needs no account, and doesn't say which listener is asking.
 class LibroFmStore {
-  LibroFmStore(Dio dio, {required this._config}) : _api = Api(dio, _config);
+  LibroFmStore(Dio dio, {required LibroFmConfig config})
+    : _api = Api(dio, config);
 
   final Api _api;
-  final LibroFmConfig _config;
+
+  /// Where people go, also if requests go to a proxy.
+  static const _site = 'libro.fm';
 
   /// The audiobook with this ISBN, or null if Libro.fm doesn't have it.
   Future<StoreBook?> book(String isbn, {CancelToken? cancelToken}) async {
@@ -64,7 +67,7 @@ class LibroFmStore {
     final book = Book.fromJson(data.object('audiobook'));
     return StoreBook(
       book,
-      page: Uri.parse(_config.baseUrl).resolve('/audiobooks/${book.isbn}'),
+      page: Uri.https(_site, '/audiobooks/${book.isbn}'),
       canBuy: purchase.optionalBool('purchase_available') ?? false,
       canPreorder: purchase.optionalBool('preorder_available') ?? false,
     );
@@ -72,5 +75,5 @@ class LibroFmStore {
 
   /// The page that looks for [text] in the store, for the browser.
   static Uri searchPage(String text) =>
-      Uri.https('libro.fm', '/search', {'q': text});
+      Uri.https(_site, '/search', {'q': text});
 }
