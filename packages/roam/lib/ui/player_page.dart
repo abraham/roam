@@ -111,10 +111,7 @@ class PlayerPage extends StatelessWidget {
                               child: text,
                             ),
                           ),
-                          _Started(
-                            store,
-                            child: _Place(store, state, book?.progress),
-                          ),
+                          _Started(store, child: _Place(store, state)),
                           const SizedBox(height: 16),
                           _buttons(state),
                           const SizedBox(height: 16),
@@ -278,111 +275,124 @@ class _Started extends StatelessWidget {
   }
 }
 
-/// The chapter and the seek bar.
+/// The chapter and its seek bar, which is for the whole book if that has no chapters.
 class _Place extends StatefulWidget {
-  const _Place(this.store, this.state, this.progress);
+  const _Place(this.store, this.state);
 
   final AppStore store;
   final PlaybackState state;
-
-  /// About where the book will start.
-  final BookProgress? progress;
 
   @override
   State<_Place> createState() => _PlaceState();
 }
 
 class _PlaceState extends State<_Place> {
-  /// Where the listener drags to.
-  Duration? _dragged;
+  /// Where the listener drags to. The chapter stays the same until they let go, although
+  /// its end is where the next one starts, and the book can go on in the meantime.
+  ({int? chapter, Duration position})? _dragged;
 
   AppStore get _store => widget.store;
   bool get _isWaiting => _store.playback.state.value == null;
 
   @override
+  void didUpdateWidget(_Place oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Another book has other chapters.
+    if (oldWidget.state.isbn != widget.state.isbn) _dragged = null;
+  }
+
+  @override
   Widget build(BuildContext context) => PositionBuilder(
     _store.playback,
     instead: widget.state,
-    builder: (context, state, position) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_isWaiting)
-          // Most books have chapters, so nothing moves once they are there.
-          const SizedBox(height: 64)
-        else if (_store.playback.chapters.length > 1)
-          _chapter(context, state, _dragged ?? position),
-        const SizedBox(height: 16),
-        _seekBar(context, state, _dragged ?? position),
-      ],
-    ),
+    builder: (context, state, position) {
+      final chapters = _store.playback.chapters;
+      final (:chapter, position: shown) =
+          _dragged ??
+          (chapter: chapterAt(chapters, position), position: position);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_isWaiting)
+            // Most books have chapters, so nothing moves once they are there.
+            const SizedBox(height: 64)
+          else if (chapters.length > 1)
+            _chapter(context, chapters, chapter ?? 0),
+          const SizedBox(height: 16),
+          _seekBar(context, state, chapter, shown),
+        ],
+      );
+    },
   );
 
   /// The chapter that plays, between buttons for the ones next to it.
   Widget _chapter(
     BuildContext context,
-    PlaybackState state,
-    Duration position,
-  ) {
-    final chapters = _store.playback.chapters;
-    final index = chapterAt(chapters, position) ?? 0;
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.skip_previous_rounded),
-            tooltip: 'Previous chapter',
-            onPressed: _store.previousChapter,
-          ),
-          Expanded(
-            child: Tooltip(
-              message: 'All chapters',
-              child: TextButton(
-                onPressed: () => openPlayingChapters(context, _store),
-                child: Text(
-                  chapters[index].title,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+    List<ChapterView> chapters,
+    int index,
+  ) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: Row(
+      children: [
+        IconButton(
+          icon: const Icon(Icons.skip_previous_rounded),
+          tooltip: 'Previous chapter',
+          onPressed: _store.previousChapter,
+        ),
+        Expanded(
+          child: Tooltip(
+            message: 'All chapters',
+            child: TextButton(
+              onPressed: () => openPlayingChapters(context, _store),
+              child: Text(
+                chapters[index].title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),
-          IconButton(
-            icon: const Icon(Icons.skip_next_rounded),
-            tooltip: 'Next chapter',
-            onPressed: index + 1 < chapters.length ? _store.nextChapter : null,
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+        IconButton(
+          icon: const Icon(Icons.skip_next_rounded),
+          tooltip: 'Next chapter',
+          onPressed: index + 1 < chapters.length ? _store.nextChapter : null,
+        ),
+      ],
+    ),
+  );
 
   Widget _seekBar(
     BuildContext context,
     PlaybackState state,
+    int? chapter,
     Duration position,
   ) {
-    final duration = state.duration;
-    final end = (duration ?? position).inMilliseconds.toDouble();
+    final (:start, :end) = chapterRange(
+      _store.playback.chapters,
+      chapter,
+      state.duration,
+    );
+    final played = position - start;
+    final length = ((end ?? position) - start).inMilliseconds.toDouble();
+    Duration at(double value) => start + Duration(milliseconds: value.round());
     return Column(
       children: [
         _SeekSteps(
           _store,
           position,
-          duration,
+          state.duration,
           child: Slider(
-            max: _isWaiting ? 100 : end,
-            value: _isWaiting
-                ? (widget.progress?.percent ?? 0).toDouble()
-                : position.inMilliseconds.toDouble().clamp(0, end),
-            onChanged: duration == null && !_isWaiting
+            // The chapter isn't known while the book starts, so the bar is empty.
+            max: _isWaiting ? 1 : length,
+            value: played.inMilliseconds.toDouble().clamp(0, length),
+            onChanged: state.duration == null && !_isWaiting
                 ? null
                 : (value) => setState(
-                    () => _dragged = Duration(milliseconds: value.round()),
+                    () => _dragged = (chapter: chapter, position: at(value)),
                   ),
             onChangeEnd: (value) {
-              _store.player.seekTo(Duration(milliseconds: value.round()));
+              _store.player.seekTo(at(value));
               setState(() => _dragged = null);
             },
           ),
@@ -396,11 +406,9 @@ class _PlaceState extends State<_Place> {
               children: [
                 // As wide as there is space, so the times are at the ends.
                 const SizedBox(width: double.infinity),
-                Text(_isWaiting ? '' : formatTime(position)),
-                if (duration != null)
-                  Text(
-                    '-${formatTime(atSpeed(duration - position, state.speed))}',
-                  ),
+                Text(_isWaiting ? '' : formatTime(played)),
+                if (end != null)
+                  Text('-${formatTime(atSpeed(end - position, state.speed))}'),
               ],
             ),
           ),
@@ -425,6 +433,15 @@ class _SeekSteps extends StatelessWidget {
   final Duration? duration;
   final Widget child;
 
+  /// As time in the chapter, which can be the one before or after.
+  String _describe(Duration position) {
+    final chapters = store.playback.chapters;
+    final chapter = chapterAt(chapters, position);
+    return describeTime(
+      position - chapterRange(chapters, chapter, duration).start,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = store.settings.value;
@@ -436,10 +453,12 @@ class _SeekSteps extends StatelessWidget {
     return Semantics(
       container: true,
       slider: true,
-      label: 'Position',
-      value: describeTime(position),
-      decreasedValue: describeTime(back.isNegative ? Duration.zero : back),
-      increasedValue: describeTime(forward > end ? end : forward),
+      label: store.playback.chapters.length > 1
+          ? 'Position in the chapter'
+          : 'Position',
+      value: _describe(position),
+      decreasedValue: _describe(back.isNegative ? Duration.zero : back),
+      increasedValue: _describe(forward > end ? end : forward),
       onDecrease: store.skipBack,
       onIncrease: store.skipForward,
       child: ExcludeSemantics(

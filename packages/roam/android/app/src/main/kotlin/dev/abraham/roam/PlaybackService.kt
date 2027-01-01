@@ -2,6 +2,7 @@ package dev.abraham.roam
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -9,6 +10,7 @@ import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -22,7 +24,8 @@ import com.google.common.util.concurrent.SettableFuture
 /**
  * Plays audio, and lets the notification, lock screen, and headsets control it.
  *
- * Knows nothing about books. [PlayerChannel] tells it what to play.
+ * Those only see the chapter that plays, through a [ChapterPlayer]. [PlayerChannel] tells
+ * [player] what to play, which has the whole book.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -42,6 +45,7 @@ class PlaybackService : MediaSessionService() {
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_LOCAL)
                 .build()
+        PlaybackService.player = player
         chapterPlayer = ChapterPlayer(player)
         val openApp =
             PendingIntent.getActivity(
@@ -105,8 +109,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         Skips.onChanged = {}
+        player = null
         session?.run {
-            player.release()
+            chapterPlayer.release()
             release()
         }
         session = null
@@ -132,24 +137,14 @@ class PlaybackService : MediaSessionService() {
             }
             return future
         }
+    }
 
-        /** Controllers can't send where a file is, except as a request like this. */
-        override fun onAddMediaItems(
-            mediaSession: MediaSession,
-            controller: MediaSession.ControllerInfo,
-            mediaItems: List<MediaItem>,
-        ): ListenableFuture<List<MediaItem>> {
-            if (controller.packageName != packageName) {
-                return Futures.immediateFailedFuture(SecurityException())
-            }
-            return Futures.immediateFuture(mediaItems.map(::playable))
-        }
+    companion object {
+        /** Only for this app, and only while the service runs. */
+        var player: Player? = null
+            private set
     }
 }
-
-/** An item with its file where the player looks for it. */
-fun playable(item: MediaItem): MediaItem =
-    item.buildUpon().setUri(item.requestMetadata.mediaUri).build()
 
 /** Where the chapters of an item start, in milliseconds. */
 const val CHAPTER_STARTS = "dev.abraham.roam.CHAPTER_STARTS"
@@ -176,24 +171,44 @@ object Skips {
 }
 
 /**
- * Makes next and previous lead to chapters, for headsets and Android's controls. A book is
- * one item, so they would do nothing, or throw the listener back to its start.
+ * What Android and headsets see of a book: the chapter that plays, as if it was all there is.
+ * A book without chapters is there as a whole.
  *
- * Also skips as far as [Skips] says, which ExoPlayer can't change once it is built.
+ * Next and previous lead to chapters, and the skip buttons go as far as [Skips] says, also
+ * into another chapter.
  */
 @OptIn(UnstableApi::class)
 private class ChapterPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
+    private class Chapter(val index: Int, val startMs: Long, val endMs: Long?) {
+        val lengthMs = endMs?.let { it - startMs }
+
+        /** As time in the chapter. */
+        fun place(bookMs: Long) = (bookMs - startMs).coerceIn(0, lengthMs ?: Long.MAX_VALUE)
+    }
+
     private val starts get() = chapterStarts(player.currentMediaItem)
+    private val durationMs get() = player.duration.takeIf { it != C.TIME_UNSET }
+
+    /** What the last state was about, which is what a position from outside is in. */
+    private var shown: Chapter? = null
+
+    private val handler = Handler(player.applicationLooper)
+
+    /** The player says nothing when one chapter goes on into the next. */
+    private val enterNext = Runnable { invalidateState() }
 
     fun updateSkips() = invalidateState()
 
     override fun getState(): State {
         val state = super.getState()
+        val chapter = chapter()
+        shown = chapter
+        enterNextLater(chapter)
         val commands =
             state.availableCommands.buildUpon()
-                .addIf(Player.COMMAND_SEEK_TO_PREVIOUS, starts.size > 1)
-                .addIf(Player.COMMAND_SEEK_TO_NEXT, starts.size > 1)
-        if (starts.size <= 1) {
+                .addIf(Player.COMMAND_SEEK_TO_PREVIOUS, chapter != null)
+                .addIf(Player.COMMAND_SEEK_TO_NEXT, chapter != null)
+        if (chapter == null) {
             commands.removeAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_NEXT)
         }
         // These are about whole books.
@@ -201,11 +216,63 @@ private class ChapterPlayer(player: Player) : ForwardingSimpleBasePlayer(player)
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
         )
-        return state.buildUpon()
-            .setAvailableCommands(commands.build())
-            .setSeekBackIncrementMs(Skips.backMs)
-            .setSeekForwardIncrementMs(Skips.forwardMs)
-            .build()
+        val builder =
+            state.buildUpon()
+                .setAvailableCommands(commands.build())
+                .setSeekBackIncrementMs(Skips.backMs)
+                .setSeekForwardIncrementMs(Skips.forwardMs)
+        if (chapter != null) builder.show(chapter, state)
+        return builder.build()
+    }
+
+    /** Each chapter is another item, so Android hears about its length and position. */
+    private fun State.Builder.show(
+        chapter: Chapter,
+        state: State,
+    ) {
+        val item = player.currentMediaItem ?: return
+        setPlaylist(
+            listOf(
+                MediaItemData.Builder(item.mediaId to chapter.index)
+                    .setMediaItem(item)
+                    .setMediaMetadata(player.mediaMetadata)
+                    .setTracks(player.currentTracks)
+                    .setIsSeekable(player.isCurrentMediaItemSeekable)
+                    .setDurationUs(chapter.lengthMs?.let(Util::msToUs) ?: C.TIME_UNSET)
+                    .build(),
+            ),
+        )
+        setContentPositionMs { chapter.place(state.contentPositionMsSupplier.get()) }
+        setContentBufferedPositionMs {
+            chapter.place(state.contentBufferedPositionMsSupplier.get())
+        }
+        if (state.hasPositionDiscontinuity) {
+            setPositionDiscontinuity(
+                state.positionDiscontinuityReason,
+                chapter.place(state.discontinuityPositionMs),
+            )
+        }
+    }
+
+    /** Null for a book without chapters. */
+    private fun chapter(): Chapter? {
+        val starts = starts
+        if (starts.size <= 1) return null
+        val index = starts.indexOfLast { it <= player.currentPosition }
+        if (index < 0) return null
+        val start = starts[index]
+        // The file can be shorter than its chapters.
+        val end = listOfNotNull(starts.getOrNull(index + 1), durationMs).minOrNull()
+        return Chapter(index, start, end?.coerceAtLeast(start))
+    }
+
+    /** The device is awake while something plays, so a [Handler] is on time. */
+    private fun enterNextLater(chapter: Chapter?) {
+        handler.removeCallbacks(enterNext)
+        if (chapter == null || !player.isPlaying) return
+        val next = starts.getOrNull(chapter.index + 1) ?: return
+        val left = (next - player.currentPosition) / player.playbackParameters.speed
+        handler.postDelayed(enterNext, left.toLong().coerceAtLeast(MIN_WAIT_MS))
     }
 
     override fun handleSeek(
@@ -219,7 +286,12 @@ private class ChapterPlayer(player: Player) : ForwardingSimpleBasePlayer(player)
                 Player.COMMAND_SEEK_TO_NEXT -> starts.firstOrNull { it > now }
                 Player.COMMAND_SEEK_TO_PREVIOUS ->
                     starts.lastOrNull { it <= now - CHAPTER_START_MS } ?: 0
-                Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD -> positionMs
+                // The given position would be one in the same chapter.
+                Player.COMMAND_SEEK_BACK -> (now - Skips.backMs).coerceAtLeast(0)
+                Player.COMMAND_SEEK_FORWARD ->
+                    (now + Skips.forwardMs).coerceAtMost(durationMs ?: Long.MAX_VALUE)
+                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_MEDIA_ITEM ->
+                    (shown?.startMs ?: 0) + positionMs.takeIf { it != C.TIME_UNSET }.orZero()
                 else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
             }
         // There is no chapter after the last one.
@@ -227,8 +299,18 @@ private class ChapterPlayer(player: Player) : ForwardingSimpleBasePlayer(player)
         return Futures.immediateVoidFuture()
     }
 
+    override fun handleRelease(): ListenableFuture<*> {
+        handler.removeCallbacks(enterNext)
+        return super.handleRelease()
+    }
+
+    private fun Long?.orZero() = this ?: 0
+
     private companion object {
         /** Further into a chapter than this, previous leads to its start. Also in AppStore. */
         const val CHAPTER_START_MS = 3_000L
+
+        /** In case the player isn't there yet when it should be. */
+        const val MIN_WAIT_MS = 10L
     }
 }
