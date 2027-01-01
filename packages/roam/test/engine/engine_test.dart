@@ -592,26 +592,71 @@ void main() {
       },
     );
 
-    test('uses each refresh token once, also for requests at the same '
-        'time', () async {
-      final libroFm = device.libroFm..connected.add('hc_rt_old');
+    /// With tokens as version 0.2.0 saved them.
+    (Connection, _MemoryTokens) connection({
+      required DateTime expiresAt,
+      String refreshToken = 'hc_rt_old',
+    }) {
+      device.libroFm.connected.add(refreshToken);
       final tokens = _MemoryTokens()
         ..token = jsonEncode({
-          'access_token': 'hc_at_old',
-          'refresh_token': 'hc_rt_old',
-          'expires_at': 0,
+          'access_token': 'hc_at_999',
+          'refresh_token': refreshToken,
+          'expires_at': expiresAt.millisecondsSinceEpoch,
         });
-      final connection = Connection(
-        (_) {},
-        clientId: 'id',
-        tokens: tokens,
-        signIn: _MemoryTokens(),
-        dio: Dio()..httpClientAdapter = libroFm,
-        onConnected: () {},
-      )..start();
+      return (
+        Connection(
+          (_) {},
+          clientId: 'id',
+          tokens: tokens,
+          signIn: _MemoryTokens(),
+          dio: Dio()..httpClientAdapter = device.libroFm,
+          onConnected: () {},
+        )..start(),
+        tokens,
+      );
+    }
+
+    test('stays connected after an update from version 0.2.0', () async {
+      final (connected, _) = connection(
+        expiresAt: DateTime.now().add(const Duration(days: 3)),
+      );
+      await connected.ask((client) => client.booksByIsbn([isbn]));
+      expect(
+        device.libroFm.requests.single.headers['Authorization'],
+        'Bearer hc_at_999',
+      );
+    });
+
+    test(
+      'stays disconnected when its tokens are replaced after that',
+      () async {
+        for (var steps = 0; steps < 30; steps++) {
+          final (connected, tokens) = connection(
+            expiresAt: DateTime(2026),
+            refreshToken: 'hc_rt_old_$steps',
+          );
+          final asked = connected
+              .ask((client) => client.booksByIsbn([isbn]))
+              .then<void>((_) {}, onError: (_) {});
+          await pumpEventQueue(times: steps);
+          await connected.disconnect();
+          await asked;
+          await pumpEventQueue(times: 100);
+          expect(await connected.isConnected, isFalse, reason: 'after $steps');
+          expect(tokens.token, isNull, reason: 'after $steps');
+          expect(device.libroFm.connected, isEmpty, reason: 'after $steps');
+        }
+      },
+    );
+
+    test('uses each refresh token once, also for requests at the same '
+        'time', () async {
+      final libroFm = device.libroFm;
+      final (connected, tokens) = connection(expiresAt: DateTime(2026));
       await Future.wait([
         for (var i = 0; i < 3; i++)
-          connection.ask((client) => client.booksByIsbn([isbn])),
+          connected.ask((client) => client.booksByIsbn([isbn])),
       ]);
       expect(libroFm.requestsTo('/oauth2/token'), hasLength(1));
       expect(tokens.token, contains(libroFm.connected.single));
@@ -649,10 +694,13 @@ void main() {
       await untilCounted();
     }
 
+    /// Right before an access token ends.
+    const almostWeek = Duration(days: 6, hours: 23, minutes: 58);
+
     test('gets new tokens before the old ones end, and keeps them', () async {
       await settle();
       final before = device.libroFm.connected.single;
-      device.pass(const Duration(days: 6, hours: 1));
+      device.pass(almostWeek);
       buyBook(4);
       await device.refresh();
       await device.until(() => matches().length == 4);
@@ -663,7 +711,7 @@ void main() {
       // The new one is what is used next.
       device
         ..restart()
-        ..pass(const Duration(days: 6, hours: 1));
+        ..pass(almostWeek);
       buyBook(5);
       await device.refresh();
       await device.until(() => matches().length == 5);
@@ -673,7 +721,7 @@ void main() {
     test('goes on with the old tokens while there are no new ones', () async {
       await settle();
       device.libroFm.isRefreshDown = true;
-      device.pass(const Duration(days: 6, hours: 1));
+      device.pass(almostWeek);
       buyBook(4);
       await device.refresh();
       await device.until(() => matches().length == 4);
@@ -735,6 +783,35 @@ void main() {
       expect(matches(), hasLength(4));
       await device.refresh();
       await device.until(() => matches().length == 5);
+    });
+
+    test('goes on after that without asking for the same again', () async {
+      for (var i = 4; i <= 60; i++) {
+        buyBook(i);
+      }
+      final libroFm = device.libroFm;
+      libroFm.onCatalogQuery = (name) {
+        if (name != 'BooksByTitle') return;
+        libroFm
+          ..onCatalogQuery = null
+          ..hardcoverWait = const Duration(seconds: 40);
+      };
+      await device.signIn();
+      await connect();
+      await device.until(() => libroFm.catalogQueries.length == 3);
+      await pumpEventQueue();
+      device.pass(const Duration(seconds: 40));
+      await device.until(() => libroFm.catalogQueries.length == 4);
+      expect(libroFm.catalogQueries, [
+        'BooksByIsbn',
+        for (var i = 0; i < 3; i++) 'BooksByTitle',
+      ]);
+      final [first, limited, again] = [
+        for (final request in libroFm.requestsTo('/v1/graphql').skip(1))
+          ((request.data as Map)['variables'] as Map)['titles'] as List,
+      ];
+      expect(again, limited);
+      expect(first.toSet().intersection(again.toSet()), isEmpty);
     });
 
     test('forgets the books when it is disconnected, also while they are '

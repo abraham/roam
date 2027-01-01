@@ -9,9 +9,6 @@ import 'package:roam/engine/report.dart';
 import 'package:roam/model/catalog_state.dart';
 import 'package:roam/model/messages.dart';
 
-/// What lets Roam in, and until when.
-typedef _Login = ({String access, String refresh, DateTime expiresAt});
-
 /// The connection to the listener's account of Hardcover, which is separate from the one
 /// of Libro.fm. It only lets Roam read what everyone can see there.
 final class Connection {
@@ -24,10 +21,6 @@ final class Connection {
     required this._dio,
     required this._onConnected,
   });
-
-  /// How long before its end an access token is replaced, so there is time to try that
-  /// again.
-  static const _margin = Duration(days: 1);
 
   /// Longer than this, Hardcover means the limit for the day.
   static const _maxWait = Duration(minutes: 1);
@@ -54,9 +47,12 @@ final class Connection {
   final Dio _dio;
   final void Function() _onConnected;
 
-  /// Null without an account.
-  _Login? _login;
-  Future<_Login>? _refreshing;
+  /// Null without an account. There is only one at a time, since it replaces the tokens
+  /// itself: Hardcover disconnects the account if a refresh token is used twice.
+  HardcoverClient? _client;
+
+  /// Those that [_client] uses.
+  HardcoverTokens? _current;
   Future<void>? _tokensRead;
   var _isFinishing = false;
 
@@ -79,14 +75,7 @@ final class Connection {
   Future<void> _readTokens() async {
     try {
       if (await _tokens.read() case final saved?) {
-        final json = jsonDecode(saved) as Map<String, Object?>;
-        _login = (
-          access: json['access_token']! as String,
-          refresh: json['refresh_token']! as String,
-          expiresAt: isExpired
-              ? clock.now()
-              : DateTime.fromMillisecondsSinceEpoch(json['expires_at']! as int),
-        );
+        _use(_parse(saved));
       }
     } catch (error, stack) {
       // Android can lose the key. Connecting again makes a new one.
@@ -95,9 +84,37 @@ final class Connection {
     _emitState();
   }
 
+  static HardcoverTokens _parse(String saved) {
+    final json = jsonDecode(saved) as Map<String, Object?>;
+    return HardcoverTokens.fromJson({
+      ...json,
+      if (isExpired)
+        'expires_at': clock.now().toUtc().toIso8601String()
+      // Up to version 0.2.0.
+      else if (json['expires_at'] case final int milliseconds)
+        'expires_at': DateTime.fromMillisecondsSinceEpoch(
+          milliseconds,
+          isUtc: true,
+        ).toIso8601String(),
+    });
+  }
+
+  void _use(HardcoverTokens tokens) {
+    late final HardcoverClient client;
+    client = HardcoverClient.connected(
+      _dio,
+      auth: _auth,
+      tokens: tokens,
+      onTokens: (tokens) => _replace(client, tokens),
+      config: _config,
+    );
+    _client = client;
+    _current = tokens;
+  }
+
   void _emitState() => _emit(
     CatalogChanged(
-      _login == null ? CatalogState.disconnected : CatalogState.connected,
+      _client == null ? CatalogState.disconnected : CatalogState.connected,
     ),
   );
 
@@ -156,128 +173,90 @@ final class Connection {
       await _signIn.delete();
       rethrow;
     }
-    final login = _loginOf(tokens);
     if (_isStopped) {
-      unawaited(_revoke(login));
+      unawaited(_revoke(tokens));
       return ConnectProblem.cancelled;
     }
     try {
       await _signIn.delete();
-      await _write(login);
+      await _write(tokens);
     } catch (_) {
-      unawaited(_revoke(login));
+      unawaited(_revoke(tokens));
       rethrow;
     }
     // While the tokens were written.
     if (_isStopped) {
       await _tokens.delete();
-      unawaited(_revoke(login));
+      unawaited(_revoke(tokens));
       return ConnectProblem.cancelled;
     }
-    _login = login;
+    _use(tokens);
     _emitState();
     _onConnected();
     return null;
   }
 
-  static _Login _loginOf(HardcoverTokens tokens) => (
-    access: tokens.accessToken,
-    refresh: tokens.refreshToken,
-    expiresAt: tokens.expiresAt,
-  );
-
-  Future<void> _write(_Login login) => _tokens.write(
-    jsonEncode({
-      'access_token': login.access,
-      'refresh_token': login.refresh,
-      'expires_at': login.expiresAt.millisecondsSinceEpoch,
-    }),
-  );
+  Future<void> _write(HardcoverTokens tokens) =>
+      _tokens.write(jsonEncode(tokens));
 
   Future<bool> get isConnected async {
     await _tokensRead;
-    return _login != null;
+    return _client != null;
   }
 
-  /// Runs one request with the account. Replaces its access token if that ends soon, or
-  /// doesn't work anymore, and waits if there were too many requests.
+  /// Runs one request with the account, and waits if there were too many. [request] is
+  /// called again after that.
   ///
   /// Throws a [HardcoverUnauthorizedException] if the account is gone, and a
   /// [HardcoverCancelledException] if it isn't wanted anymore.
   Future<T> ask<T>(Future<T> Function(HardcoverClient client) request) async {
-    var login = await _current();
+    await _tokensRead;
+    final client = _client;
+    if (client == null) throw const HardcoverCancelledException();
     var hasWaited = false;
     while (true) {
       try {
-        return await request(
-          HardcoverClient(_dio, accessToken: login.access, config: _config),
-        );
-      } on HardcoverUnauthorizedException {
-        // Someone can have replaced it since. The new one has to work.
-        final next = _login == login ? await _refresh(login) : _login;
-        if (next == null || next == login) rethrow;
-        login = next;
+        return await request(client);
+      } on HardcoverUnauthorizedException catch (error) {
+        // Only then, its tokens can't be replaced anymore.
+        if (error.error == 'invalid_grant') await _forget(client);
+        rethrow;
       } on HardcoverRateLimitException catch (error) {
         final wait = error.retryAfter;
         if (hasWaited || wait == null || wait > _maxWait) rethrow;
         hasWaited = true;
         await Future<void>.delayed(wait);
-        if (_login == null) throw const HardcoverCancelledException();
+        if (_client != client) throw const HardcoverCancelledException();
       }
     }
   }
 
-  Future<_Login> _current() async {
-    await _tokensRead;
-    final login = _login;
-    if (login == null) throw const HardcoverCancelledException();
-    final left = login.expiresAt.difference(clock.now());
-    if (left > _margin) return login;
-    try {
-      return await _refresh(login);
-    } on HardcoverUnauthorizedException {
-      rethrow;
-    } on HardcoverException {
-      // Then the next time.
-      if (left <= Duration.zero || _login != login) rethrow;
-      return login;
-    }
+  /// Such as after the listener disconnected Roam on Hardcover's website.
+  Future<void> _forget(HardcoverClient client) async {
+    if (_client != client) return;
+    _client = null;
+    _current = null;
+    _emitState();
+    await _tokens.delete();
   }
 
-  /// Only one at a time: Hardcover disconnects the account if a refresh token is used
-  /// twice.
-  Future<_Login> _refresh(_Login login) =>
-      _refreshing ??= _replace(login).whenComplete(() => _refreshing = null);
-
-  Future<_Login> _replace(_Login old) async {
-    final _Login login;
-    try {
-      login = _loginOf(await _auth.refresh(old.refresh));
-    } on HardcoverUnauthorizedException {
-      // Such as after the listener disconnected Roam on Hardcover's website.
-      if (_login == old) {
-        _login = null;
-        _emitState();
-        await _tokens.delete();
-      }
-      rethrow;
-    }
-    if (_login != old) {
+  /// Saves what [client] got instead of its tokens before.
+  Future<void> _replace(HardcoverClient client, HardcoverTokens tokens) async {
+    if (_client != client) {
       // It was disconnected in the meantime.
-      unawaited(_revoke(login));
+      unawaited(_revoke(tokens));
       throw const HardcoverCancelledException();
     }
-    _login = login;
+    _current = tokens;
     log('CATALOG_REFRESHED');
     try {
-      await _write(login);
+      await _write(tokens);
     } catch (error, stack) {
       // It works until the app stops. After that, the account has to be connected again.
       report(error, stack);
     }
     // It can have been disconnected while that was written.
-    if (_login == null) await _tokens.delete();
-    return login;
+    if (_client == null) await _tokens.delete();
   }
 
   /// Works without a network. Hardcover hears about it if it can be reached.
@@ -286,15 +265,16 @@ final class Connection {
     await _tokensRead;
     await _signIn.delete();
     await _tokens.delete();
-    final login = _login;
-    _login = null;
+    final tokens = _current;
+    _client = null;
+    _current = null;
     if (_clientId.isNotEmpty) _emitState();
-    if (login != null) unawaited(_revoke(login));
+    if (tokens != null) unawaited(_revoke(tokens));
   }
 
-  Future<void> _revoke(_Login login) async {
+  Future<void> _revoke(HardcoverTokens tokens) async {
     try {
-      await _auth.revoke(login.refresh);
+      await _auth.revoke(tokens.refreshToken);
     } on HardcoverException {
       // Nothing on this device has the token anymore, so it only stays valid. The
       // listener can also disconnect Roam on Hardcover's website.

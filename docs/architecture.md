@@ -147,10 +147,11 @@ Hardcover, which is separate from the one of Libro.fm.
   Removing the account deletes them too, and signing out doesn't.
 - Someone can disconnect while Hardcover answers. The answer is still waited for, to revoke
   its tokens. The account would stay connected there otherwise.
-- Ask Hardcover only through `Connection.ask`. It replaces the access token a day before
-  it ends, or when it is rejected, and never twice at the same time. The new tokens are
-  saved right away. If Android stops the app between Hardcover's answer and that, the
-  account has to be connected again.
+- Ask Hardcover only through `Connection.ask`. It has the one `HardcoverClient.connected`
+  of the account, which replaces the access token right before it ends, or when it is
+  rejected, and never twice at the same time. The new tokens are saved right away. If
+  Android stops the app between Hardcover's answer and that, the account has to be
+  connected again.
 - If Hardcover refuses to replace it, the settings offer to connect again. Without a
   network, the account stays connected.
 - `--dart-define=HARDCOVER_EXPIRED=true` treats the access token and all answers as too
@@ -170,8 +171,9 @@ Hardcover each one in the library is, and which series that is in.
   contradict each other. An ISBN alone is enough too, unless it is at a book with another
   title and one with the right title exists. Of several, the one with the most readers
   wins. This found 194 of 197 books of Libro.fm's store, without a wrong one.
-- When there were too many requests, it waits once for up to a minute. Otherwise it
-  goes on after the next update of the library.
+- When there were too many requests, it waits once for up to a minute, and goes on with
+  what wasn't asked before. If that isn't enough, it goes on after the next update of the
+  library.
 - Disconnecting deletes the answers. They stay if Hardcover ended the connection.
 - The listener can correct a book from its menu, from the list of those that weren't found
   in the settings, or by saying that they have one that a series page has as missing.
