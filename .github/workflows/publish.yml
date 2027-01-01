@@ -2,14 +2,15 @@ name: Publish
 
 on:
   push:
-    # Has to match the tag pattern on pub.dev: librofm-v{{version}}
-    tags: ['librofm-v*']
+    # Have to match the tag pattern of each package on pub.dev, such as
+    # librofm-v{{version}}, and those of the environment on GitHub.
+    tags: ['hardcover-v*', 'librofm-v*']
 
 permissions:
   contents: read
 
 jobs:
-  librofm:
+  publish:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -17,7 +18,7 @@ jobs:
       id-token: write
     environment:
       name: pub.dev
-      url: https://pub.dev/packages/librofm/versions/${{ steps.version.outputs.version }}
+      url: https://pub.dev/packages/${{ steps.package.outputs.name }}/versions/${{ steps.package.outputs.version }}
     concurrency:
       group: deploy-pub.dev
       cancel-in-progress: false
@@ -28,11 +29,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Check the tag
-        id: version
-        working-directory: packages/librofm
+        id: package
         run: |
+          name=${GITHUB_REF_NAME%%-v*}
+          cd "packages/$name"
           version=$(sed -n 's/^version: *//p' pubspec.yaml)
-          if [ "$GITHUB_REF_NAME" != "librofm-v$version" ]; then
+          if [ "$GITHUB_REF_NAME" != "$name-v$version" ]; then
             echo "::error::The tag is $GITHUB_REF_NAME, but the version in pubspec.yaml is $version."
             exit 1
           fi
@@ -45,6 +47,7 @@ jobs:
             echo "::error::$GITHUB_REF_NAME isn't on main."
             exit 1
           fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # Not only Dart, since the workspace also has the app.
       - id: flutter-version
@@ -58,8 +61,8 @@ jobs:
           cache: false
       - run: flutter pub get --enforce-lockfile
       - run: dart test
-        working-directory: packages/librofm
+        working-directory: packages/${{ steps.package.outputs.name }}
       # Every step after this one can publish.
       - uses: flutter-actions/setup-pubdev-credentials@v1.1
       - run: dart pub publish --force
-        working-directory: packages/librofm
+        working-directory: packages/${{ steps.package.outputs.name }}

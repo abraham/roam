@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/services.dart' show appBuildName;
 import 'package:hardcover/hardcover.dart';
 import 'package:roam/engine/accounts/accounts.dart' show TokenStore;
@@ -107,9 +106,9 @@ final class Connection {
     if (_clientId.isEmpty) {
       return _emit(const CatalogConnectFailed(ConnectProblem.failed));
     }
-    final HardcoverSignIn(:url, :state, :codeVerifier) = _auth.start();
-    await _signIn.write(jsonEncode({'state': state, 'verifier': codeVerifier}));
-    _emit(CatalogSignInReady('$url'));
+    final signIn = _auth.start();
+    await _signIn.write(jsonEncode(signIn));
+    _emit(CatalogSignInReady('${signIn.url}'));
   }
 
   /// Goes on with the sign-in after the browser opened [redirect].
@@ -144,14 +143,12 @@ final class Connection {
     if (_clientId.isEmpty || saved == null || url == null) {
       return ConnectProblem.cancelled;
     }
-    final signIn = jsonDecode(saved) as Map<String, Object?>;
+    final signIn = HardcoverSignIn.fromJson(
+      jsonDecode(saved) as Map<String, Object?>,
+    );
     final HardcoverTokens tokens;
     try {
-      tokens = await _auth.finish(
-        url,
-        state: signIn['state']! as String,
-        codeVerifier: signIn['verifier']! as String,
-      );
+      tokens = await _auth.finish(url, signIn);
     } on HardcoverRedirectException {
       // It wasn't Hardcover, so the sign-in still waits.
       return ConnectProblem.cancelled;

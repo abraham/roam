@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:hardcover/hardcover.dart';
+
+const config = HardcoverConfig(userAgent: 'test');
 
 /// Answers requests in the order the answers were added, and records them.
 class FakeHardcover implements HttpClientAdapter {

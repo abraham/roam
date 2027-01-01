@@ -24,12 +24,25 @@ final class HardcoverTokens {
 
   /// How long [accessToken] works, from when it was received.
   final Duration expiresIn;
+
+  Object get _values => (accessToken, refreshToken, expiresIn);
+
+  @override
+  bool operator ==(Object other) =>
+      other is HardcoverTokens && _values == other._values;
+
+  @override
+  int get hashCode => _values.hashCode;
+
+  /// Without the tokens, since this can end up in a log.
+  @override
+  String toString() => 'HardcoverTokens(expiresIn: $expiresIn)';
 }
 
 /// A sign-in that waits for the person to come back from the browser.
 ///
-/// The app can be stopped while they are there, so save [state] and [codeVerifier]
-/// where others can't read them. Delete them after that.
+/// The app can be stopped while they are there, so save [toJson] where others can't read
+/// it. Delete it after that.
 final class HardcoverSignIn {
   const HardcoverSignIn({
     required this.url,
@@ -37,11 +50,49 @@ final class HardcoverSignIn {
     required this.codeVerifier,
   });
 
+  /// Reads what [toJson] returned. Throws a [FormatException] for anything else.
+  factory HardcoverSignIn.fromJson(Map<String, Object?> json) => switch (json) {
+    {
+      'url': final String url,
+      'state': final String state,
+      'code_verifier': final String codeVerifier,
+    } =>
+      HardcoverSignIn(
+        url: Uri.parse(url),
+        state: state,
+        codeVerifier: codeVerifier,
+      ),
+    _ => throw const FormatException('Not a saved sign-in'),
+  };
+
   /// The page to open in a browser.
   final Uri url;
 
+  /// Comes back with the answer, to know that it belongs to this sign-in.
   final String state;
+
+  /// Proves that the app that finishes the sign-in is the one that started it.
   final String codeVerifier;
+
+  /// Everything that [HardcoverAuth.finish] needs, for `jsonEncode`. It has secrets.
+  Map<String, String> toJson() => {
+    'url': '$url',
+    'state': state,
+    'code_verifier': codeVerifier,
+  };
+
+  Object get _values => (url, state, codeVerifier);
+
+  @override
+  bool operator ==(Object other) =>
+      other is HardcoverSignIn && _values == other._values;
+
+  @override
+  int get hashCode => _values.hashCode;
+
+  /// Without what is secret, since this can end up in a log.
+  @override
+  String toString() => 'HardcoverSignIn(${url.host})';
 }
 
 /// Connects and disconnects accounts, with OAuth 2 and PKCE.
@@ -54,20 +105,21 @@ class HardcoverAuth {
     Dio dio, {
     required this._clientId,
     required this._redirectUri,
-    HardcoverConfig config = const HardcoverConfig(),
+    required HardcoverConfig config,
   }) : _api = Api(dio, config),
-       _issuer = Api.checkUrl(config.apiUrl),
        _siteUrl = Api.checkUrl(config.siteUrl);
 
   /// Only reads what everyone can see: no library, reviews, or profile.
   static const _scope = 'read:catalog';
+
+  /// Who Hardcover says it is, also if requests go to a proxy.
+  static const _issuer = 'https://api.hardcover.app';
 
   static final _random = Random.secure();
 
   final Api _api;
   final String _clientId;
   final Uri _redirectUri;
-  final String _issuer;
   final String _siteUrl;
 
   /// Starts a sign-in. Hardcover asks the person whether to allow it, and then opens the
@@ -92,20 +144,18 @@ class HardcoverAuth {
     );
   }
 
-  /// Exchanges what is in [redirect] for tokens. [state] and [codeVerifier] are those of
-  /// the [HardcoverSignIn].
+  /// Exchanges what is in [redirect] for tokens. [signIn] is what [start] returned.
   ///
   /// Throws a [HardcoverDeniedException] if the person said no, and a
   /// [HardcoverRedirectException] if something else opened the redirect URI. The sign-in
   /// still waits after that one.
   Future<HardcoverTokens> finish(
-    Uri redirect, {
-    required String state,
-    required String codeVerifier,
+    Uri redirect,
+    HardcoverSignIn signIn, {
     CancelToken? cancelToken,
   }) async {
     final answer = redirect.queryParameters;
-    if (answer['state'] != state) {
+    if (answer['state'] != signIn.state) {
       throw const HardcoverRedirectException('the state is wrong');
     }
     if (answer['iss'] != _issuer) {
@@ -126,7 +176,7 @@ class HardcoverAuth {
       'grant_type': 'authorization_code',
       'code': code,
       'redirect_uri': '$_redirectUri',
-      'code_verifier': codeVerifier,
+      'code_verifier': signIn.codeVerifier,
     }, cancelToken);
   }
 

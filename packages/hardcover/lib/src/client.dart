@@ -23,7 +23,7 @@ class HardcoverClient {
   HardcoverClient(
     Dio dio, {
     required this._accessToken,
-    HardcoverConfig config = const HardcoverConfig(),
+    required HardcoverConfig config,
   }) : _api = Api(dio, config);
 
   /// So a query doesn't get too slow for Hardcover.
@@ -70,8 +70,7 @@ class HardcoverClient {
         books.putIfAbsent(
           edition.string('isbn_13'),
           // It can have been merged into another.
-          () =>
-              HardcoverBook.fromJson(book.optionalObject('canonical') ?? book),
+          () => parseBook(book.optionalObject('canonical') ?? book),
         );
       }
     }
@@ -93,7 +92,7 @@ class HardcoverClient {
         'ids': all.skip(i).take(_idsAtOnce).toList(),
       }, cancelToken);
       for (final book in data.objects('books')) {
-        books[book.integer('id')] = HardcoverBook.fromJson(
+        books[book.integer('id')] = parseBook(
           book.optionalObject('canonical') ?? book,
         );
       }
@@ -114,7 +113,7 @@ class HardcoverClient {
       for (var i = 0; i < all.length; i += _titlesAtOnce)
         ...(await _query(queries.booksByTitle, {
           'titles': all.skip(i).take(_titlesAtOnce).toList(),
-        }, cancelToken)).objects('books').map(HardcoverBook.fromJson),
+        }, cancelToken)).objects('books').map(parseBook),
     ];
   }
 
@@ -144,8 +143,7 @@ class HardcoverClient {
     if (ids.isEmpty) return const [];
     final found = await _query(queries.booksById, {'ids': ids}, cancelToken);
     final books = {
-      for (final book in found.objects('books').map(HardcoverBook.fromJson))
-        book.id: book,
+      for (final book in found.objects('books').map(parseBook)) book.id: book,
     };
     return [for (final id in ids) ?books[id]];
   }
@@ -168,8 +166,8 @@ class HardcoverClient {
     final labels = <String>{};
     return HardcoverSeries(
       id: json.integer('id'),
-      name: json.string('name'),
-      author: author == null ? null : HardcoverAuthor.fromJson(author),
+      name: json.optionalString('name') ?? '',
+      author: author == null ? null : parseAuthor(author),
       isCompleted: switch (json['is_completed']) {
         final bool value => value,
         _ => null,
@@ -189,7 +187,7 @@ class HardcoverClient {
   }
 
   static Iterable<SeriesEntry> _entries(Json json, String key) =>
-      json.objects(key).map(SeriesEntry.fromJson).nonNulls;
+      json.objects(key).map(parseSeriesEntry).nonNulls;
 
   /// What an author wrote, with the most popular first, or null if there is no author with
   /// this ID. Famous authors have many hundreds of books, most of them translations and
@@ -221,7 +219,7 @@ class HardcoverClient {
         final book = contribution.optionalObject('book');
         // Someone can be there twice for the same book.
         if (book == null || books.containsKey(book.integer('id'))) continue;
-        books[book.integer('id')] = HardcoverBook.fromJson(book);
+        books[book.integer('id')] = parseBook(book);
       }
       if (contributions.length < _authorBooksAtOnce ||
           limit != null && books.length >= limit) {

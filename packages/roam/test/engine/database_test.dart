@@ -311,7 +311,7 @@ void main() {
   });
 
   test('has a series as it was, and what is in it now', () {
-    final author = HardcoverAuthor.fromJson(const {'id': 3, 'name': 'Ann'});
+    const author = HardcoverAuthor(id: 3, name: 'Ann');
     HardcoverBook book(int id) => HardcoverBook(
       id: id,
       title: 'Book $id',
