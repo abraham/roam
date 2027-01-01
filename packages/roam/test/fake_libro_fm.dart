@@ -100,6 +100,9 @@ final class FakeLibroFm implements HttpClientAdapter {
   /// Hardcover says once that there were too many requests, and how long to wait.
   Duration? hardcoverWait;
 
+  /// Called with the name of each query that Hardcover answers, before it does.
+  void Function(String name)? onCatalogQuery;
+
   /// Hardcover answers with this instead, such as `invalid_client`.
   String? hardcoverError;
 
@@ -413,6 +416,7 @@ final class FakeLibroFm implements HttpClientAdapter {
         headers: {'retry-after': '${wait.inSeconds}'},
       );
     }
+    onCatalogQuery?.call(_nameOf(options));
     final variables =
         (options.data as Map<String, Object?>)['variables']!
             as Map<String, Object?>;

@@ -154,19 +154,34 @@ final class Catalog {
   Future<void> _lookUp(List<StoredBook> all, CancelToken cancelToken) async {
     final books = await _lookUpChosen(all, cancelToken);
     if (books.isEmpty) return;
-    final byIsbn = await _connection.ask(
-      (client) => client.booksByIsbn([
-        for (final book in books) book.isbn,
-      ], cancelToken: cancelToken),
+    // After a limit, these go on with what wasn't asked before.
+    final byIsbn = <String, HardcoverBook?>{};
+    await _connection.ask(
+      (client) => client.booksByIsbn(
+        [
+          for (final StoredBook(:isbn) in books)
+            if (!byIsbn.containsKey(isbn)) isbn,
+        ],
+        onBatch: byIsbn.addAll,
+        cancelToken: cancelToken,
+      ),
     );
-    final byTitle = await _connection.ask(
-      (client) => client.booksByTitle([
-        for (final book in books) ...titlesOf(book.title),
-      ], cancelToken: cancelToken),
+    final byTitle = <String, List<HardcoverBook>>{};
+    await _connection.ask(
+      (client) => client.booksByTitle(
+        [
+          for (final book in books)
+            for (final title in titlesOf(book.title))
+              if (!byTitle.containsKey(title)) title,
+        ],
+        onBatch: byTitle.addAll,
+        cancelToken: cancelToken,
+      ),
     );
+    final found = [for (final books in byTitle.values) ...books];
     final matches = {
       for (final book in books)
-        book.isbn: ?_match(book, byTitle, byIsbn: byIsbn[book.isbn]),
+        book.isbn: ?_match(book, found, byIsbn: byIsbn[book.isbn]),
     };
     _save(matches, cancelToken);
     _emitCount(isRunning: true);
