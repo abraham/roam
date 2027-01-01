@@ -33,7 +33,10 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     private val channel = MethodChannel(messenger, "dev.abraham.roam/player")
     private val handler = Handler(Looper.getMainLooper())
 
-    /** Null until something is played, since connecting starts the service. */
+    /**
+     * Null until something is played, since connecting starts the service, and keeps it there.
+     * Only for that: what it says is about a chapter, and Dart needs the whole book.
+     */
     private var connection: ListenableFuture<MediaController>? = null
 
     /** Before that, Dart would miss what it is asked. */
@@ -86,17 +89,17 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
                 waiting.toList().also { waiting.clear() }.forEach { it() }
             }
             "play" -> play(call)
-            "resume" -> withController(Util::handlePlayButtonAction)
-            "pause" -> withController(Player::pause)
+            "resume" -> withPlayer(Util::handlePlayButtonAction)
+            "pause" -> withPlayer(Player::pause)
             // Without a connection, there is nothing to stop.
-            "stop" -> if (connection != null) withController(::stop)
+            "stop" -> if (connection != null) withPlayer(::stop)
             "seekTo" -> {
                 val position = (call.arguments as Number).toLong()
-                withController { it.seekTo(position) }
+                withPlayer { it.seekTo(position) }
             }
             "setSpeed" -> {
                 val speed = (call.arguments as Number).toFloat()
-                withController { it.setPlaybackSpeed(speed) }
+                withPlayer { it.setPlaybackSpeed(speed) }
             }
             "setSkips" -> {
                 val (back, forward) = (call.arguments as List<*>).map { (it as Number).toLong() }
@@ -104,9 +107,9 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
             }
             "startTimer" -> {
                 val duration = (call.arguments as Number).toLong()
-                withController { timer.start(it, duration) }
+                withPlayer { timer.start(it, duration) }
             }
-            "startChapterTimer" -> withController(timer::startUntilChapterEnds)
+            "startChapterTimer" -> withPlayer(timer::startUntilChapterEnds)
             "cancelTimer" -> timer.cancel()
             else -> return result.notImplemented()
         }
@@ -117,7 +120,7 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
         val item = item(call.arguments as Map<*, *>)
         val start = start(call.arguments as Map<*, *>)
         val speed = speed(call.arguments as Map<*, *>)
-        withController {
+        withPlayer {
             // The last chance to save where the listener was in the other book.
             sendState()
             unverifiedStart = start
@@ -149,8 +152,8 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
             object : MethodChannel.Result {
                 override fun success(result: Any?) {
                     val last = result as Map<*, *>? ?: return onDone(null)
-                    if (willPlay) withController {}
-                    val items = listOf(playable(item(last)))
+                    if (willPlay) withPlayer {}
+                    val items = listOf(item(last))
                     onDone(
                         LastPlayed(
                             MediaItemsWithStartPosition(items, 0, start(last)),
@@ -190,19 +193,18 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
                 ).build()
         return MediaItem.Builder()
             .setMediaId(arguments["isbn"] as String)
+            .setUri(uri)
             .setMediaMetadata(metadata)
-            .setRequestMetadata(
-                MediaItem.RequestMetadata.Builder().setMediaUri(uri).build(),
-            ).build()
+            .build()
     }
 
-    private fun stop(controller: MediaController) {
-        controller.stop()
-        controller.clearMediaItems()
+    private fun stop(player: Player) {
+        player.stop()
+        player.clearMediaItems()
         channel.invokeMethod("state", null)
     }
 
-    private fun withController(action: (MediaController) -> Unit) {
+    private fun withPlayer(action: (Player) -> Unit) {
         val future =
             connection ?: MediaController.Builder(
                 context,
@@ -211,20 +213,21 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
                 connection = future
                 future.addListener({ connected(future) }, context.mainExecutor)
             }
-        future.addListener({ controller(future)?.let(action) }, context.mainExecutor)
+        future.addListener({ player(future)?.let(action) }, context.mainExecutor)
     }
 
     private fun connected(future: ListenableFuture<MediaController>) {
-        when (val controller = controller(future)) {
+        when (val player = player(future)) {
             // The next call tries again.
             null -> connection = null
-            else -> controller.addListener(this)
+            else -> player.addListener(this)
         }
     }
 
-    private fun controller(future: ListenableFuture<MediaController>): MediaController? =
+    private fun player(future: ListenableFuture<MediaController>): Player? =
         try {
             future.get()
+            PlaybackService.player
         } catch (e: ExecutionException) {
             Log.e("roam", "PLAYER_NOT_CONNECTED", e)
             null
@@ -271,20 +274,20 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     }
 
     private fun sendState() {
-        val controller = connection?.takeIf { it.isDone }?.let(::controller) ?: return
-        val item = controller.currentMediaItem ?: return
+        val player = connection?.takeIf { it.isDone }?.let(::player) ?: return
+        val item = player.currentMediaItem ?: return
         channel.invokeMethod(
             "state",
             mapOf(
                 "isbn" to item.mediaId,
                 "title" to item.mediaMetadata.title?.toString().orEmpty(),
-                "isPlaying" to controller.isPlaying,
-                "positionMs" to controller.currentPosition,
-                "durationMs" to controller.duration.takeIf { it != C.TIME_UNSET },
-                "speed" to controller.playbackParameters.speed.toDouble(),
+                "isPlaying" to player.isPlaying,
+                "positionMs" to player.currentPosition,
+                "durationMs" to player.duration.takeIf { it != C.TIME_UNSET },
+                "speed" to player.playbackParameters.speed.toDouble(),
                 "hasTimer" to timer.isActive,
                 "timerLeftMs" to timer.leftMs,
-                "hasFailed" to (controller.playerError != null),
+                "hasFailed" to (player.playerError != null),
             ),
         )
     }
@@ -292,7 +295,7 @@ class PlayerChannel(private val context: Context, messenger: BinaryMessenger) :
     private companion object {
         const val SAVE_INTERVAL_MS = 5_000L
 
-        /** By then, the service has told the controller where the player really is. */
+        /** By then, the player knows where it really is. */
         const val SPEED_CHANGE_MS = 300L
 
         /** A book is finished when less than this is left. */

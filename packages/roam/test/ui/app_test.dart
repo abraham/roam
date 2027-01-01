@@ -2308,7 +2308,8 @@ void main() {
           find.descendant(of: inPlayer, matching: finder);
       expect(there(find.text('A Book')), findsOne);
       expect(there(find.text('An Author')), findsOne);
-      expect(tester.widget<Slider>(there(find.byType(Slider))).value, 40);
+      // Nothing says yet where in its chapter it will start.
+      expect(tester.widget<Slider>(there(find.byType(Slider))).value, 0);
       await tester.pump(const Duration(milliseconds: 300));
       expect(there(find.byTooltip('Starting')), findsOne);
       final cover = tester.getRect(there(find.byType(Cover)));
@@ -2949,6 +2950,90 @@ void main() {
       store.handle(PlaybackReady(item()));
       expect(player.calls.skip(calls), ['seek 0:00:00.000000', 'resume']);
       expect(find.byTooltip('Next chapter'), findsOne);
+    });
+
+    testWidgets('has the times and the seek bar of the chapter', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      showBooks([book(const Downloaded())]);
+      store.handle(PlaybackReady(item()));
+      await pumpApp(tester);
+      void at(Duration position, {int speed = 100}) => player.tell(
+        playback(isPlaying: false, position: position, speed: speed),
+      );
+      at(const Duration(minutes: 6));
+      await tester.pump();
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      expect(find.text('1:00'), findsOne);
+      expect(find.text('-4:00'), findsOne);
+      Slider slider() => tester.widget(find.byType(Slider));
+      expect(slider().value / slider().max, closeTo(0.2, 0.001));
+
+      // What is left depends on the speed, and what was played doesn't.
+      at(const Duration(minutes: 6), speed: 200);
+      await tester.pump();
+      expect(find.text('1:00'), findsOne);
+      expect(find.text('-2:00'), findsOne);
+
+      // The last one ends with the book.
+      at(const Duration(minutes: 70));
+      await tester.pump();
+      expect(find.text('1:00:00'), findsOne);
+      expect(find.text('-50:00'), findsOne);
+
+      // Skipping can lead to another chapter.
+      at(const Duration(minutes: 5, seconds: 5));
+      await tester.pump();
+      expect(
+        find.semantics.byLabel('Position in the chapter'),
+        isSemantics(
+          isSlider: true,
+          value: '0 minutes 5 seconds',
+          increasedValue: '0 minutes 35 seconds',
+          decreasedValue: '4 minutes 50 seconds',
+        ),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('stays in the chapter while its seek bar is dragged', (
+      tester,
+    ) async {
+      showBooks([book(const Downloaded())]);
+      store.handle(PlaybackReady(item()));
+      await pumpApp(tester);
+      player.tell(
+        playback(isPlaying: false, position: const Duration(minutes: 6)),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('A Book'));
+      await tester.pumpAndSettle();
+      player.calls.clear();
+
+      final bar = tester.getRect(find.byType(Slider));
+      final finger = await tester.startGesture(bar.center);
+      await tester.pump();
+      await finger.moveTo(bar.centerRight);
+      await tester.pump();
+      // That is also where the next one starts.
+      expect(find.text('5:00'), findsOne);
+      expect(find.text('Track 2'), findsOne);
+      // The book goes on in the meantime.
+      player.tell(
+        playback(isPlaying: false, position: const Duration(minutes: 11)),
+      );
+      await tester.pump();
+      expect(find.text('Track 2'), findsOne);
+      await finger.moveTo(bar.centerLeft);
+      await tester.pump();
+      expect(find.text('0:00'), findsOne);
+      expect(player.calls, isEmpty);
+      await finger.up();
+      await tester.pump();
+      expect(player.calls, ['seek 0:05:00.000000']);
+      expect(find.text('Track 3'), findsOne);
     });
 
     testWidgets('shows the chapter that plays, without space around the list', (
@@ -3651,8 +3736,8 @@ void main() {
         playback(isPlaying: false, position: Duration.zero, speed: 160),
       );
       await tester.pump();
-      // Of the time, not of the audio.
-      expect(find.text('-1:15:00'), findsOne);
+      // Of the time, not of the audio: the chapter has 5 minutes.
+      expect(find.text('-3:07'), findsOne);
 
       // From now on, it has its own.
       player.calls.clear();

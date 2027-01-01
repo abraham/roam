@@ -258,11 +258,15 @@ again after more than 15 minutes.
 `PlaybackService` is a Media3 session service with ExoPlayer. It handles audio focus,
 unplugged headphones, the notification, and headsets.
 
-- A book is one item in the player, so previous and next would jump to its start.
-  `ChapterPlayer` makes them lead to chapters instead, for headsets and everything else
-  that Android has. The notification has room for skipping by seconds only. Previous
-  leads to the start of the chapter, or to the one before in its first 3 seconds, as in
-  [AppStore](../packages/roam/lib/ui/stores/app_store.dart).
+- A book is one item in the player. Android, headsets, and other apps get a `ChapterPlayer`
+  instead, where the chapter that plays is all there is, so their seek bar and times are about
+  that. It has another item for each chapter, or Android wouldn't hear about the next one.
+- Only Roam itself uses the player below that, with the whole book. Everything that is saved
+  is from there. `PlayerChannel` is still connected to the session, which starts the service
+  and keeps it.
+- Previous and next lead to chapters. The notification has room for skipping by seconds only.
+  Previous leads to the start of the chapter, or to the one before in its first 3 seconds, as
+  in [AppStore](../packages/roam/lib/ui/stores/app_store.dart).
 - The skip buttons of the app, Android, and headsets go as far as the settings say.
   ExoPlayer can't change that once it is built, so `ChapterPlayer` does it. Dart tells
   Kotlin when it starts, and `Skips` keeps it for as long as the process lives.
@@ -565,6 +569,9 @@ time with up to 60 waiting.
   for single buttons.
 - Everything that is only shown by color, a line, or a gesture is also there as text or
   a button, such as "Update library" in the settings for pulling down.
+- The seek bar of the player and its times are about the chapter that plays. Only a book
+  without chapters has one for all of it. The line in the bar at the bottom of the pages is
+  about the whole book.
 - The seek bar moves as far as the skip buttons for screen readers and keyboards. A
   slider would move by 5%, which is half an hour in a long book.
 - Covers move between pages, unless animations are turned off in Android. They start right
@@ -651,6 +658,8 @@ What was tried on an emulator with Android API 37, with generated audio unless n
 - Refreshing from WorkManager while the app wasn't running.
 - Removing a download, and removing the account, which left no files or rows.
 - Previous and next from outside the app, and the controls in the notification.
+- The seek bar of the notification, in a chapter and on into the next one, also while that
+  starts by itself. What was saved was the right place in the book each time (on API 36).
 - Play from outside the app while it wasn't running, also with nothing to continue.
 - Playing the last chapter to its end, and starting over.
 - A sleep timer of a minute with the screen off, which faded out and paused on time, and
