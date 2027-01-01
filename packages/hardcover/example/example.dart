@@ -21,7 +21,7 @@ Future<void> main(List<String> arguments) async {
     config: const HardcoverConfig(userAgent: 'my_app (+https://example.com)'),
   );
   try {
-    final books = await client.search(arguments.join(' '));
+    final books = await client.searchBooks(arguments.join(' '));
     for (final HardcoverBook(:title, :authors, :releaseYear) in books) {
       final names = authors.map((author) => author.name).join(', ');
       print('$title by $names, $releaseYear');
@@ -47,7 +47,7 @@ String _askForKey() {
   final isHidden = stdin.hasTerminal;
   if (isHidden) stdin.echoMode = false;
   try {
-    return (stdin.readLineSync() ?? '').trim().replaceFirst('Bearer ', '');
+    return stdin.readLineSync() ?? '';
   } finally {
     if (isHidden) {
       stdin.echoMode = true;

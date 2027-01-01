@@ -19,7 +19,7 @@ Future<void> main(List<String> arguments) async {
   stdin.echoMode = false;
   final String token;
   try {
-    token = (stdin.readLineSync() ?? '').trim().replaceFirst('Bearer ', '');
+    token = stdin.readLineSync() ?? '';
   } finally {
     stdin.echoMode = true;
     stdout.writeln();
@@ -51,7 +51,7 @@ Future<void> _check(HardcoverClient client, List<String> isbns) async {
   print('  ${_describe(book)}, audiobooks ${book.audioIsbns}');
 
   final author = book.authors.firstOrNull;
-  final found = await client.search('${book.title} ${author?.name ?? ''}');
+  final found = await client.searchBooks('${book.title} ${author?.name ?? ''}');
   final place = found.indexWhere((other) => other.id == book.id);
   print('search: ${found.length} books, this one is at $place');
 
@@ -71,8 +71,8 @@ Future<void> _check(HardcoverClient client, List<String> isbns) async {
 
   if (author != null) {
     final books = await client.authorBooks(author.id);
-    print('authorBooks: ${books?.length} by ${author.name}');
-    books?.take(5).forEach((book) => print('  ${_describe(book)}'));
+    print('authorBooks: ${books?.books.length} by ${books?.author.name}');
+    books?.books.take(5).forEach((book) => print('  ${_describe(book)}'));
   }
 }
 

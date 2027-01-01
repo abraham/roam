@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:hardcover/hardcover.dart';
 import 'package:hardcover/src/auth.dart' show codeChallenge;
 import 'package:test/test.dart';
@@ -80,27 +81,47 @@ void main() {
     }
   });
 
+  test('has tokens that can be saved', () {
+    final tokens = HardcoverTokens(
+      accessToken: 'hc_at_1',
+      refreshToken: 'hc_rt_1',
+      expiresAt: DateTime.utc(2027, 1, 7, 12, 30),
+    );
+    final json = jsonDecode(jsonEncode(tokens)) as Map<String, Object?>;
+    expect(HardcoverTokens.fromJson(json), tokens);
+    for (final other in [
+      <String, Object?>{},
+      {...json, 'expires_at': 'soon'},
+    ]) {
+      expect(() => HardcoverTokens.fromJson(other), throwsFormatException);
+    }
+  });
+
   test('prints no secrets', () {
     final started = auth.start();
     expect('$started', isNot(contains(started.state)));
     expect('$started', isNot(contains(started.codeVerifier)));
-    const tokens = HardcoverTokens(
+    final tokens = HardcoverTokens(
       accessToken: 'hc_at_1',
       refreshToken: 'hc_rt_1',
-      expiresIn: Duration(days: 7),
+      expiresAt: DateTime.utc(2027),
     );
     expect('$tokens', isNot(contains('hc_')));
   });
 
   test('exchanges the code for tokens', () async {
     hardcover.answer(tokens);
-    final result = await auth.finish(
-      redirect({'code': 'abc', 'state': 's', 'iss': issuer}),
-      signIn,
+    final now = DateTime.utc(2026, 12, 31);
+    final result = await withClock(
+      Clock.fixed(now),
+      () => auth.finish(
+        redirect({'code': 'abc', 'state': 's', 'iss': issuer}),
+        signIn,
+      ),
     );
     expect(result.accessToken, 'hc_at_1');
     expect(result.refreshToken, 'hc_rt_1');
-    expect(result.expiresIn, const Duration(days: 7));
+    expect(result.expiresAt, now.add(const Duration(days: 7)));
     final request = hardcover.requests.single;
     expect('${request.uri}', 'https://api.hardcover.app/oauth2/token');
     expect(request.contentType, 'application/x-www-form-urlencoded');
@@ -205,7 +226,7 @@ void main() {
         signIn,
       ),
       throwsA(
-        isA<HardcoverServerException>().having(
+        isA<HardcoverSignInException>().having(
           (e) => e.error,
           'error',
           'invalid_scope',

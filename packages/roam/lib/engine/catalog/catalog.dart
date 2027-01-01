@@ -177,7 +177,7 @@ final class Catalog {
       await Future<void>.delayed(_pause);
       if (cancelToken.isCancelled) return;
       final found = await _connection.ask(
-        (client) => client.search(
+        (client) => client.searchBooks(
           [book.title, ?book.authors.firstOrNull].join(' '),
           cancelToken: cancelToken,
         ),
@@ -235,7 +235,8 @@ final class Catalog {
         throw const HardcoverCancelledException();
       }
       final found = await _connection.ask(
-        (client) => client.search(text, limit: 20, cancelToken: cancelToken),
+        (client) =>
+            client.searchBooks(text, limit: 20, cancelToken: cancelToken),
       );
       now =
           found.where((book) => book.id == current).firstOrNull ??
@@ -396,14 +397,14 @@ final class Catalog {
         return true;
       },
       ask: (cancelToken) async {
-        final books = await _connection.ask(
+        final found = await _connection.ask(
           (client) => client.authorBooks(
             author.id,
             limit: _maxAuthorBooks,
             cancelToken: cancelToken,
           ),
         );
-        return () => _database.writeAuthor(author, books, clock.now());
+        return () => _database.writeAuthor(author, found?.books, clock.now());
       },
       show: show,
     );

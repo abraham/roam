@@ -9,6 +9,7 @@ environment:
 resolution: workspace
 
 dependencies:
+  clock: ^1.1.2
   collection: ^1.19.1
   crypto: ^3.0.8
   dio: ^5.11.1

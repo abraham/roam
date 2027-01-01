@@ -37,6 +37,7 @@ fragment Book on books {
   }
   book_series(order_by: [{featured: desc}, {position: asc}]) {
     position
+    details
     compilation
     series { id name }
   }
@@ -148,6 +149,8 @@ const authorBooks =
     '''
 query AuthorBooks(\$id: Int!, \$limit: Int!, \$offset: Int!) {
   authors_by_pk(id: \$id) {
+    id
+    name
     canonical_id
     contributions(
       where: {
