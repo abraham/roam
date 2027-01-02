@@ -20,8 +20,13 @@ import 'package:roam/ui/theme.dart';
 void openOnHardcover(BuildContext context, AppStore store, String page) =>
     _sayIfClosed(context, store.openPage(page));
 
+/// Where the listener can get a book that they don't have.
 void openOnLibroFm(BuildContext context, AppStore store, String page) =>
     _sayIfClosed(context, store.openStore(page));
+
+/// The page of a book that the listener has.
+void openOwnOnLibroFm(BuildContext context, AppStore store, BookView book) =>
+    _sayIfClosed(context, store.openPage(book.page));
 
 void _sayIfClosed(BuildContext context, Future<bool> isOpen) {
   final messenger = ScaffoldMessenger.of(context);
@@ -106,7 +111,16 @@ class _MatchPageState extends State<MatchPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     extendBodyBehindAppBar: true,
-    appBar: const PageBar(title: Text('Book on Hardcover')),
+    appBar: PageBar(
+      title: const Text('Book on Hardcover'),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.open_in_new_rounded),
+          tooltip: 'Book on Libro.fm',
+          onPressed: () => openOwnOnLibroFm(context, widget.store, widget.book),
+        ),
+      ],
+    ),
     body: SafeArea(
       top: false,
       bottom: false,

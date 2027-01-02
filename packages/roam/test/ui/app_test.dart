@@ -2759,6 +2759,18 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('leads to Libro.fm, also without Hardcover', (tester) async {
+      showBooks();
+      await pumpApp(tester);
+      await choose(tester, 'Book on Libro.fm');
+      expect(browser.opened, ['https://libro.fm/audiobooks/1']);
+      await openPage(tester);
+      browser.canOpen = false;
+      await chooseOnPage(tester, 'Book on Libro.fm');
+      expect(browser.opened, hasLength(2));
+      expect(find.text('This needs a browser.'), findsOne);
+    });
+
     testWidgets('has a full cast below the buttons', (tester) async {
       showBooks();
       await pumpApp(tester);
@@ -4480,6 +4492,9 @@ void main() {
       );
       await tester.tap(find.byTooltip('See The Right One on Hardcover'));
       expect(browser.opened, ['https://hardcover.test/7']);
+      // To compare them with the one that the listener has.
+      await tester.tap(find.byTooltip('Book on Libro.fm'));
+      expect(browser.opened.last, 'https://libro.fm/audiobooks/1');
 
       await tester.tap(find.text('The Right One'));
       await tester.pumpAndSettle();
