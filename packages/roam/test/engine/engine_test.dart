@@ -1642,7 +1642,7 @@ void main() {
       expect(details.publisher, 'Publisher 1');
       expect(details.year, 2011);
       expect(details.series, isNull);
-      expect(details.length, '15 min');
+      expect(details.length, const Duration(minutes: 15));
       expect(details.description, startsWith('The first paragraph'));
     });
 
@@ -1718,8 +1718,9 @@ void main() {
         isEmpty,
       );
       expect(await changesOf(device.refresh), isEmpty);
+      // It is its own now, for when the one for all books changes.
+      device.engine.handle(SetSpeed(isbn, 100));
       final before = device.events.length;
-      // At the same place.
       device.engine.handle(SetSpeed(isbn, 100));
       expect(device.events, hasLength(before));
     });
@@ -2686,6 +2687,8 @@ void main() {
         ..handle(const ChangeSettings(settings));
       expect(device.book(isbn).progress?.text, '8 min left');
       expect(device.book(isbn).progress?.percent, 20);
+      expect(device.book(isbn).ownSpeed, 150);
+      expect(device.book(otherIsbn).ownSpeed, isNull);
 
       device.restart();
       expect(

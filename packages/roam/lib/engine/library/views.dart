@@ -22,6 +22,7 @@ BookView bookView(StoredBook book, {required int? percent}) => BookView(
   coverUrl: book.coverUrl,
   color: book.color,
   progress: progressView(book),
+  ownSpeed: book.hasOwnSpeed ? book.speed : null,
   isArchived: book.isArchived,
   download: switch (book.download) {
     null => const NotDownloaded(),
@@ -112,10 +113,7 @@ BookDetails bookDetails(
     (null, null) => null,
   },
   seriesName: details.series ?? place?.name,
-  length: switch (details.duration) {
-    final duration? => formatLength(duration),
-    null => null,
-  },
+  length: details.duration,
   publisher: details.publisher,
   year: details.publishedAt?.year,
   description: switch (plainText(details.description ?? '')) {

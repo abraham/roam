@@ -283,8 +283,8 @@ and the one from the settings before that. The player keeps the pitch.
 
 Positions, chapters, and bookmarks are always in the time of the audio, so the speed
 never moves them. Right after a change, the player only estimates where it is, so Kotlin
-waits a moment before it tells Dart. Only what is left is shown at the speed of the book, also in the
-library.
+waits a moment before it tells Dart. What is left is shown at the speed of the book, also in
+the library. The page of a book has its length both ways.
 
 ### Sleep timer
 

@@ -6,7 +6,9 @@ import 'package:roam/model/bookmark_view.dart';
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/download_state.dart';
 import 'package:roam/model/group_view.dart';
+import 'package:roam/model/length.dart';
 import 'package:roam/model/remote_data.dart';
+import 'package:roam/model/settings.dart';
 import 'package:roam/ui/book_actions.dart';
 import 'package:roam/ui/book_row.dart';
 import 'package:roam/ui/bookmarks_sheet.dart';
@@ -58,7 +60,12 @@ class _BookPageState extends State<BookPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.book, _details, _bookmarks]),
+    listenable: Listenable.merge([
+      widget.book,
+      _details,
+      _bookmarks,
+      widget.store.settings,
+    ]),
     builder: (context, _) {
       final book = widget.book.value;
       return Scaffold(
@@ -141,7 +148,7 @@ class _BookPageState extends State<BookPage> {
       color: colors.onSurfaceVariant,
     );
     final narrators = details?.narrators ?? const [];
-    final length = details?.length;
+    final length = _length(book, details);
     final year = details?.year;
     return [
       Center(
@@ -186,9 +193,9 @@ class _BookPageState extends State<BookPage> {
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-            [?length, ?year].join('  ·  '),
+            [?length?.text, ?year].join('  ·  '),
             semanticsLabel: [
-              ?length,
+              ?length?.label,
               if (year != null) 'Published $year',
             ].join(', '),
             style: quiet,
@@ -196,6 +203,21 @@ class _BookPageState extends State<BookPage> {
           ),
         ),
     ];
+  }
+
+  /// How long the book is, and how long that takes at its speed. The label is for screen
+  /// readers.
+  ({String text, String label})? _length(BookView book, BookDetails? details) {
+    final length = details?.length;
+    if (length == null) return null;
+    final text = formatLength(length);
+    final speed = book.ownSpeed ?? widget.store.settings.value.speed;
+    if (speed == 100) return (text: text, label: text);
+    final heard = formatLength(atSpeed(length, speed));
+    return (
+      text: '$text ($heard at ${formatSpeed(speed)})',
+      label: '$text, $heard at ${speed / 100} times the speed',
+    );
   }
 
   /// Says how it is going with what isn't in the [BookView].
