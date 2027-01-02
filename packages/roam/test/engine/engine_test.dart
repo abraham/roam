@@ -1955,7 +1955,7 @@ void main() {
         isTrue,
       );
       expect(device.book(isbn).download, isA<DownloadWaiting>());
-      expect(device.libroFm.requestsTo('/api/v10/download-manifest'), isEmpty);
+      expect(device.libroFm.requestsTo('/api/v12/download-manifest'), isEmpty);
 
       expect((await device.runJob()).retry, isFalse);
       expect(device.book(isbn).download, isA<Downloaded>());
@@ -2016,7 +2016,7 @@ void main() {
       device.libroFm.isNextLinkExpired = true;
       await device.download(isbn);
       expect(
-        device.libroFm.requestsTo('/api/v10/download-manifest'),
+        device.libroFm.requestsTo('/api/v12/download-manifest'),
         hasLength(2),
       );
       expect(file.readAsBytesSync(), device.libroFm.audio);

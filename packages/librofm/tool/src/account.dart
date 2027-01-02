@@ -14,6 +14,12 @@ class Account {
   final Api _api;
   final String _token;
 
+  /// The answer as it is, for what [client] doesn't read.
+  Future<Map<String, Object?>> get(
+    String path, [
+    Map<String, Object?> query = const {},
+  ]) => _api.send('GET', path, query: query, accessToken: _token);
+
   /// Sends [audiobook] as it is, for values that [client] doesn't support.
   Future<Object?> sync(
     Map<String, Object?> audiobook, [
@@ -34,9 +40,11 @@ class Account {
 
 /// Asks for credentials, signs in, runs [body], and signs out again.
 ///
-/// Saves the answers in the `tmp` folder of the repository, which git ignores.
+/// Saves the answers with [recorder], or else in the `tmp` folder of the repository, which
+/// git ignores.
 Future<void> withAccount(
   Future<void> Function(Account account) body, {
+  Recorder? recorder,
   LibroFmConfig config = const LibroFmConfig(
     userAgent: 'librofm-check (+https://github.com/abraham/roam)',
   ),
@@ -58,7 +66,7 @@ Future<void> withAccount(
     stdout.writeln();
   }
 
-  final recorder = Recorder.inRepository();
+  recorder ??= Recorder.inRepository();
   final dio = Dio()..interceptors.add(recorder);
   final auth = LibroFmAuth(dio, config: config);
   try {

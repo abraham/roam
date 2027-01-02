@@ -125,7 +125,7 @@ class LibroFmClient {
     CancelToken? cancelToken,
   }) async {
     final json = await _getOrNull(
-      '/api/v10/download-manifest',
+      '/api/v12/download-manifest',
       query: {'isbn': isbn},
       cancelToken: cancelToken,
     );
@@ -143,7 +143,7 @@ class LibroFmClient {
     CancelToken? cancelToken,
   }) async {
     final json = await _getOrNull(
-      '/api/v10/download-manifest',
+      '/api/v12/download-manifest',
       query: {'isbn': isbn, 'format': 'm4b'},
       cancelToken: cancelToken,
     );

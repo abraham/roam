@@ -16,10 +16,37 @@ The base URL is `https://libro.fm`. Bodies and answers are JSON.
 | [`GET /api/v12/library`](#library) | List books with their positions and bookmarks |
 | [`GET /api/v12/users/metadata/by_isbn/{isbn}`](#state-of-one-book) | Get the position and bookmarks of one book |
 | [`POST /api/v12/library/sync_library`](#save-positions) | Save positions, and mark books as finished |
-| [`GET /api/v10/download-manifest`](#mp3-download) | Get MP3 or M4B links, and tracks |
-| [`GET /api/v10/audiobooks/{isbn}/packaged_m4b`](#m4b-download) | Get an M4B link |
+| [`GET /api/v12/download-manifest`](#mp3-download) | Get MP3 or M4B links, and tracks |
+| [`GET /api/v12/audiobooks/{isbn}/packaged_m4b`](#m4b-download) | Get an M4B link |
 | [`GET /api/v12/explore/wishlist`](#wishlist) | List the books on the wishlist |
 | [`GET /api/v12/explore/audiobook_details/{isbn}`](#store-details) | Get the store's details of any book |
+
+### Versions
+
+The version is that of the whole API, not of one request. Everything here is version 12. On
+2027-01-01, 13 was the newest that answers, and older ones did too, back to 9 or 10 for
+downloads.
+
+Version 13 has no bookmarks. They are in none of its answers below, and no other request for
+them was found. New ones from Libro.fm's own app were in version 12 within two minutes.
+These are different too:
+
+- It has audiobooks and others in the same lists, and `book_type` says what each one is. All
+  that was seen were `Audiobook`.
+- The library has `items` instead of `audiobooks`. The wishlist has `item_collection` with
+  `items` instead of `audiobook_collection` with `audiobooks`.
+- `user_metadata` has `track_index` and `track_seconds` in an object `audiobook`. A client
+  that doesn't know this takes every book for never played. `position_changed_at` is new, and
+  often null for books that have a `changed_at`.
+- Store details are `explore/book_details/{isbn}`, with `book` and `related_items` instead of
+  `audiobook` and `related_audiobooks`.
+- A book has `language` and `language_display` instead of `audio_language` and
+  `audio_language_display` in `audiobook_info`, which has `abridged` instead.
+  `content_protection` is new, such as `{"scheme": "none", "label": "DRM-free"}`.
+- Downloads are the same. What saving positions takes wasn't tried.
+
+To see what is different in another version for a real account, run `compare_versions.dart`
+from [below](#checking-the-api).
 
 ### Headers
 
@@ -267,7 +294,7 @@ The links are on `assets.libro.fm`, and have a query string.
 
 ### MP3 download
 
-`GET /api/v10/download-manifest?isbn=9780000000000`
+`GET /api/v12/download-manifest?isbn=9780000000000`
 
 The parts are zips. With `&format=m4b`, there is one part instead, which is the M4B file.
 Its size differs from `size_bytes` in the library, which is that of the zips.
@@ -306,7 +333,7 @@ Its size differs from `size_bytes` in the library, which is that of the zips.
 
 ### M4B download
 
-`GET /api/v10/audiobooks/{isbn}/packaged_m4b`
+`GET /api/v12/audiobooks/{isbn}/packaged_m4b`
 
 ```json
 {"m4b_url": "https://assets.libro.fm/9780000000000/v1/Title.m4b?…"}
@@ -372,9 +399,13 @@ The last one comes from the load balancer, before the request reaches the API. O
 
 These scripts ask for an account, and save the answers in `tmp/librofm`, without tokens
 and link signatures. Git ignores that folder.
+`save_answers.dart` saves every known GET request in the home folder instead, to keep them.
+The answers have the listener's books, bookmarks, and account ID.
 
 ```sh
 cd packages/librofm
 dart run tool/check_account.dart            # changes nothing
+dart run tool/compare_versions.dart         # changes nothing
+dart run tool/save_answers.dart             # changes nothing, saves in ~/librofm-answers
 dart run tool/check_positions.dart "Title"  # moves a book's position and puts it back
 ```

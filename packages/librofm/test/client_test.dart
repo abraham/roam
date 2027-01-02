@@ -462,7 +462,7 @@ void main() {
 
       expect(
         '${libroFm.requests.single.uri}',
-        'https://libro.fm/api/v10/download-manifest?isbn=978',
+        'https://libro.fm/api/v12/download-manifest?isbn=978',
       );
       expect('${manifest.parts.single.url}', contains('signature=x'));
       // Anyone could download the book with a link from a log.
