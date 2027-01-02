@@ -1,7 +1,10 @@
 import 'package:hardcover/hardcover.dart';
 import 'package:librofm/librofm.dart' show LibroFmStore;
+import 'package:roam/engine/catalog/match.dart';
+import 'package:roam/engine/database/database.dart';
 import 'package:roam/model/group_names.dart';
 import 'package:roam/model/group_view.dart';
+import 'package:roam/model/store_link.dart';
 
 /// Whether a book that the listener doesn't have is worth showing: it has an audiobook, or
 /// isn't out yet, and at least one reader for every 200 of the most popular one, which has
@@ -25,12 +28,31 @@ int mostReadersOf(Iterable<HardcoverBook> books) => books.fold(
   (most, book) => book.readerCount > most ? book.readerCount : most,
 );
 
+/// Which of [books] are on the wishlist: the address of each on Libro.fm, by its ID at
+/// Hardcover.
+Map<int, String> findWishes(
+  List<StoredWish> wishlist,
+  Iterable<HardcoverBook> books,
+) => {
+  for (final (:isbn, :title, :authors, coverUrl: _) in wishlist)
+    if (matchBook(
+          title: title,
+          subtitle: null,
+          authors: authors,
+          byIsbn: books.where((b) => b.audioIsbns.contains(isbn)).firstOrNull,
+          candidates: books,
+        )
+        case final book?)
+      book.id: storePageOf(isbn),
+};
+
 MissingBook missingBook(
   HardcoverBook book, {
   required String? number,
   required bool isUpcoming,
   required bool isInCollection,
   required String? release,
+  required String? wishPage,
 }) => MissingBook(
   id: book.id,
   title: book.title.isEmpty ? 'Untitled' : book.title,
@@ -43,6 +65,7 @@ MissingBook missingBook(
       : MissingStatus.notOwned,
   release: release,
   coverUrl: book.coverUrl?.toString(),
+  wishPage: wishPage,
   page: '${book.page}',
   storeSearch:
       '${LibroFmStore.searchPage([book.title, ?book.authors.firstOrNull?.name].join(' '))}',

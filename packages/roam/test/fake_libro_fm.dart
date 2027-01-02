@@ -94,6 +94,12 @@ final class FakeLibroFm implements HttpClientAdapter {
   final _store = <String, Map<String, Object?>>{};
   var _expired = 0;
 
+  /// What the listener would like to have, as Libro.fm sends it.
+  final wishlist = <Map<String, Object?>>[];
+
+  /// Only the wishlist can't be read.
+  var isWishlistDown = false;
+
   /// Refreshing doesn't work, but everything else does.
   var isRefreshDown = false;
 
@@ -117,6 +123,18 @@ final class FakeLibroFm implements HttpClientAdapter {
       requests.where((request) => request.uri.path == path);
 
   void revokeTokens() => _revoked.addAll(_issued);
+
+  void wish(int number, String title, {required String author}) =>
+      wishlist.add({
+        'isbn': 9780000000000 + number,
+        'title': title,
+        'authors': [author],
+        'cover_url': '//covers.test/$number.jpg',
+        'catalog_info': {'bookseller_pick': false},
+        'audiobook_info': {
+          'narrators': ['Narrator'],
+        },
+      });
 
   /// What another device does.
   void listenElsewhere(
@@ -264,6 +282,14 @@ final class FakeLibroFm implements HttpClientAdapter {
               },
             },
         ],
+      }),
+      '/api/v12/explore/wishlist' when isWishlistDown => _json({}, status: 500),
+      '/api/v12/explore/wishlist' => _json({
+        'audiobook_collection': {
+          'audiobooks': wishlist,
+          'page': 1,
+          'total_pages': 1,
+        },
       }),
       '/api/v12/library/sync_library' => _json(
         _sync(options.data as Map<String, Object?>),

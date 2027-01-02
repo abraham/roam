@@ -423,6 +423,7 @@ void main() {
     final database = open()
       ..writeAccount((id: '1', email: 'a@b.test'))
       ..writeLibrary([book], time)
+      ..writeWishlist([const Book(isbn: '2', title: 'Wished')])
       ..writeColor('https://a.test/1.jpg', 1)
       ..queueDownload('1', time)
       ..finishDownload(

@@ -1,5 +1,6 @@
 import 'package:roam/model/chapter_view.dart';
 import 'package:roam/model/download_state.dart';
+import 'package:roam/model/store_link.dart';
 
 /// A book as it is shown in the library, with its text ready to draw.
 final class BookView {
@@ -47,7 +48,7 @@ final class BookView {
   final DownloadState download;
 
   /// Its address on Libro.fm.
-  String get page => '${Uri.https('libro.fm', '/audiobooks/$isbn')}';
+  String get page => storePageOf(isbn);
 
   Reading get reading => switch (progress) {
     null => Reading.notStarted,

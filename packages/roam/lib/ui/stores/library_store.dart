@@ -39,6 +39,8 @@ final class LibraryStore {
   var _isbns = const <String>[];
   final _filter = ValueNotifier<LibraryFilter>(everything);
   final _shown = ValueNotifier<List<String>>(const []);
+  final _wishlist = ValueNotifier<List<WishedBook>>(const []);
+  final _showsWishlist = ValueNotifier(false);
   final _hasArchived = ValueNotifier(false);
   final _archivedDownloads = ValueNotifier<List<String>>(const []);
   final _books = <String, ValueNotifier<BookView>>{};
@@ -76,6 +78,21 @@ final class LibraryStore {
   /// The books in [state] that [filter] lets through.
   ValueListenable<List<String>> get shown => _shown;
 
+  /// What the listener would like to have, in Libro.fm's order.
+  ValueListenable<List<WishedBook>> get wishlist => _wishlist;
+
+  /// Whether to show [wishlist] instead of the library.
+  ValueListenable<bool> get showsWishlist => _showsWishlist;
+
+  /// Whether not all of the library is shown.
+  bool get isFiltered => _showsWishlist.value || _filter.value != everything;
+
+  /// Tells when [isFiltered] can be different.
+  late final Listenable filterChanges = Listenable.merge([
+    _filter,
+    _showsWishlist,
+  ]);
+
   /// Whether any book in [state] is archived.
   ValueListenable<bool> get hasArchived => _hasArchived;
 
@@ -100,9 +117,17 @@ final class LibraryStore {
 
   ValueListenable<BookView>? find(String isbn) => _books[isbn];
 
+  /// Also goes back from [wishlist] to the library.
   void setFilter(LibraryFilter filter) {
+    _showsWishlist.value = false;
     _filter.value = filter;
     _updateShown();
+  }
+
+  /// Its books have nothing else that can be filtered.
+  void showWishlist() {
+    setFilter(everything);
+    _showsWishlist.value = true;
   }
 
   void _updateShown() {
@@ -231,6 +256,13 @@ final class LibraryStore {
 
   void _showInProgress(List<String> isbns) {
     if (!listEquals(_inProgress.value, isbns)) _inProgress.value = isbns;
+  }
+
+  void changeWishlist(WishlistChanged event) {
+    if (listEquals(_wishlist.value, event.books)) return;
+    _wishlist.value = event.books;
+    // They say what is on it.
+    groups.askAllAgain();
   }
 
   void showBook(BookChanged event) {

@@ -15,6 +15,16 @@ Future<void> checkAccount(Account account) async {
     await client.accountId();
     return 'ok';
   });
+  await check('wishlist', () async {
+    final books = await client.wishlist();
+    int count(bool Function(Book) test) => books.where(test).length;
+    return '${books.length} books, '
+        '${count((b) => b.title.isNotEmpty)} with a title, '
+        '${count((b) => b.authors.isNotEmpty)} with authors, '
+        '${count((b) => b.coverUrl != null)} with a cover, '
+        '${count((b) => b.duration != null)} with a duration, '
+        '${count((b) => b.state != null)} with a state';
+  });
   var books = <Book>[];
   await check('library', () async {
     books = await client.library();

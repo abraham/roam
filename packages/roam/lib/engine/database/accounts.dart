@@ -35,6 +35,7 @@ extension AccountTables on AppDatabase {
       'book_genres',
       'books',
       'covers',
+      'wishlist',
       'refreshes',
       'account',
     ]) {

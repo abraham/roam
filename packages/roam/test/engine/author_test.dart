@@ -66,6 +66,7 @@ void main() {
       List<StoredBook> others = const [],
       Map<String, int?> matches = const {},
       Map<int, List<String>> collections = const {},
+      Set<int> wishes = const {},
       bool isChosen = false,
     }) {
       final byId = {for (final book in all) book.id: book};
@@ -74,6 +75,7 @@ void main() {
           all,
           group: group,
           library: [...others, ...group],
+          wishes: {for (final id in wishes) id: 'https://libro.test/$id'},
           matches: {
             for (final MapEntry(key: isbn, value: id) in matches.entries)
               isbn: (bookId: id, checkedAt: DateTime(2026), isChosen: isChosen),
@@ -95,10 +97,20 @@ void main() {
         ))
           '${series ?? part?.name}: ${[for (final entry in entries) switch (entry) {
               OwnBook(:final isbn, :final number) => '$isbn=$number',
-              MissingBook(:final id, :final number, :final status, :final release) => '[$id=$number${status == MissingStatus.notOwned ? '' : ' ${status.name}'}${release == null ? '' : ' $release'}]',
+              WishedBook(:final isbn) => 'wish $isbn',
+              MissingBook(:final id, :final number, :final status, :final release, :final wishPage) => '[$id=$number${wishPage == null ? '' : ' wished'}${status == MissingStatus.notOwned ? '' : ' ${status.name}'}${release == null ? '' : ' $release'}]',
             }].join(', ')}',
       ];
     }
+
+    test('have all that are on the wishlist', () {
+      // Nobody reads the last one, and it has many authors.
+      final all = [book(1), book(2), book(3, readers: 0, authors: 9)];
+      expect(show(all), ['null: [1=null], [2=null]']);
+      expect(show(all, wishes: {2, 3}), [
+        'null: [1=null], [2=null wished], [3=null wished]',
+      ]);
+    });
 
     test('are in their series, as Libro.fm calls it if it has one', () {
       const whole = (1, 'The Mistborn Saga', 4.0);

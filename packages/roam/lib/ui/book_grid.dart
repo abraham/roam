@@ -11,6 +11,7 @@ import 'package:roam/ui/missing_book.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/stores/library_store.dart';
 import 'package:roam/ui/theme.dart';
+import 'package:roam/ui/wished_book.dart';
 
 /// Chooses which books to show. Those that are downloaded can also be, for example, in
 /// progress, but a book is only one of the others. The archived ones are apart from all
@@ -20,6 +21,7 @@ class BookFilters extends StatelessWidget {
     this.filter, {
     required this.hasArchived,
     required this.onChanged,
+    this.wishlist,
     super.key,
   });
 
@@ -28,6 +30,9 @@ class BookFilters extends StatelessWidget {
   /// Whether there is anything to find with the filter for that.
   final bool hasArchived;
   final ValueChanged<LibraryFilter> onChanged;
+
+  /// Chooses the wishlist instead of the library, or null where that can't be.
+  final ({bool isShown, ValueChanged<bool> onChanged})? wishlist;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +76,12 @@ class BookFilters extends StatelessWidget {
                 reading: reading,
                 isArchived: isSelected,
               )),
+            ),
+          if (wishlist case (:final isShown, :final onChanged))
+            FilterChip(
+              label: const Text('Wishlist'),
+              selected: isShown,
+              onSelected: onChanged,
             ),
         ],
       ),
@@ -178,6 +189,11 @@ class BookGrid extends StatelessWidget {
             book,
             key: ValueKey(book.id),
           ),
+          final WishedBook book => WishedRow(
+            store,
+            book,
+            key: ValueKey(book.isbn),
+          ),
         },
       );
     }
@@ -211,6 +227,12 @@ class BookGrid extends StatelessWidget {
                 book,
                 size: size,
                 key: ValueKey(book.id),
+              ),
+              final WishedBook book => WishedTile(
+                store,
+                book,
+                size: size,
+                key: ValueKey(book.isbn),
               ),
             },
           );

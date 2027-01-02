@@ -194,6 +194,51 @@ void main() {
     });
   });
 
+  group('the wishlist', () {
+    Map<String, Object?> page(int total, List<int> isbns) => {
+      'user_info': {'signed_in': true},
+      'audiobook_collection': {
+        'page': 1,
+        'total_pages': total,
+        'audiobooks': [
+          for (final isbn in isbns)
+            {
+              'isbn': isbn,
+              'title': 'Book $isbn',
+              'authors': ['An Author'],
+              'cover_url': '//covers.libro.fm/$isbn.jpg',
+              'audiobook_info': {
+                'narrators': ['A Narrator'],
+              },
+            },
+        ],
+      },
+    };
+
+    test('has the books of every page, each once', () async {
+      libroFm
+        ..answer(page(2, [1, 2]))
+        ..answer(page(2, [2, 3]));
+      final books = await client.wishlist();
+      expect([for (final book in books) book.isbn], ['1', '2', '3']);
+      expect(books.first.authors, ['An Author']);
+      expect('${books.first.coverUrl}', 'https://covers.libro.fm/1.jpg');
+      expect(books.first.state, isNull);
+      expect(
+        [for (final request in libroFm.requests) '${request.uri}'],
+        [
+          for (final page in [1, 2])
+            'https://libro.fm/api/v12/explore/wishlist?page=$page',
+        ],
+      );
+    });
+
+    test('is not taken for empty when the answer is another one', () {
+      libroFm.answer({'data': <String, Object?>{}});
+      expect(client.wishlist(), throwsA(isA<LibroFmFormatException>()));
+    });
+  });
+
   group('listener state', () {
     Future<BookState?> read(Object? state) async {
       libroFm.answer(

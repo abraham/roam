@@ -254,4 +254,15 @@ const _migrations = [
       PRIMARY KEY (author_id, place)
     ) STRICT, WITHOUT ROWID;
     ''',
+  '''
+    -- What the listener would like to have, as Libro.fm says. Its books aren't in `books`.
+    CREATE TABLE wishlist (
+      isbn TEXT PRIMARY KEY,
+      place INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      -- As JSON.
+      authors TEXT NOT NULL,
+      cover_url TEXT
+    ) STRICT, WITHOUT ROWID;
+    ''',
 ];

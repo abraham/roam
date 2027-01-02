@@ -413,6 +413,15 @@ final class LibraryChanged extends EngineEvent {
   final List<String> inProgress;
 }
 
+/// The wishlist of the listener at Libro.fm, without what they have. Comes before
+/// [LibraryLoaded], and when it is different.
+final class WishlistChanged extends EngineEvent {
+  const WishlistChanged(this.books);
+
+  /// In Libro.fm's order.
+  final List<WishedBook> books;
+}
+
 /// Answers [OpenBook].
 final class BookOpened extends EngineEvent {
   const BookOpened(this.details);

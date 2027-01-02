@@ -51,8 +51,8 @@ final class _Section {
 /// too, by what Hardcover says: [matches] and [places] have that by ISBN. [collections] are
 /// those that the listener has, by the series that they are of.
 ///
-/// Of what the listener doesn't have, this only has what is worth showing. A famous author
-/// has hundreds of others.
+/// Of what the listener doesn't have, this only has what is worth showing, or in [wishes],
+/// which is from [findWishes]. A famous author has hundreds of others.
 List<GroupSection> authorSections(
   List<HardcoverBook> all, {
   required List<StoredBook> group,
@@ -61,6 +61,7 @@ List<GroupSection> authorSections(
   required Map<String, List<StoredPlace>> places,
   required Map<int, List<String>> collections,
   required DateTime now,
+  Map<int, String> wishes = const {},
 }) {
   final byId = {for (final book in all) book.id: book};
   final isInGroup = {for (final book in group) book.isbn};
@@ -97,7 +98,8 @@ List<GroupSection> authorSections(
   final upcoming = <({DateTime? date, GroupEntry entry})>[];
   final missingAlone = <GroupEntry>[];
   for (final book in missing.values) {
-    if (book.authors.length > _maxAuthors) continue;
+    final isWished = wishes.containsKey(book.id);
+    if (book.authors.length > _maxAuthors && !isWished) continue;
     final places = [
       for (final place in book.series)
         (
@@ -113,12 +115,13 @@ List<GroupSection> authorSections(
       position: featured?.position,
       now: now,
     );
-    if (!isWorthShowing(
-      book,
-      mostReaders: mostReaders,
-      isUpcoming: isUpcoming,
-      isMainBook: isMain(featured?.position),
-    )) {
+    if (!isWished &&
+        !isWorthShowing(
+          book,
+          mostReaders: mostReaders,
+          isUpcoming: isUpcoming,
+          isMainBook: isMain(featured?.position),
+        )) {
       continue;
     }
     MissingBook view(double? position) => missingBook(
@@ -133,6 +136,7 @@ List<GroupSection> authorSections(
             false,
       ),
       release: release,
+      wishPage: wishes[book.id],
     );
     // The number says nothing without the series.
     if (isUpcoming) {
@@ -179,6 +183,9 @@ List<GroupSection> authorSections(
           alone.add(OwnBook(isbn));
         case MissingBook(:final id):
           missingAlone.add(_withoutNumber(byId[id]!, entry));
+        case WishedBook():
+          // Only in the wishlist itself.
+          break;
       }
     }
   }
@@ -280,6 +287,7 @@ MissingBook _withoutNumber(HardcoverBook book, MissingBook view) => missingBook(
   isUpcoming: false,
   isInCollection: view.status == MissingStatus.inCollection,
   release: null,
+  wishPage: view.wishPage,
 );
 
 List<({double? position, GroupEntry entry})> _inOrder(

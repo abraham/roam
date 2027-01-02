@@ -79,6 +79,14 @@ final class StoredDetails {
   final String? description;
 }
 
+/// A book on the wishlist.
+typedef StoredWish = ({
+  String isbn,
+  String title,
+  List<String> authors,
+  String? coverUrl,
+});
+
 enum DownloadStatus { queued, done, failed }
 
 typedef StoredDownload = ({

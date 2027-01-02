@@ -205,6 +205,10 @@ void main() {
 
   const signedIn = AccountChanged(HasAccount('a@b.test', isSignedIn: true));
   const signedOut = AccountChanged(HasAccount('a@b.test', isSignedIn: false));
+  const wishes = [
+    WishedBook(isbn: '8', title: 'A Wish', authors: 'An Author'),
+    WishedBook(isbn: '9', title: 'Another Wish'),
+  ];
   const started = BookProgress(percent: 40, text: '3 h 12 min left');
 
   const chapters = [
@@ -1123,6 +1127,68 @@ void main() {
       showBooks(library());
       await tester.pumpAndSettle();
       expect(shown(tester), hasLength(4));
+    });
+
+    testWidgets('shows the wishlist on its own, which leads to Libro.fm', (
+      tester,
+    ) async {
+      showBooks(library());
+      await pumpApp(tester);
+      final chip = find.widgetWithText(FilterChip, 'Wishlist');
+      Future<void> tapChip(Finder chip) async {
+        await tester.ensureVisible(chip);
+        await tester.pumpAndSettle();
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+
+      expect(chip, findsNothing);
+      store.handle(const WishlistChanged(wishes));
+      await tester.pumpAndSettle();
+      await tapChip(find.widgetWithText(FilterChip, 'Finished'));
+      await tapChip(chip);
+      expect(shown(tester), isEmpty);
+      expect(find.text('2 books'), findsOne);
+      // It is in the order of Libro.fm.
+      expect(find.byTooltip('Sort books'), findsNothing);
+      await tester.tap(find.text('A Wish'));
+      await tester.pumpAndSettle();
+      expect(browser.opened, ['https://libro.fm/audiobooks/8']);
+
+      // Another filter goes back to the library.
+      await tapChip(find.widgetWithText(FilterChip, 'Downloaded'));
+      expect(find.text('A Wish'), findsNothing);
+      await tapChip(find.widgetWithText(FilterChip, 'Downloaded'));
+      expect(shown(tester), {'1', '2', '3', '4'});
+
+      await tapChip(chip);
+      store.handle(const WishlistChanged([]));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing on your wishlist'), findsOne);
+      await tester.tap(find.text('Show all books'));
+      await tester.pumpAndSettle();
+      expect(shown(tester), {'1', '2', '3', '4'});
+      expect(chip, findsNothing);
+    });
+
+    testWidgets('shows the wishlist without any books too', (tester) async {
+      showBooks([]);
+      store.handle(const WishlistChanged(wishes));
+      await pumpApp(tester);
+      expect(find.text('No books yet'), findsOne);
+      final chip = find.widgetWithText(FilterChip, 'Wishlist');
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(find.text('No books yet'), findsNothing);
+      expect(find.text('A Wish'), findsOne);
+
+      // The next account can have another one.
+      store
+        ..handle(const AccountChanged(NoAccount()))
+        ..handle(const WishlistChanged([]));
+      expect(store.library.showsWishlist.value, isFalse);
     });
 
     testWidgets('shows archived books only on their own', (tester) async {
@@ -4000,6 +4066,31 @@ void main() {
     expect(find.text('No books yet'), findsOne);
   });
 
+  /// The listener would like to have both of these.
+  const wishedSeries = GroupView([
+    GroupSection([
+      GroupEntry('1', number: 'Book 1'),
+      MissingBook(
+        id: 2,
+        title: 'The Second',
+        authors: 'An Author',
+        number: 'Book 2',
+        wishPage: 'https://libro.test/wish',
+        page: 'https://hardcover.test/2',
+        storeSearch: 'https://libro.test/search?q=2',
+      ),
+      MissingBook(
+        id: 3,
+        title: 'The Third',
+        status: MissingStatus.upcoming,
+        release: 'Mar 2, 2031',
+        wishPage: 'https://libro.test/wish3',
+        page: 'https://hardcover.test/3',
+        storeSearch: 'https://libro.test/search?q=3',
+      ),
+    ], part: SeriesPart.main),
+  ], whole: Success((name: 'The Tales', page: 'https://hardcover.test/s')));
+
   /// A series with a book of each kind. The listener has the first one.
   const wholeSeries = GroupView([
     GroupSection([
@@ -4397,6 +4488,29 @@ void main() {
       await tester.tap(find.text(title));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('says that it is on the wishlist, and leads to that one', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await openTales(tester, wishedSeries);
+      expect(find.text('Book 2, on wishlist'), findsOne);
+      expect(find.text('On wishlist, Mar 2, 2031'), findsOne);
+      await tester.tap(find.text('The Second'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('It is on your wishlist.'), findsOne);
+      // Another edition.
+      store.handle(
+        const StoreSearched(
+          2,
+          StoreLink('https://libro.test/2', otherTitle: 'La segunda'),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('“La segunda”'), findsNothing);
+      await tester.tap(find.text('Get it on Libro.fm'));
+      expect(browser.opened, ['https://libro.test/wish']);
+    });
 
     testWidgets('leads to its page, or else to a search', (tester) async {
       await open(tester, 'The Second');
@@ -4808,6 +4922,17 @@ void main() {
           isArchived: false,
         ));
       },
+      'the wishlist': (tester) async {
+        showBooks([book(const NotDownloaded())]);
+        store
+          ..handle(const WishlistChanged(wishes))
+          ..library.showWishlist();
+      },
+      'an empty wishlist': (tester) async {
+        showBooks([book(const NotDownloaded())]);
+        store.library.showWishlist();
+      },
+      'a series with wishes': (tester) => openTales(tester, wishedSeries),
       'the archived books': (tester) async {
         showBooks([
           const BookView(

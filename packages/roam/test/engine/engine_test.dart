@@ -840,7 +840,7 @@ void main() {
         for (final entry in section.entries)
           switch (entry) {
             OwnBook(:final isbn) => isbn,
-            MissingBook(:final title) => title,
+            MissingBook(:final title) || WishedBook(:final title) => title,
           },
     ];
 
@@ -919,6 +919,23 @@ void main() {
       // This only takes what is saved.
       libroFm.isReachable = false;
       expect(booksOf(await openSeries('Tales')), [...all, 'Tale 4']);
+    });
+
+    test('says what of a series is on the wishlist', () async {
+      addSeries();
+      device.libroFm.wish(70, 'Tale 3', author: 'Author 2');
+      await device.signIn();
+      await connect();
+      await device.until(() => matches().length == 1);
+      final view = await openSeries('Tales');
+      expect(
+        {
+          for (final section in view.sections)
+            for (final book in section.entries.whereType<MissingBook>())
+              book.title: book.wishPage,
+        },
+        {'Tale 1': null, 'Tale 3': 'https://libro.fm/audiobooks/9780000000070'},
+      );
     });
 
     test('can be asked again for a series that could not be loaded', () async {
@@ -1141,7 +1158,7 @@ void main() {
       expect(
         libroFm.requests.where(
           (request) =>
-              request.uri.path.contains('explore') &&
+              request.uri.path.contains('explore/audiobook') &&
               request.headers.containsKey('Authorization'),
         ),
         isEmpty,
@@ -1646,6 +1663,46 @@ void main() {
       expect(details.description, startsWith('The first paragraph'));
     });
 
+    test('has the wishlist, without what the listener has', () async {
+      List<String> wished() => [
+        for (final book
+            in device.events.whereType<WishlistChanged>().last.books)
+          book.title,
+      ];
+      int count() => device.events.whereType<WishlistChanged>().length;
+      final libroFm = device.libroFm
+        ..wish(8, 'Later', author: 'Author 8')
+        ..wish(1, 'Book 1', author: 'Author 1')
+        ..wish(7, 'Sooner', author: 'Author 7');
+      await device.signIn();
+      expect(wished(), ['Later', 'Sooner']);
+      final later = device.events.whereType<WishlistChanged>().last.books.first;
+      expect(later.authors, 'Author 8');
+      expect(later.coverUrl, 'https://covers.test/8.jpg');
+      expect(later.page, 'https://libro.fm/audiobooks/9780000000008');
+
+      final before = count();
+      await device.refresh();
+      expect(count(), before);
+
+      // The library is up to date without it, and says what was bought.
+      libroFm
+        ..isWishlistDown = true
+        ..books.add({...libroFm.books.first, 'isbn': 9780000000008});
+      await device.refresh();
+      expect(device.books, hasLength(4));
+      expect(wished(), ['Sooner']);
+
+      libroFm.isReachable = false;
+      device.restart();
+      await device.next<RefreshEnded>(since: 0);
+      expect(wished(), ['Sooner']);
+
+      device.engine.handle(const RemoveAccount());
+      await device.until(() => device.account is NoAccount);
+      await device.until(() => wished().isEmpty);
+    });
+
     test('only downloaded books stay when they are removed', () async {
       await device.signIn();
       await device.download(isbn);
@@ -1874,7 +1931,10 @@ void main() {
     test('all of them again to a new view', () {
       final before = device.events.length;
       device.engine.handle(const OpenLibrary(2));
-      final loaded = device.events.skip(before).single as LibraryLoaded;
+      final loaded = device.events
+          .skip(before)
+          .whereType<LibraryLoaded>()
+          .single;
       expect((loaded.viewId, loaded.books.length), (2, 3));
     });
   });

@@ -7,6 +7,7 @@ It can:
 
 - sign a listener in and out
 - read their library, with their place in each book and their bookmarks
+- read their wishlist
 - save their place, and mark books as finished
 - get links to download their books, as M4B or MP3
 - look up any book in the store, without an account
