@@ -12,6 +12,7 @@ final class BookView {
     this.coverUrl,
     this.color,
     this.progress,
+    this.ownSpeed,
     this.isArchived = false,
     this.download = const NotDownloaded(),
   });
@@ -38,6 +39,9 @@ final class BookView {
   /// Null if the listener hasn't started the book.
   final BookProgress? progress;
 
+  /// In percent. Null if the book has the speed from the settings.
+  final int? ownSpeed;
+
   /// Whether the listener put it away, so only looking for it finds it.
   final bool isArchived;
   final DownloadState download;
@@ -57,6 +61,7 @@ final class BookView {
     coverUrl,
     color,
     progress,
+    ownSpeed,
     isArchived,
     download,
   );
@@ -125,8 +130,8 @@ final class BookDetails {
   /// The same without the number, for the link to its page.
   final String? seriesName;
 
-  /// Such as `10 h 31 min`.
-  final String? length;
+  /// Of the audio, whatever the speed is.
+  final Duration? length;
 
   final String? publisher;
 

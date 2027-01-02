@@ -2713,6 +2713,52 @@ void main() {
       expect(tester.getSize(find.text(long)).height, start);
     });
 
+    testWidgets('says how long it takes at its speed too', (tester) async {
+      final semantics = tester.ensureSemantics();
+      void show({int? ownSpeed}) => showBooks([
+        BookView(
+          isbn: '1',
+          title: 'A Book',
+          authors: 'An Author',
+          ownSpeed: ownSpeed,
+        ),
+      ]);
+      show();
+      await pumpApp(tester);
+      await openPage(tester);
+      store.handle(
+        const BookOpened(
+          BookDetails(
+            isbn: '1',
+            length: Duration(hours: 10, minutes: 30),
+            year: 2015,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('10 h 30 min  ·  2015'), findsOne);
+
+      // The speed for all books.
+      store.handle(const SettingsChanged(Settings(speed: 150)));
+      await tester.pump();
+      expect(find.text('10 h 30 min (7 h at 1.5×)  ·  2015'), findsOne);
+      expect(
+        find.bySemanticsLabel(
+          '10 h 30 min, 7 h at 1.5 times the speed, Published 2015',
+        ),
+        findsOne,
+      );
+
+      // Its own counts more.
+      show(ownSpeed: 200);
+      await tester.pump();
+      expect(find.text('10 h 30 min (5 h 15 min at 2×)  ·  2015'), findsOne);
+      show(ownSpeed: 100);
+      await tester.pump();
+      expect(find.text('10 h 30 min  ·  2015'), findsOne);
+      semantics.dispose();
+    });
+
     testWidgets('has a full cast below the buttons', (tester) async {
       showBooks();
       await pumpApp(tester);
@@ -4604,6 +4650,7 @@ void main() {
             authorNames: const ['An Author', 'B. Author'],
             download: const Downloaded(),
             progress: started,
+            ownSpeed: 125,
             // As light as these get.
             color: 0xFF4D4D1A,
           ),
@@ -4618,6 +4665,7 @@ void main() {
               narrators: const ['A Narrator', 'Another One with a Long Name'],
               genres: const ['Fiction', 'Mystery & Thriller'],
               publisher: 'A Publisher',
+              length: const Duration(hours: 10, minutes: 31),
               year: 2015,
               series: 'A Series, book 1',
               seriesName: 'A Series',
