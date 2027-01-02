@@ -1,5 +1,6 @@
 import 'package:roam/model/load_problem.dart';
 import 'package:roam/model/remote_data.dart';
+import 'package:roam/model/store_link.dart';
 
 enum GroupKind { author, narrator, series, genre, publisher }
 
@@ -81,7 +82,36 @@ final class OwnBook extends GroupEntry {
   final String isbn;
 }
 
-/// A book that the listener doesn't have.
+/// A book on the listener's wishlist at Libro.fm, which they don't have.
+final class WishedBook extends GroupEntry {
+  const WishedBook({
+    required this.isbn,
+    required this.title,
+    this.authors = '',
+    this.coverUrl,
+  }) : super._(null);
+
+  final String isbn;
+  final String title;
+
+  /// The names of all authors, or empty if they are unknown.
+  final String authors;
+  final String? coverUrl;
+
+  /// Its address on Libro.fm.
+  String get page => storePageOf(isbn);
+
+  Object get _values => (isbn, title, authors, coverUrl);
+
+  @override
+  bool operator ==(Object other) =>
+      other is WishedBook && _values == other._values;
+
+  @override
+  int get hashCode => _values.hashCode;
+}
+
+/// A book that the listener doesn't have, in a series or by an author.
 final class MissingBook extends GroupEntry {
   const MissingBook({
     required this.id,
@@ -92,6 +122,7 @@ final class MissingBook extends GroupEntry {
     this.status = MissingStatus.notOwned,
     this.release,
     this.coverUrl,
+    this.wishPage,
     String? number,
   }) : super._(number);
 
@@ -107,6 +138,9 @@ final class MissingBook extends GroupEntry {
   /// knows.
   final String? release;
   final String? coverUrl;
+
+  /// Its address on Libro.fm if it is on the listener's wishlist there, or null.
+  final String? wishPage;
 
   /// Its address on Hardcover.
   final String page;

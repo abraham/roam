@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hardcover/hardcover.dart';
+import 'package:roam/engine/catalog/missing.dart';
 import 'package:roam/engine/catalog/series.dart';
 import 'package:roam/engine/database/database.dart';
 import 'package:roam/model/group_view.dart';
@@ -125,6 +126,7 @@ void main() {
       List<StoredBook> others = const [],
       Map<String, int?> matches = const {},
       bool isChosen = false,
+      Map<int, String> wishes = const {},
       Map<String, StoredPlace> places = const {},
     }) => [
       for (final GroupSection(:part, :entries) in seriesSections(
@@ -137,6 +139,7 @@ void main() {
         ),
         group: group,
         library: [...others, ...group],
+        wishes: wishes,
         matches: {
           for (final MapEntry(key: isbn, value: id) in matches.entries)
             isbn: (bookId: id, checkedAt: DateTime(2026), isChosen: isChosen),
@@ -149,7 +152,8 @@ void main() {
       ))
         '${part!.name}: ${[for (final entry in entries) switch (entry) {
             OwnBook(:final isbn, :final number) => '$isbn=$number',
-            MissingBook(:final id, :final number, :final status, :final release) => '[$id=$number ${status.name}${release == null ? '' : ' $release'}]',
+            WishedBook(:final isbn) => 'wish $isbn',
+            MissingBook(:final id, :final number, :final status, :final release, :final wishPage) => '[$id=$number ${wishPage == null ? '' : 'wished '}${status.name}${release == null ? '' : ' $release'}]',
           }].join(', ')}',
     ];
 
@@ -170,6 +174,41 @@ void main() {
           'others: b=Book 2.5',
         ],
       );
+    });
+
+    test('has what is on the wishlist, which it finds like other books', () {
+      StoredWish wish(String isbn, String title, [String by = 'Ann Author']) =>
+          (isbn: isbn, title: title, authors: [by], coverUrl: null);
+      final entries = [
+        entry(1, 1, title: 'The First'),
+        entry(2, 2, title: 'The Second'),
+        entry(3, 3, title: 'The Third'),
+        // Nobody reads this one.
+        entry(4, 2.5, title: 'A Story', readers: 0),
+      ];
+      final wishes = findWishes(
+        [
+          wish('9781', 'The First'),
+          // Another edition.
+          wish('999', 'The Second: A Novel'),
+          wish('998', 'The Third', 'Somebody Else'),
+          wish('997', 'A Story'),
+        ],
+        [for (final entry in entries) entry.book],
+      );
+      expect(wishes, {
+        1: 'https://libro.fm/audiobooks/9781',
+        2: 'https://libro.fm/audiobooks/999',
+        4: 'https://libro.fm/audiobooks/997',
+      });
+      const third = '[3=Book 3 notOwned]';
+      expect(show(entries), [
+        'main: [1=Book 1 notOwned], [2=Book 2 notOwned], $third',
+      ]);
+      expect(show(entries, wishes: wishes), [
+        'main: [1=Book 1 wished notOwned], [2=Book 2 wished notOwned], $third',
+        'others: [4=Book 2.5 wished notOwned]',
+      ]);
     });
 
     test('never has a book of the listener as missing too', () {

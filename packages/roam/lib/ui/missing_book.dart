@@ -11,8 +11,30 @@ import 'package:roam/ui/sheet.dart';
 import 'package:roam/ui/stores/app_store.dart';
 import 'package:roam/ui/theme.dart';
 
-/// Lets the books that the listener has stand out.
-const _dimmed = ColoredBox(color: Color(0x8C000000));
+/// Lets the books that the listener has stand out, and marks what is on the wishlist.
+class _Dimmed extends StatelessWidget {
+  const _Dimmed(this.book);
+
+  final MissingBook book;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: const Color(0x8C000000),
+    child: book.wishPage == null
+        ? null
+        : const Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: EdgeInsets.all(8),
+              child: Icon(
+                Icons.favorite_rounded,
+                size: 20,
+                color: Colors.white,
+              ),
+            ),
+          ),
+  );
+}
 
 /// A book of a series that the listener doesn't have, in a grid with those they have.
 class MissingTile extends StatelessWidget {
@@ -29,7 +51,7 @@ class MissingTile extends StatelessWidget {
       store.covers,
       book.coverUrl,
       size: size,
-      overlay: _dimmed,
+      overlay: _Dimmed(book),
     ),
     title: book.title,
     text: switch (book) {
@@ -70,7 +92,7 @@ class MissingRow extends StatelessWidget {
               store.covers,
               book.coverUrl,
               size: 72,
-              overlay: _dimmed,
+              overlay: _Dimmed(book),
             ),
             Expanded(
               child: BookText(
@@ -87,11 +109,18 @@ class MissingRow extends StatelessWidget {
   );
 }
 
-String _status(MissingBook book) => switch (book.status) {
-  MissingStatus.notOwned => 'Not owned',
-  MissingStatus.inCollection => 'In a collection',
-  MissingStatus.upcoming => book.release ?? 'No date yet',
-};
+String _status(MissingBook book) {
+  final isWished = book.wishPage != null;
+  return switch (book.status) {
+    MissingStatus.notOwned => isWished ? 'On wishlist' : 'Not owned',
+    MissingStatus.inCollection =>
+      isWished ? 'On wishlist, in a collection' : 'In a collection',
+    MissingStatus.upcoming => [
+      if (isWished) 'On wishlist',
+      book.release ?? 'No date yet',
+    ].join(', '),
+  };
+}
 
 void _open(BuildContext context, AppStore store, MissingBook book) => openSheet(
   context,
@@ -138,6 +167,7 @@ class _MissingDetailsState extends State<_MissingDetails> {
           "It isn't out yet. Expected: $release.",
         (MissingStatus.upcoming, null) => "It isn't out yet, and has no date.",
       },
+      if (widget.book.wishPage != null) 'It is on your wishlist.',
     ].join('\n');
   }
 
@@ -152,7 +182,15 @@ class _MissingDetailsState extends State<_MissingDetails> {
         const SizedBox(height: 8),
         ValueListenableBuilder(
           valueListenable: _link,
-          builder: (context, state, _) => _getIt(context, state.dataOrNull),
+          builder: (context, state, _) =>
+              _getIt(context, switch ((book.wishPage, state.dataOrNull)) {
+                // The listener chose that one, and there can be others.
+                (final page?, final link) when link?.page != page => StoreLink(
+                  page,
+                  isPreorder: book.status == MissingStatus.upcoming,
+                ),
+                (_, final link) => link,
+              }),
         ),
         FilledButton.tonal(
           onPressed: () => openOnHardcover(context, store, book.page),

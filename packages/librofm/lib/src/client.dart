@@ -7,6 +7,7 @@ import 'config.dart';
 import 'download_manifest.dart';
 import 'exceptions.dart';
 import 'json.dart';
+import 'store.dart';
 import 'update_result.dart';
 
 /// Reads the library of a signed-in listener and syncs their progress.
@@ -68,18 +69,34 @@ class LibroFmClient {
   /// Throws rather than returning part of the library, so a book that is
   /// missing from the result was removed. The exception is a removal while the
   /// pages are read, which can hide another book until the next time.
-  Future<List<Book>> library({CancelToken? cancelToken}) async {
+  Future<List<Book>> library({CancelToken? cancelToken}) =>
+      _books('/api/v12/library', (json) => json, cancelToken);
+
+  /// The books on the listener's wishlist, one request per page, in Libro.fm's order.
+  ///
+  /// They have no [Book.state], and most of the rest isn't known either.
+  /// [LibroFmStore.book] says more about one.
+  Future<List<Book>> wishlist({CancelToken? cancelToken}) => _books(
+    '/api/v12/explore/wishlist',
+    (json) => json.object('audiobook_collection'),
+    cancelToken,
+  );
+
+  /// Every page of a list of books. [read] finds the list in an answer.
+  Future<List<Book>> _books(
+    String path,
+    Json Function(Json json) read,
+    CancelToken? cancelToken,
+  ) async {
     final books = <String, Book>{};
     var totalPages = 1;
     for (var page = 1; page <= totalPages; page++) {
-      final json = await _get(
-        '/api/v12/library',
-        query: {'page': page},
-        cancelToken: cancelToken,
+      final json = read(
+        await _get(path, query: {'page': page}, cancelToken: cancelToken),
       );
       totalPages = json.integer('total_pages');
       for (final book in json.objects('audiobooks').map(Book.fromJson)) {
-        // A purchase while reading moves books to the next page.
+        // A change while reading moves books to the next page.
         books[book.isbn] = book;
       }
     }

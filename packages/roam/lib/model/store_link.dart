@@ -1,3 +1,7 @@
+/// The address of an audiobook on Libro.fm.
+String storePageOf(String isbn) =>
+    '${Uri.https('libro.fm', '/audiobooks/$isbn')}';
+
 /// Where to get a book that the listener doesn't have.
 final class StoreLink {
   const StoreLink(this.page, {this.isPreorder = false, this.otherTitle});

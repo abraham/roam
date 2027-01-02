@@ -20,7 +20,7 @@ dependencies:
   hardcover: ^0.1.0
   html: ^0.15.8
   image: ^4.15.1
-  librofm: ^0.1.0
+  librofm: ^0.1.1
   material_ui: ^1.1.0
   path_provider: ^2.1.7
   sqlite3: ^3.9.4

@@ -2,7 +2,7 @@ name: librofm
 description: >-
   An unofficial Dart client for Libro.fm. Reads a listener's audiobook library, syncs
   listening positions, and gets download links.
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/abraham/roam/tree/main/packages/librofm
 
 environment:

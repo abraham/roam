@@ -129,7 +129,7 @@ class _GroupPageState extends State<GroupPage> {
                   null => false,
                 },
                 // They have none of what can be filtered.
-                MissingBook() => !isFiltered,
+                MissingBook() || WishedBook() => !isFiltered,
               })
                 entry,
           ],

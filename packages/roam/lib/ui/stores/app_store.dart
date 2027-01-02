@@ -413,6 +413,8 @@ final class AppStore {
         library.show(event);
       case LibraryChanged():
         library.change(event);
+      case WishlistChanged():
+        library.changeWishlist(event);
       case BookChanged():
         library.showBook(event);
       case BookOpened():

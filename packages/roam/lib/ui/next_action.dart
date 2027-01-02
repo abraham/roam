@@ -8,7 +8,6 @@ import 'package:roam/ui/continue_card.dart';
 import 'package:roam/ui/load_problem_card.dart';
 import 'package:roam/ui/notice_card.dart';
 import 'package:roam/ui/stores/app_store.dart';
-import 'package:roam/ui/stores/library_store.dart';
 import 'package:roam/ui/theme.dart';
 
 /// Something that the library suggests to do. There is at most one at a time.
@@ -27,7 +26,7 @@ sealed class NextAction {
     if (store.account.account.value case HasAccount(isSignedIn: false)) {
       return const SignBackIn();
     }
-    if (store.library.filter.value != LibraryStore.everything) return null;
+    if (store.library.isFiltered) return null;
     if (store.archivedDownloads case final isbns when isbns.isNotEmpty) {
       return RemoveArchivedDownloads(isbns);
     }
@@ -38,7 +37,7 @@ sealed class NextAction {
   /// Tells when [of] can be different.
   static Listenable changesOf(AppStore store) => Listenable.merge([
     store.account.account,
-    store.library.filter,
+    store.library.filterChanges,
     store.library.archivedDownloads,
     store.library.lastPlayed,
     store.playback.state,

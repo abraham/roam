@@ -74,7 +74,7 @@ const _sayNothing = {'the', 'a', 'and', 'of', 'series', 'saga', 'trilogy', ''};
 /// what Hardcover says: [matches] and [places] have that by ISBN.
 ///
 /// Of what the listener doesn't have, this leaves out collections, and the side stories that
-/// aren't worth showing.
+/// aren't worth showing, unless they are in [wishes], which is from [findWishes].
 List<GroupSection> seriesSections(
   int seriesId,
   HardcoverSeries series, {
@@ -83,6 +83,7 @@ List<GroupSection> seriesSections(
   required Map<String, StoredMatch> matches,
   required Map<String, List<StoredPlace>> places,
   required DateTime now,
+  Map<int, String> wishes = const {},
 }) {
   final entries = <int, SeriesEntry>{};
   final collections = <int, SeriesEntry>{};
@@ -169,6 +170,7 @@ List<GroupSection> seriesSections(
       now: now,
     );
     if (!isMain(position) &&
+        !wishes.containsKey(book.id) &&
         !isWorthShowing(
           book,
           mostReaders: mostReaders,
@@ -186,6 +188,7 @@ List<GroupSection> seriesSections(
           (other) => covers(other.label, position),
         ),
         release: release,
+        wishPage: wishes[book.id],
       ),
     ));
   }

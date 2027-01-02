@@ -20,6 +20,7 @@ part 'downloads.dart';
 part 'migrations.dart';
 part 'positions.dart';
 part 'settings.dart';
+part 'wishlist.dart';
 
 /// What the app knows, and the only place that has it.
 ///

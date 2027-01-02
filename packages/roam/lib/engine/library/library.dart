@@ -59,6 +59,7 @@ final class Library {
   var _sent = const <String, BookView>{};
   String? _sentLastPlayed;
   var _sentInProgress = const <String>[];
+  var _sentWishlist = const <WishedBook>[];
 
   /// The book that was listened to since the order was sent.
   String? _listened;
@@ -72,6 +73,7 @@ final class Library {
   void sendAll() {
     final viewId = _viewId;
     if (viewId == null) return;
+    _emit(WishlistChanged(_sentWishlist = _readWishlist()));
     final books = _readInOrder();
     final started = _started(books);
     _sent = _views(books);
@@ -126,6 +128,18 @@ final class Library {
         inProgress: inProgress,
       ),
     );
+  }
+
+  List<WishedBook> _readWishlist() => [
+    ..._database.readWishlist().map(wishedBook),
+  ];
+
+  /// Also after the library changed, since what the listener has isn't on it.
+  void _sendWishlist() {
+    if (_viewId == null) return;
+    final books = _readWishlist();
+    if (const ListEquality<WishedBook>().equals(books, _sentWishlist)) return;
+    _emit(WishlistChanged(_sentWishlist = books));
   }
 
   List<StoredBook> _readInOrder() =>
@@ -273,8 +287,33 @@ final class Library {
         for (final Book(:isbn, :state) in books) isbn: ?state?.bookmarks,
       });
       sendChanges();
+      _sendWishlist();
+      await _refreshWishlist(client, cancelToken);
     });
     return problem ?? await _sync.push();
+  }
+
+  /// The library is up to date without it, so the one from before stays if this fails.
+  Future<void> _refreshWishlist(
+    LibroFmClient client,
+    CancelToken cancelToken,
+  ) async {
+    final List<Book> books;
+    try {
+      books = await client.wishlist(cancelToken: cancelToken);
+    } on LibroFmException catch (error, stack) {
+      switch (error) {
+        case LibroFmUnauthorizedException() || LibroFmCancelledException():
+          rethrow;
+        case LibroFmNetworkException():
+          return;
+        default:
+          return report(error, stack);
+      }
+    }
+    if (!_accounts.isCurrent(client)) throw const LibroFmCancelledException();
+    _database.writeWishlist(books);
+    _sendWishlist();
   }
 
   Map<String, BookView> _views(List<StoredBook> books) => {

@@ -77,6 +77,13 @@ BookProgress? progressView(StoredBook book) {
   );
 }
 
+WishedBook wishedBook(StoredWish wish) => WishedBook(
+  isbn: wish.isbn,
+  title: wish.title.isEmpty ? 'Untitled' : wish.title,
+  authors: wish.authors.join(', '),
+  coverUrl: wish.coverUrl,
+);
+
 /// The chapters of a downloaded book. Many books only have numbered tracks.
 List<ChapterView> chapterViews(List<StoredTrack> tracks) {
   var start = Duration.zero;

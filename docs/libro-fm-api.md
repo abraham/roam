@@ -18,6 +18,7 @@ The base URL is `https://libro.fm`. Bodies and answers are JSON.
 | [`POST /api/v12/library/sync_library`](#save-positions) | Save positions, and mark books as finished |
 | [`GET /api/v10/download-manifest`](#mp3-download) | Get MP3 or M4B links, and tracks |
 | [`GET /api/v10/audiobooks/{isbn}/packaged_m4b`](#m4b-download) | Get an M4B link |
+| [`GET /api/v12/explore/wishlist`](#wishlist) | List the books on the wishlist |
 | [`GET /api/v12/explore/audiobook_details/{isbn}`](#store-details) | Get the store's details of any book |
 
 ### Headers
@@ -190,6 +191,36 @@ the books that have it are the ones that Libro.fm's app shows as archived.
 ```
 
 `user_metadata` has the same fields as [in the library](#listener-state).
+
+## Wishlist
+
+`GET /api/v12/explore/wishlist?page=1`
+
+```json
+{
+  "user_info": {"signed_in": true, "credits": 1},
+  "audiobook_collection": {
+    "audiobooks": [
+      {
+        "title": "A Title",
+        "isbn": 9780000000000,
+        "authors": ["An Author"],
+        "cover_url": "//covers.libro.fm/9780000000000_1120.jpg",
+        "catalog_info": {"bookseller_pick": false, "new_release": false, "coming_soon": false},
+        "audiobook_info": {"narrators": ["A Narrator"]}
+      }
+    ],
+    "page": 1,
+    "total_pages": 1
+  }
+}
+```
+
+The books only have these fields of [those in the library](#book). Nothing says which
+series they are in, how long they are, or what they cost.
+
+`POST` and `DELETE /api/v12/explore/wishlist/{isbn}` exist, and likely add and remove a
+book. They were only tried without a login, which is a 401.
 
 ## Save positions
 

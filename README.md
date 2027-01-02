@@ -10,7 +10,7 @@ The app can sign in, show and search your library, download books, and play them
 offline. It has a sleep timer, speeds, chapters, and bookmarks, can archive books, and
 shows the books of an author, narrator, series, genre, or publisher. With an account of
 [Hardcover](https://hardcover.app), series and authors also have the books that you don't
-have, with links to get them. Your progress is the same as in Libro.fm's own apps.
+have, with links to get them. It also shows your wishlist. Your progress is the same as in Libro.fm's own apps.
 [docs/architecture.md](docs/architecture.md) describes how the code is organized.
 
 | Library | Book | Player |

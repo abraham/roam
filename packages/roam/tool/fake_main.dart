@@ -73,6 +73,17 @@ FakeLibroFm _fakeLibroFm() {
   }
   _addSeries(libroFm);
   _addAuthors(libroFm);
+  // The first and the last one of a series each, and one that Hardcover doesn't know.
+  for (var series = 0; series < 3; series++) {
+    for (final number in [1000 + series * 10, 1005 + series * 10]) {
+      libroFm.wish(
+        number,
+        'The Missing Book $number',
+        author: 'Author ${series % 7}',
+      );
+    }
+  }
+  libroFm.wish(3000, 'Something Else', author: 'Somebody');
   // The listener finished some books, and archived half of those. They are in others, but
   // not in the first one.
   for (var i = 4; i <= _bookCount; i++) {

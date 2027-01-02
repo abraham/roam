@@ -56,7 +56,8 @@ class LibraryPage extends StatelessWidget {
           store.account.account,
           store.library.state,
           store.library.refreshState,
-          store.library.filter,
+          store.library.filterChanges,
+          store.library.wishlist,
           store.library.shown,
           store.library.hasArchived,
         ]),
@@ -99,7 +100,12 @@ class LibraryPage extends StatelessWidget {
       ),
     ],
     (_, NoAccount()) => [WholePage(SignInForm(store.account))],
-    (Success(data: []), HasAccount()) => [WholePage(_empty(context))],
+    (Success(data: []), HasAccount()) when !store.library.showsWishlist.value =>
+      [
+        if (store.library.wishlist.value.isNotEmpty)
+          SliverToBoxAdapter(child: _filters()),
+        WholePage(_empty(context)),
+      ],
     (Success(), HasAccount()) => _books(context),
     (Initial() || Pending() || Success(), _) => const [WholePage(_Loading())],
   };
@@ -126,27 +132,80 @@ class LibraryPage extends StatelessWidget {
     ),
   };
 
-  List<Widget> _books(BuildContext context) {
-    final isbns = store.library.shown.value;
-    final isFiltered = store.library.filter.value != LibraryStore.everything;
-    return [
-      // Signing back in is a NextAction.
-      if (_refreshState case Failure(:final error)
-          when error != LoadProblem.signedOut)
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(pageMargin, 4, pageMargin, 12),
-            child: LoadProblemCard(store, error),
-          ),
-        ),
+  Widget _filters() {
+    final library = store.library;
+    final isWishlist = library.showsWishlist.value;
+    return BookFilters(
+      library.filter.value,
+      hasArchived: library.hasArchived.value,
+      onChanged: library.setFilter,
+      // It stays when nothing is left, so it can be turned off.
+      wishlist: isWishlist || library.wishlist.value.isNotEmpty
+          ? (
+              isShown: isWishlist,
+              onChanged: (isShown) => isShown
+                  ? library.showWishlist()
+                  : library.setFilter(LibraryStore.everything),
+            )
+          : null,
+    );
+  }
+
+  List<Widget> _books(BuildContext context) => [
+    // Signing back in is a NextAction.
+    if (_refreshState case Failure(:final error)
+        when error != LoadProblem.signedOut)
       SliverToBoxAdapter(
-        child: BookFilters(
-          store.library.filter.value,
-          hasArchived: store.library.hasArchived.value,
-          onChanged: store.library.setFilter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(pageMargin, 4, pageMargin, 12),
+          child: LoadProblemCard(store, error),
         ),
       ),
-      SliverToBoxAdapter(child: NextActionSection(store)),
+    SliverToBoxAdapter(child: _filters()),
+    SliverToBoxAdapter(child: NextActionSection(store)),
+    if (store.library.showsWishlist.value)
+      ..._wishlist(context)
+    else
+      ..._ownBooks(context),
+  ];
+
+  List<Widget> _wishlist(BuildContext context) {
+    final books = store.library.wishlist.value;
+    if (books.isEmpty) {
+      return [
+        WholePage(
+          Message(
+            Icons.favorite_border_rounded,
+            'Nothing on your wishlist',
+            'Books that you add to it on Libro.fm will be here.',
+            action: FilledButton.tonal(
+              onPressed: () => store.library.setFilter(LibraryStore.everything),
+              child: const Text('Show all books'),
+            ),
+          ),
+        ),
+      ];
+    }
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(pageMargin, 4, pageMargin, 16),
+          child: BookCount(books.length),
+        ),
+      ),
+      _grid(context, books),
+    ];
+  }
+
+  Widget _grid(BuildContext context, List<GroupEntry> entries) => SliverPadding(
+    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 16),
+    sliver: BookGrid(store, entries),
+  );
+
+  List<Widget> _ownBooks(BuildContext context) {
+    final isbns = store.library.shown.value;
+    final isFiltered = store.library.isFiltered;
+    return [
       if (!isFiltered) SliverToBoxAdapter(child: _InProgress(store)),
       if (isFiltered || isbns.isNotEmpty)
         SliverToBoxAdapter(
@@ -178,12 +237,7 @@ class LibraryPage extends StatelessWidget {
           onShowAll: () => store.library.setFilter(LibraryStore.everything),
         )
       else
-        SliverPadding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom + 16,
-          ),
-          sliver: BookGrid(store, [for (final isbn in isbns) GroupEntry(isbn)]),
-        ),
+        _grid(context, [for (final isbn in isbns) GroupEntry(isbn)]),
     ];
   }
 }

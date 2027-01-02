@@ -204,6 +204,8 @@ it. [series.dart](../packages/roam/lib/engine/catalog/series.dart) decides what 
   there is no audiobook, or if they have less than 1 reader for every 200 of the most
   popular book. So are collections, but the books in one that the listener has say so.
 - What isn't out yet is in a section of its own, and doesn't count as missing.
+- What is on the [wishlist](#wishlist) is always shown, also on the page of an author, and
+  says so. It is found by its ISBN, or else by its title and author.
 - If Libro.fm doesn't say which series a book is in, its page has the one from Hardcover.
 
 ### All books of an author
@@ -242,6 +244,7 @@ doesn't have on Libro.fm, when they open one.
 - Hardcover doesn't know all ISBNs, so not finding one says nothing. The button then leads
   to a search on Libro.fm. It does that while Roam is still looking too, so nobody waits.
 - The requests don't have the login, so Libro.fm doesn't learn who looks at which books.
+- For a book on the wishlist, the button leads to the edition that is on it.
 - The answers aren't saved, since what is for sale changes.
 - The library is updated as soon as the listener is back from the store.
 
@@ -319,6 +322,16 @@ the library. The page of a book has its length both ways.
   device. The free space comes from Kotlin, since Dart can't ask for it.
 - When the engine starts, it deletes files that belong to no download. One that finished
   right before the app was stopped isn't downloaded again.
+
+### Wishlist
+
+Roam shows the wishlist of Libro.fm, but can't change it.
+
+- It is asked for after the library, in the same refresh. If only that fails, the refresh
+  still worked, and the wishlist from before stays.
+- The table `wishlist` is apart from `books`, so nothing takes a wish for a book that can be
+  played. What the listener has by now is left out, also if Libro.fm still has it.
+- `WishlistChanged` has all of it, in Libro.fm's order.
 
 ## Data
 
@@ -427,6 +440,8 @@ them when it starts, before anything can play.
   to continue with, also not to a headset. Search has them last, and the pages of groups,
   such as authors, have them too, since a series would look incomplete otherwise. Both
   show that they are archived.
+- The [wishlist](#wishlist) is next to the filters, but it replaces the library. So it turns
+  them off, and they turn it off. Its books lead to Libro.fm. Search doesn't have them.
 - Archiving a book here removes its download, or stops it. Undoing that right away
   downloads it again. Archiving it on another device leaves the download here, until the
   listener removes it. The library suggests that.
@@ -557,7 +572,7 @@ time with up to 60 waiting.
   the series. It leaves out the archived ones, and those that Roam can't download.
 - Books that the listener doesn't have are darker, say so, and open a sheet that leads to
   Hardcover. Any filter hides them. All of their cover is visible, since many are higher
-  than wide.
+  than wide. Those on the wishlist have a heart.
 - A long press on a cover has the main button and the menu of its page. Screen readers
   get the main one as an action, and a label with everything that the cover shows.
 - A page can have the same book twice, such as in the grid and in the books in progress.

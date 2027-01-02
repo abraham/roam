@@ -7,6 +7,7 @@ import 'package:roam/engine/accounts/accounts.dart' show TokenStore;
 import 'package:roam/engine/catalog/author.dart';
 import 'package:roam/engine/catalog/connection.dart';
 import 'package:roam/engine/catalog/match.dart';
+import 'package:roam/engine/catalog/missing.dart';
 import 'package:roam/engine/catalog/series.dart';
 import 'package:roam/engine/catalog/store.dart';
 import 'package:roam/engine/database/database.dart';
@@ -365,6 +366,9 @@ final class Catalog {
             matches: _database.readMatches(),
             places: _database.readPlaces(),
             now: clock.now(),
+            wishes: findWishes(_database.readWishlist(), [
+              for (final entry in series.books) entry.book,
+            ]),
           ),
         );
         return true;
@@ -407,6 +411,7 @@ final class Catalog {
             places: _database.readPlaces(),
             collections: _database.readOwnCollections(),
             now: clock.now(),
+            wishes: findWishes(_database.readWishlist(), found.books),
           ),
         );
         return true;
