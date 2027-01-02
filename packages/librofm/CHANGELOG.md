@@ -1,6 +1,7 @@
 ## 0.1.1
 
 - `LibroFmClient.wishlist` reads the listener's wishlist.
+- Download links use version 12 of the API, like everything else.
 
 ## 0.1.0
 

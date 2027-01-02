@@ -294,7 +294,7 @@ final class FakeLibroFm implements HttpClientAdapter {
       '/api/v12/library/sync_library' => _json(
         _sync(options.data as Map<String, Object?>),
       ),
-      '/api/v10/download-manifest' when hasM4b => _json(_manifest()),
+      '/api/v12/download-manifest' when hasM4b => _json(_manifest()),
       _ => _json({}, status: 404),
     };
   }

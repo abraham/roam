@@ -7,13 +7,21 @@ import 'package:dio/dio.dart';
 class Recorder extends Interceptor {
   Recorder(this.directory);
 
-  factory Recorder.inRepository() {
-    final time = DateTime.now().toIso8601String().split('.').first;
-    final name = time.replaceAll(':', '-');
-    return Recorder(
-      Directory.fromUri(Platform.script.resolve('../../../tmp/librofm/$name/')),
-    );
+  factory Recorder.inRepository() => Recorder(
+    Directory.fromUri(
+      Platform.script.resolve('../../../tmp/librofm/${_now()}/'),
+    ),
+  );
+
+  /// Where they can stay, unlike in the repository.
+  factory Recorder.inHome() {
+    final home = Platform.environment['HOME'];
+    if (home == null) throw StateError('HOME is not set');
+    return Recorder(Directory('$home/librofm-answers/${_now()}'));
   }
+
+  static String _now() =>
+      DateTime.now().toIso8601String().split('.').first.replaceAll(':', '-');
 
   final Directory directory;
 
@@ -30,8 +38,12 @@ class Recorder extends Interceptor {
     final number = '${++_count}'.padLeft(3, '0');
     final path = request.uri.path.replaceAll(RegExp('[^a-zA-Z0-9]+'), '-');
     final page = request.queryParameters['page'];
-    final name =
-        '$number-${request.method}$path${page == null ? '' : '-page-$page'}';
+    final format = request.queryParameters['format'];
+    final name = [
+      '$number-${request.method}$path',
+      if (page != null) 'page-$page',
+      ?format,
+    ].join('-');
 
     directory.createSync(recursive: true);
     // Requests to /oauth have the password or token.
