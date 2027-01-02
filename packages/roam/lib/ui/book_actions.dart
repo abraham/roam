@@ -187,6 +187,11 @@ void openActions(
                 'Book on Hardcover',
                 () => openMatch(page, store, book.isbn),
               ),
+            action(
+              Icons.open_in_new_rounded,
+              'Book on Libro.fm',
+              () => openOwnOnLibroFm(page, store, book),
+            ),
             if (book.download is Downloaded)
               action(
                 Icons.delete_outline_rounded,

@@ -46,6 +46,9 @@ final class BookView {
   final bool isArchived;
   final DownloadState download;
 
+  /// Its address on Libro.fm.
+  String get page => '${Uri.https('libro.fm', '/audiobooks/$isbn')}';
+
   Reading get reading => switch (progress) {
     null => Reading.notStarted,
     BookProgress(isFinished: true) => Reading.finished,
